@@ -1,0 +1,558 @@
+<script>
+  // Simple function to securely close the modal with a smooth fade
+  function closeBiddingModal() {
+    const modal = document.getElementById('biddingModalOverlay');
+    modal.style.opacity = '0';
+    setTimeout(() => { modal.style.display = 'none'; }, 300); // Waits for the fade-out transition
+  }
+
+ // --- BRIDGE FUNCTION: KANBAN -> COMMERCIAL & TECHNICAL ---
+function abrirPropostaDiretamente(pcRef) {
+    if (window.event) window.event.preventDefault();
+    
+    // 1. Close the Pipeline Popup
+    let openModals = document.querySelectorAll('.modal.show, .modal[style*="block"]');
+    openModals.forEach(m => {
+        let closeBtn = m.querySelector('.close, .btn-close, [data-dismiss="modal"]');
+        if (closeBtn) closeBtn.click();
+        else m.style.display = 'none';
+    });
+
+    document.getElementById('loader').style.display = 'flex';
+    document.getElementById('loader-text').innerText = "A ligar Processo...";
+
+    // 2. Go to the CRM screen (This triggers the "Criar Novo Processo" reset)
+    const navBtn = document.querySelector('.nav-btn[onclick*="projetos"]');
+    if (navBtn) navigateTo('projetos', navBtn);
+
+    // 3. Download the Proposal Data
+    google.script.run.withSuccessHandler(function(res) {
+        if (res.success && res.data) {
+            const p = res.data;
+            const nomeDoProcesso = p.projeto; // e.g. "CC New warehouse"
+            
+            // Wait 1 second for the CRM screen to finish its default reset
+            setTimeout(() => {
+                
+                // 🚀 THE MASTER KEY: Find the true Process ID using the hidden frontend array!
+                let trueProcessId = null;
+                if (window.erpData && window.erpData.projetos) {
+                    let foundProject = window.erpData.projetos.find(x => x.nomeProjeto === nomeDoProcesso);
+                    if (foundProject) {
+                        trueProcessId = foundProject.id; // e.g. "PR-10293"
+                    }
+                }
+
+                // If we found the ID, use the system's exact native function to load the Left Pane perfectly!
+                if (trueProcessId && typeof fecharOrcamentoEContinuarEdicaoProjeto === 'function') {
+                    fecharOrcamentoEContinuarEdicaoProjeto(trueProcessId);
+                } else if (typeof editarProjeto === 'function') {
+                    // Fallback just in case
+                    editarProjeto(trueProcessId);
+                }
+
+                // 4. Now that the Left Pane is 100% loaded natively, show the Proposal Tab!
+                setTimeout(() => {
+                    if (typeof switchProcessoTab === 'function') switchProcessoTab('propostas');
+                    if (typeof carregarProposta === "function") carregarProposta(pcRef, 0);
+                }, 500);
+
+            }, 1000); 
+
+        } else {
+            // Google Sheets is still saving the draft! Retry in 1.5s
+            setTimeout(() => { abrirPropostaDiretamente(pcRef); }, 1500);
+        }
+    }).getPropostaById(pcRef);
+}
+
+function abrirOrcamentoDiretamente(pcRef) {
+    // 1. Teleport to the Processos module
+    const navBtn = document.querySelector('.nav-btn[onclick*="projetos"]');
+    if (navBtn) navigateTo('projetos', navBtn);
+
+    // 2. Safely load the parent Project's details in the background first!
+    let card = null;
+    if (typeof globalPipeline !== 'undefined') {
+        card = globalPipeline.find(c => c.pc === pcRef || (c.biddingEntities && c.biddingEntities.some(e => e.pc === pcRef)));
+    }
+    
+    if (card && window.erpData && window.erpData.projetos) {
+        const proj = window.erpData.projetos.find(p => p.nomeProjeto === card.projeto);
+        if (proj && typeof fecharOrcamentoEContinuarEdicaoProjeto === "function") {
+            fecharOrcamentoEContinuarEdicaoProjeto(proj.id);
+        }
+    }
+
+    // 3. Force the invisible container to appear and switch to the Orçamentos tab
+    const formProj = document.getElementById('form-novo-projeto');
+    if (formProj) formProj.style.display = 'block';
+    switchProcessoTab('orcamentos');
+
+    // 4. Wait 300ms for the project details to finish rendering, then glide the Quote open!
+    setTimeout(() => {
+        if (typeof continueCarregarOrcamento === "function") {
+            continueCarregarOrcamento(pcRef);
+        }
+    }, 300);
+}
+
+function fecharConstrutorProposta() {
+    const propView = document.getElementById('proposta-builder-view');
+    const listaContainer = document.getElementById('lista-propostas-container');
+    
+    // 🚀 Hide the fullscreen overlay safely
+    if (propView) {
+        propView.style.display = 'none';
+    }
+    
+    // Make sure the list is visible underneath for when you close the modal
+    if (listaContainer) {
+        listaContainer.style.display = 'block'; 
+    }
+    
+    const tbody = document.getElementById('prop-linhas-tbody');
+    if (tbody) tbody.innerHTML = '';
+    
+    const idInput = document.getElementById('prop-current-id');
+    if (idInput) idInput.value = '';
+    
+    // 🚀 Wipe ALL background memory to prevent Ghost BOMs in the Proposal Builder!
+    if (typeof window !== 'undefined') {
+        window.currentPropData = null;
+        window.custosIndiretosPropostaAtuais = [];
+    }
+}
+
+
+function carregarPropostasComerciais() {
+    const projInput = document.getElementById('proj-nome');
+    // 🚀 THE NEW FIX: Grab the immutable Process ID!
+    const idInput = document.getElementById('proj-id-hidden');
+    
+    const container = document.getElementById('lista-propostas-container');
+    if (!container || !projInput) return;
+    
+    const projNome = projInput.value;
+    const projId = idInput ? idInput.value : "";
+    
+    // Check if both are empty
+    if (!projNome && !projId) {
+        container.innerHTML = `
+            <div style="background: #f8f9fa; border: 1px dashed #ccc; padding: 30px; text-align: center; border-radius: 8px;">
+                <span class="material-symbols-outlined" style="font-size: 40px; color: #aaa;">save</span>
+                <p style="color: #666; margin-top: 10px; font-weight: 500;">Guarde os detalhes do Processo primeiro para ver as propostas.</p>
+            </div>
+        `;
+        return;
+    }
+    
+    container.innerHTML = `
+        <div style="padding: 30px; text-align: center;">
+            <span class="material-symbols-outlined spin" style="font-size: 24px; color: #007bff; animation: spin 1s linear infinite;">sync</span>
+            <p style="color: #666; margin-top: 10px;">A procurar propostas vinculadas a este processo...</p>
+        </div>
+    `;
+
+    google.script.run
+    .withSuccessHandler(function(res) {
+        try {
+            if (!res.success) {
+                container.innerHTML = `
+                    <div style="color: red; padding: 20px; text-align: center;">
+                        Erro do Servidor: ${res.message}
+                    </div>
+                `;
+                return;
+            }
+            if (!res.data || res.data.length === 0) {
+                container.innerHTML = `
+                    <div style="background: #f8f9fa; border: 1px dashed #ccc; padding: 30px; text-align: center; border-radius: 8px;">
+                        <span class="material-symbols-outlined" style="font-size: 40px; color: #aaa;">receipt_long</span>
+                        <p style="color: #666; margin-top: 10px; font-weight: 500;">Nenhuma proposta comercial gerada para este processo.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            let html = `
+                <div style="display: flex; justify-content: flex-end; margin-bottom: 15px;">
+                    <button class="btn-primary" style="background-color: #0056b3; box-shadow: 0 4px 6px rgba(0,0,0,0.1);" onclick="iniciarEnvioMultiplo()">
+                        <span class="material-symbols-outlined" style="margin-right: 8px; font-size: 18px;">mail</span> Criar Email (Selecionadas)
+                    </button>
+                </div>
+                <table class="table" style="width: 100%; font-size: 13px; text-align: left; background: #fff; border-radius: 6px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                    <thead style="background-color: #f8f9fa; border-bottom: 2px solid #dee2e6;">
+                        <tr>
+                            <th style="padding: 12px; text-align: center;">Sel.</th>
+                            <th style="padding: 12px;">ID Proposta</th>
+                            <th style="padding: 12px;">Base (Técnico)</th>
+                            <th style="padding: 12px;">Data</th>
+                            <th style="padding: 12px;">Cliente Destino</th>
+                            <th style="padding: 12px;">Estado</th>
+                            <th style="padding: 12px; text-align: right;">Valor Total</th>
+                            <th style="padding: 12px; text-align: center;">Proposta</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            res.data.forEach(function(p) {
+                let safeData = p.dataCriacao ? new Date(p.dataCriacao).toLocaleDateString('pt-PT') : "-";
+                let safeLink = String(p.pdfLink || "").trim();
+                let safeEstado = String(p.estado || "");
+                
+                let isLinkValid = safeLink.startsWith("http");
+                let pdfBtn = isLinkValid 
+                    ? `<a href="${safeLink}" target="_blank" style="color: #dc3545; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; font-weight: bold;"><span class="material-symbols-outlined" style="font-size: 18px;">picture_as_pdf</span> Abrir</a>` 
+                    : `<span style="color: #aaa; font-size: 12px;">Sem PDF</span>`;
+                
+                let corEstado = safeEstado.includes("Enviada") ? "bg-info" : safeEstado.includes("Aprovada") ? "bg-success" : "bg-secondary";
+                
+                let valorTotalNum = parseFloat(p.valor) || 0;
+                let valorFormatado = valorTotalNum.toLocaleString('pt-PT', {style: 'currency', currency: 'EUR'});
+
+                html += `
+                    <tr style="border-bottom: 1px solid #eee;">
+                        <td style="padding: 12px; text-align: center;">
+                            <input type="checkbox" class="multi-email-checkbox" value="${p.idProposta}" style="transform: scale(1.3); cursor: pointer;">
+                        </td>
+                        <td style="padding: 12px;"><strong>${p.idProposta || "-"}</strong></td>
+                        <td style="padding: 12px; color: #0056b3;">${p.orcBase || "-"}</td>
+                        <td style="padding: 12px;">${safeData}</td>
+                        <td style="padding: 12px;">${p.cliente || "-"}</td>
+                        <td style="padding: 12px;">
+                            <span class="badge ${corEstado}" style="padding: 5px 8px; border-radius: 12px;">${safeEstado || "Rascunho"}</span>
+                        </td>
+                        <td style="padding: 12px; text-align: right;"><strong>${valorFormatado}</strong></td>
+                        <td style="padding: 12px; text-align: center;">
+                            <div style="display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: nowrap;">
+                                ${pdfBtn}
+                                
+                                <button class="btn-secondary" style="padding: 6px 10px; font-size: 13px; color: #0056b3; background-color: #eef5f9; border: 1px solid #b8daff; border-radius: 4px; cursor: pointer; display: flex; align-items: center; justify-content: center;" onclick="carregarProposta('${p.idProposta}')" title="Editar Proposta">
+                                    <span class="material-symbols-outlined" style="font-size: 16px;">edit</span>
+                                </button>
+
+                                <button class="btn-secondary" style="padding: 6px 10px; font-size: 13px; color: #dc3545; background-color: #fdf5f6; border: 1px solid #f5c6cb; border-radius: 4px; cursor: pointer; display: flex; align-items: center; justify-content: center;" onclick="apagarPropostaUI('${p.idProposta}')" title="Apagar Proposta">
+                                    <span class="material-symbols-outlined" style="font-size: 16px;">delete</span>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            });
+            
+            html += `
+                    </tbody>
+                </table>
+            `;
+            container.innerHTML = html;
+            
+        } catch (err) {
+            console.error("Frontend Crash: ", err);
+            container.innerHTML = `
+                <div style="color: white; background-color: #dc3545; padding: 20px; border-radius: 8px;">
+                    <strong>⚠️ Frontend Error:</strong> ${err.message}
+                </div>
+            `;
+        }
+    })
+    .withFailureHandler(function(err) {
+        container.innerHTML = `
+            <div style="color: white; background-color: #dc3545; padding: 20px; border-radius: 8px;">
+                <strong>⚠️ Server Connection Error:</strong> ${err.message}
+            </div>
+        `;
+    })
+    // 🚀 THE NEW FIX: Sends both ID and Name to the Backend!
+    .getPropostasPorProcesso(projId, projNome);
+}
+
+function carregarProposta(pcRef, isRetry = false) {
+    document.getElementById('loader').style.display = 'flex';
+    document.getElementById('loader-text').innerText = "A carregar proposta comercial...";
+    
+    google.script.run.withSuccessHandler(function(res) {
+        if (res.success) {
+            const p = res.data; 
+            
+            const projInput = document.getElementById('proj-nome');
+            if (projInput && projInput.value !== p.projeto) {
+                projInput.value = p.projeto;
+                projInput.dispatchEvent(new Event('input'));
+                projInput.dispatchEvent(new Event('change'));
+                
+                if (typeof pesquisarProcessoPorNome === 'function') pesquisarProcessoPorNome(p.projeto);
+                else if (typeof carregarProcesso === 'function') carregarProcesso(p.projeto);
+            }
+            
+            google.script.run.withSuccessHandler(function(baseRes) {
+                document.getElementById('loader').style.display = 'none';
+                
+                if (baseRes.success) {
+                    
+                    // 🚀 THE FIX: NATIVE FULLSCREEN ESCAPE (Copied from Technical Quote)
+                    const propView = document.getElementById('proposta-builder-view');
+                    if (propView) {
+                        // 1. Physically move it to the body so it escapes all boundary traps!
+                        if (propView.parentNode !== document.body) {
+                            document.body.appendChild(propView);
+                        }
+                        
+                        // 2. Strip any WindowManager classes
+                        propView.classList.remove('erp-window', 'window-xl', 'window-body');
+
+                        // 3. Apply pure, native fullscreen CSS directly
+                        propView.style.display = 'block';
+                        propView.style.position = 'fixed';
+                        propView.style.top = '0';
+                        propView.style.left = '0';
+                        propView.style.width = '100vw';
+                        propView.style.height = '100vh';
+                        propView.style.zIndex = '9999999'; // Absolute top of the screen
+                        propView.style.backgroundColor = '#f4f7f6';
+                        propView.style.padding = '20px';
+                        propView.style.boxSizing = 'border-box';
+                        propView.style.overflowY = 'auto'; 
+                    }
+                    
+                    document.getElementById('scroll-container').scrollTo({top: 0, behavior: 'smooth'});
+
+                    document.getElementById('prop-base-orcamento').innerText = p.orcBase;
+                    document.getElementById('prop-project-name').value = p.projeto;
+                    document.getElementById('prop-badge-status').innerText = p.estado || "A EDITAR";
+                    document.getElementById('prop-current-id').value = p.idProposta;
+                    
+                    if (p.pdfLink && p.pdfLink !== "") {
+                        const btnGerar = document.getElementById('btn-gerar-proposta-pdf');
+                        if (btnGerar) btnGerar.style.display = 'none';
+
+                        let actionContainer = document.getElementById('prop-action-buttons-container');
+                        if (actionContainer) {
+                            let existingVerPdf = document.getElementById('btn-ver-pdf-existente');
+                            if (existingVerPdf) existingVerPdf.remove();
+                            let existingEnviarEmail = document.getElementById('btn-enviar-email-unico');
+                            if (existingEnviarEmail) existingEnviarEmail.remove();
+
+                            let btnHtml1 = `<button id="btn-ver-pdf-existente" type="button" class="btn-submit" style="background: #28a745; margin-right:10px;" onclick="window.open('${p.pdfLink}', '_blank')"><span class="material-symbols-outlined">visibility</span> Ver PDF</button>`;
+                            let btnHtml2 = `<button id="btn-enviar-email-unico" type="button" class="btn-submit" style="background: #0056b3;" onclick="enviarPropostaEmailUnico('${p.idProposta}')"><span class="material-symbols-outlined">mail</span> Criar Rascunho Gmail</button>`;
+                            
+                            actionContainer.insertAdjacentHTML('beforeend', btnHtml1);
+                            actionContainer.insertAdjacentHTML('beforeend', btnHtml2);
+                        }
+                    } else {
+                        const btnGerar = document.getElementById('btn-gerar-proposta-pdf');
+                        if (btnGerar) btnGerar.style.display = 'inline-flex';
+                        
+                        let existingVerPdf = document.getElementById('btn-ver-pdf-existente');
+                        if (existingVerPdf) existingVerPdf.remove();
+                        let existingEnviarEmail = document.getElementById('btn-enviar-email-unico');
+                        if (existingEnviarEmail) existingEnviarEmail.remove();
+                    }
+
+                    document.getElementById('prop-builder-title').innerText = "Editar Proposta Comercial";
+                    
+                    setTimeout(() => {
+                        const activeView = document.getElementById('proposta-builder-view');
+                        if (!activeView) return;
+
+                        const paymentContainer = activeView.querySelector('#prop-payment-options');
+
+                        if (paymentContainer) {
+                            let disp = [
+                                "100% a Pronto Pagamento", "100% a 30 Dias", "100% a 60 Dias",
+                                "100% a 90 Dias", "50/25/25% (Adjudicação / Inicio / final - Tudo a pronto)",
+                                "50/25/25% (Adjudicação a Pronto / 30D / 60D)", "50% Adjudicação / 50% Entrega de materiais",
+                                "50% Adjudicação / 50% autos mensais", "100% Confirming"
+                            ];
+
+                            let savedText = p.condPagamento || "";
+                            let savedPayments = savedText.split(',').map(s => s.trim());
+
+                            let paymentHtml = '';
+                            disp.forEach(opt => {
+                                const isChecked = savedPayments.includes(opt) ? 'checked' : '';
+                                paymentHtml += `
+                                    <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; margin-bottom: 5px;">
+                                        <input type="checkbox" class="prop-payment-checkbox" value="${opt}" ${isChecked}> ${opt}
+                                    </label>`;
+                            });
+                            paymentContainer.innerHTML = paymentHtml;
+                        }
+                    }, 500);
+
+                    popularDropdownClientesProposta();
+                    document.getElementById('prop-cliente').value = p.cliente;
+                    mudouClienteProposta();
+                    
+                    setTimeout(function() {
+                        const contactEl = document.getElementById('prop-contacto');
+                        if (contactEl) contactEl.value = p.contacto || "";
+                    }, 500);
+
+                    const obsEl = document.getElementById('prop-observacoes');
+                    if (obsEl) obsEl.value = p.observacoes || "";
+                    
+                    if (p.linhas && p.linhas.length > 0) {
+                        let availableSavedLines = [...p.linhas];
+                        
+                        baseRes.data.linhas.forEach(function(techLine) {
+                            let matchIndex = availableSavedLines.findIndex(function(l) { return l.atividade === techLine.atividade && l.elemento === techLine.elemento; });
+                            
+                            if (matchIndex > -1) {
+                                let savedLine = availableSavedLines.splice(matchIndex, 1)[0];
+                                
+                                techLine.inc = savedLine.inc || 0;
+                                techLine.descPerc = savedLine.descPerc || 0;
+                                
+                                if (techLine.inc !== 0) {
+                                    techLine.ajuste = techLine.inc;
+                                } else if (techLine.descPerc !== 0) {
+                                    techLine.ajuste = -Math.abs(techLine.descPerc);
+                                } else {
+                                    techLine.ajuste = 0;
+                                }
+                            }
+                        });
+                    }
+                    
+                    let realCod500 = parseFloat(baseRes.data.cod500) || parseFloat(p.cod500) || 0;
+                    let realShipment = parseFloat(baseRes.data.shipmentCost) || parseFloat(baseRes.data.shipment) || parseFloat(p.shipmentCost) || 0;
+                    
+                    baseRes.data.cod500 = realCod500;
+                    if (!baseRes.data.indiretos) baseRes.data.indiretos = {};
+                    baseRes.data.indiretos.cod500 = realCod500;
+                    baseRes.data.indiretos.shipment = realShipment;
+
+                    window.currentPropData = baseRes.data;
+
+                    renderizarLinhasComerciais(baseRes.data);
+
+                    const totalDisplay = document.getElementById('prop-total-geral'); 
+                    if (totalDisplay) {
+                        totalDisplay.innerText = parseFloat(p.valorTotal || 0).toLocaleString('pt-PT', {style: 'currency', currency: 'EUR'});
+                    }
+
+                    setTimeout(() => {
+                        let formatedTotal = parseFloat(p.valorTotal || 0).toLocaleString('pt-PT', {style: 'currency', currency: 'EUR'});
+                        
+                        let possibleTotalIds = ['prop-total-geral', 'prop-valor-total', 'prop-total-final', 'resumo-total-prop', 'prop-total'];
+                        possibleTotalIds.forEach(id => {
+                            let el = document.getElementById(id);
+                            if(el) {
+                                if(el.tagName === 'INPUT') el.value = formatedTotal;
+                                else el.innerText = formatedTotal;
+                            }
+                        });
+                        
+                        if (typeof aplicarCensuraFinanceira === 'function') {
+                            aplicarCensuraFinanceira();
+                        }
+                        
+                    }, 800); 
+                    
+                } else {
+                    openModal("Erro Técnico", baseRes.message);
+                }
+            }).carregarOrcamentoParaEdicao(p.orcBase);
+            
+        } else {
+            if (!isRetry) {
+                document.getElementById('loader-text').innerText = "A sincronizar Base de Dados. Aguarde...";
+                setTimeout(() => {
+                    carregarProposta(pcRef, true); 
+                }, 1500);
+            } else {
+                document.getElementById('loader').style.display = 'none';
+                openModal("Erro Comercial", res.message);
+            }
+        }
+    }).withFailureHandler(function(err) {
+        document.getElementById('loader').style.display = 'none';
+        openModal("Erro Servidor", err.message);
+    }).getPropostaById(pcRef);
+}
+
+function copySignatureLink() {
+    let targetId = window.currentTermoObraId;
+
+    if (!targetId) {
+        alert("Erro: Não foi possível identificar o ID da obra na memória.");
+        return;
+    }
+
+    // 🚀 THE FIX: Strictly use the Public Client Portal URL. Never use the internal ERP URL!
+    const clientPortalUrl = "https://script.google.com/macros/s/AKfycbwqarwLb9MLo2IogGL9_Q2ZQNRBU6JlxN6Cg9eLsdUrQyITSe21EJxS6oYrT_ZFBB-T8w/exec"; 
+    const fullLink = clientPortalUrl + "?sign_doc=" + encodeURIComponent(targetId);
+    
+    const successMsg = `<p style="color:#28a745;">✅ O link foi copiado com sucesso.</p><p>Cole no WhatsApp ou no Email do cliente.</p><div style="background:#f8f9fa; padding:10px; border-radius:6px; border:1px solid #ddd; margin-top:15px; word-break: break-all; font-size:12px; color:#555;">${fullLink}</div>`;
+    
+    try {
+        let textArea = document.createElement("textarea");
+        textArea.value = fullLink;
+        textArea.style.position = "fixed";
+        textArea.style.left = "-999999px";
+        document.body.appendChild(textArea);
+        
+        textArea.focus();
+        textArea.select();
+        let successful = document.execCommand('copy');
+        document.body.removeChild(textArea);
+        
+        if (successful) {
+            openModal("Link Copiado! 🔗", successMsg);
+        } else {
+            prompt("O navegador bloqueou a cópia. Copie o link abaixo (CTRL+C / CMD+C):", fullLink);
+        }
+    } catch (err) {
+        prompt("O navegador bloqueou a cópia. Copie o link abaixo (CTRL+C / CMD+C):", fullLink);
+    }
+}
+
+// 🚀 THE FIX: Ask Google's servers for the true, shareable Web App URL
+    google.script.run.withSuccessHandler(function(url) {
+        window.REAL_APP_URL = url;
+    }).getScriptUrl();
+
+function apagarPropostaUI(pcId) {
+    // Look for the passed ID from the list, or fallback to the open builder if used there
+    if (!pcId) {
+        pcId = document.getElementById('prop-current-id') ? document.getElementById('prop-current-id').value : null;
+    }
+    
+    if (!pcId || pcId.trim() === "") {
+        openModal("Aviso", "Nenhuma proposta selecionada para apagar.");
+        return;
+    }
+
+    if (!confirm(`⚠️ ATENÇÃO!\n\nTem a certeza que deseja apagar a proposta ${pcId} definitivamente?\n\nEsta ação irá remover a proposta de todas as bases de dados e não pode ser desfeita.`)) {
+        return;
+    }
+
+    document.getElementById('loader').style.display = 'flex';
+    document.getElementById('loader-text').innerText = `A apagar a proposta ${pcId}...`;
+
+    google.script.run
+        .withSuccessHandler(function(res) {
+            document.getElementById('loader').style.display = 'none';
+            if (res.success) {
+                openModal("Sucesso", `<p style='color:#dc3545;'>🗑️ ${res.message}</p>`);
+                
+                // Close builder if open, and always refresh the list
+                const propView = document.getElementById('proposta-builder-view');
+                if (propView && propView.style.display !== 'none') {
+                    if (typeof fecharConstrutorProposta === 'function') fecharConstrutorProposta();
+                }
+                if (typeof carregarPropostasComerciais === 'function') carregarPropostasComerciais();
+            } else {
+                openModal("Erro", res.message);
+            }
+        })
+        .withFailureHandler(function(err) {
+            document.getElementById('loader').style.display = 'none';
+            openModal("Erro de Servidor", err.message);
+        })
+        .apagarPropostaBackend(pcId);
+}
+
+</script>

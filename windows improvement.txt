@@ -1,0 +1,31 @@
+﻿Your strategy is absolutely spot-on. In a pure Vanilla JS environment like yours, diving straight into modifying 40+ functions without a rigid design system and a centralized blueprint is a recipe for disaster.
+By categorizing window types, sizes, and layout colors first, we can map everything to your CSS_Global variables (like --primary-color). Planning for "windows on top of windows" (nested modals) right from the start is critical because that is exactly where standard UI logic breaks down (e.g., an overlay closing the wrong window, or z-index clashing).
+Here is my proposed 4-Phase battle plan to tackle this safely and systematically.
+🗺️ Phase 1: Define the Typology & Design System
+Before touching a single line of JavaScript, we will standardize your HTML and CSS. We should categorize the windows into distinct types that the unified manager will recognize.
+Based on your system, I suggest these standard archetypes:
+* 1. Dialogs / Alerts (window-sm)
+   * Use Cases: Deletion confirmations, success messages, the RGPD popup.
+   * Design: Small width, centered, warning colors (reds/yellows) or success greens. High priority z-index.
+* 2. Standard Forms (window-md or window-lg)
+   * Use Cases: openNovoClienteForm, openEngAtivForm, openCoordForm.
+   * Design: Medium to large width, clean white/gray backgrounds, standard padding. Contains a submit and cancel button at the bottom.
+* 3. Workspace / Full-Screen (window-xl)
+   * Use Cases: openOrcamentoBuilder, openBiddingModal.
+   * Design: Takes up 90%+ of the screen. Operates almost like a separate app page with its own internal scrolling and tabs.
+* 4. Nested "Quick" Prompts (window-nested)
+   * Use Cases: openQuickEntidadeModal or openDynamicPrompt.
+   * Design: These sit strictly on top of other forms without closing the parent form. They need an automated, incremental z-index boost.
+⚙️ Phase 2: Build the WindowManager Engine (in JS_UI)
+We will create a central object to handle the heavy lifting. It will keep track of a windowStack array.
+* When a window opens, its ID is pushed to the stack, an overlay appears, and the z-index is dynamically calculated (e.g., Base Z-Index + (Stack Length * 10)).
+* When the user presses "Escape" or clicks the overlay, the manager simply pops the last window off the stack and closes it, leaving the parent window untouched.
+🔄 Phase 3: The Audit & HTML Cleanup
+We will take the list of functions identified earlier and map them to our new typologies. Then, we will clean up Index_Transfer.html. Right now, you likely have multiple hardcoded overlays and close buttons. We will convert them to use universal CSS classes (e.g., <div class="erp-window window-lg" id="form-novo-cliente">).
+🚀 Phase 4: Incremental JS Migration
+We will not change everything at once. We will migrate module by module.
+1. We start with a low-risk module (e.g., settings/configs in JS_Main).
+2. We replace the old document.getElementById('...').style.display = 'block' with WindowManager.open('...', 'window-md').
+3. We test. If it works, we roll it out to JS_Core, JS_CRM, etc.
+This method ensures you don't break the live system while refactoring.
+Since Phase 1 is the foundation, would you like to start by defining the exact CSS variables and structural rules for the Window Types, or would you prefer to map out the specific functions to these categories first?

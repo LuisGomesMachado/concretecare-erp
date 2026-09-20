@@ -1,0 +1,2324 @@
+<script>
+    // 1. We create a variable to remember who is logging in
+    let rgpdUserLogado = ""; 
+
+    // 2. This function will ONLY be called AFTER a successful password check
+    function dispararPopupRGPD(nome) {
+        rgpdUserLogado = nome;
+        google.script.run.withSuccessHandler(function(res) {
+            if (res && res.consented === false) {
+                // Se ainda não aceitou, bloqueia o ecrã com o popup
+                document.getElementById('rgpd-modal-erp').style.display = 'flex';
+            }
+        }).checkUserGPSConsentERP(rgpdUserLogado);
+    }
+
+    // 3. Keep the button logic, but use the new rgpdUserLogado variable
+    document.addEventListener("DOMContentLoaded", function() {
+      const checkboxErp = document.getElementById('rgpd-checkbox-erp');
+      const btnAcceptErp = document.getElementById('rgpd-btn-accept-erp');
+
+      if (checkboxErp && btnAcceptErp) {
+          checkboxErp.addEventListener('change', function() {
+            if (this.checked) {
+              btnAcceptErp.style.background = '#28a745';
+              btnAcceptErp.style.color = '#fff';
+              btnAcceptErp.style.cursor = 'pointer';
+              btnAcceptErp.disabled = false;
+            } else {
+              btnAcceptErp.style.background = '#ccc';
+              btnAcceptErp.style.color = '#666';
+              btnAcceptErp.style.cursor = 'not-allowed';
+              btnAcceptErp.disabled = true;
+            }
+          });
+
+          btnAcceptErp.addEventListener('click', function() {
+            if (checkboxErp.checked) {
+              btnAcceptErp.innerHTML = 'A guardar registo legal...';
+              btnAcceptErp.disabled = true;
+              
+              google.script.run.withSuccessHandler(function(res) {
+                if (res.success) {
+                  document.getElementById('rgpd-modal-erp').style.display = 'none';
+                } else {
+                  alert("Erro ao guardar consentimento: " + res.message);
+                  btnAcceptErp.innerHTML = 'Confirmar e Aceder ao ERP';
+                  btnAcceptErp.disabled = false;
+                }
+              }).withFailureHandler(function(err) {
+                alert("Erro de servidor: " + err.message);
+                btnAcceptErp.innerHTML = 'Confirmar e Aceder ao ERP';
+                btnAcceptErp.disabled = false;
+              }).saveGPSConsentERP(rgpdUserLogado); // Envia o NOME exato para a Base de Dados!
+            }
+          });
+      }
+    });
+  
+  // ==========================================
+// 📐 DIGITAL TAKEOFF ENGINE (PDF.js + Fabric.js)
+// ==========================================
+
+let pdfDoc = null;
+let pageNum = 1;
+let pageRendering = false;
+let pageNumPending = null;
+let pdfScale = 1.5; 
+let pdfCanvas = null;
+let pdfCtx = null;
+let drawCanvasFabric = null;
+
+// Initialize when the tab is opened or document loads
+document.addEventListener("DOMContentLoaded", function() {
+  pdfCanvas = document.getElementById('pdf-canvas');
+  if(pdfCanvas) {
+    pdfCtx = pdfCanvas.getContext('2d');
+  }
+
+  // Handle PDF Upload
+  const uploadInput = document.getElementById('pdf-upload');
+  if(uploadInput) {
+    uploadInput.addEventListener('change', function(e) {
+      const file = e.target.files[0];
+      if(file && file.type === "application/pdf") {
+        const fileReader = new FileReader();
+        fileReader.onload = function() {
+          const typedarray = new Uint8Array(this.result);
+          
+          // Load PDF using PDF.js
+          pdfjsLib.getDocument(typedarray).promise.then(function(pdfDoc_) {
+            pdfDoc = pdfDoc_;
+            pageNum = 1; // Always start on page 1
+            renderPage(pageNum);
+          }).catch(function(err) {
+            alert("Erro ao carregar PDF: " + err.message);
+          });
+        };
+        fileReader.readAsArrayBuffer(file);
+      } else {
+        alert("Por favor, carregue um ficheiro PDF válido.");
+      }
+    });
+  }
+});
+
+// Render the specific PDF page
+function renderPage(num) {
+  pageRendering = true;
+  pdfDoc.getPage(num).then(function(page) {
+    const viewport = page.getViewport({scale: pdfScale});
+    
+    // Set native canvas dimensions to match the PDF scale
+    pdfCanvas.height = viewport.height;
+    pdfCanvas.width = viewport.width;
+
+    // Set Fabric.js canvas dimensions to match the PDF exactly
+    const drawCanvasElement = document.getElementById('draw-canvas');
+    drawCanvasElement.width = viewport.width;
+    drawCanvasElement.height = viewport.height;
+    
+    const wrapper = document.getElementById('canvas-wrapper');
+    wrapper.style.width = viewport.width + "px";
+    wrapper.style.height = viewport.height + "px";
+
+    const renderContext = {
+      canvasContext: pdfCtx,
+      viewport: viewport
+    };
+    
+    const renderTask = page.render(renderContext);
+    renderTask.promise.then(function() {
+      pageRendering = false;
+      if (pageNumPending !== null) {
+        renderPage(pageNumPending);
+        pageNumPending = null;
+      }
+      
+      // Initialize the Fabric drawing layer on top of the PDF once rendered
+      initFabricCanvas();
+    });
+  });
+}
+
+function zoomPdf(step) {
+  if(!pdfDoc) return;
+  pdfScale += step;
+  if(pdfScale < 0.5) pdfScale = 0.5; // Limit zoom out
+  if(pdfScale > 5.0) pdfScale = 5.0; // Limit zoom in
+  renderPage(pageNum);
+}
+
+// --- STATE VARIABLES FOR MEASURING ---
+let currentMode = 'idle'; // 'idle', 'calibrating', 'measuring'
+let isDrawing = false;
+let origX, origY;
+let tempLine = null;
+let pixelsPerMeter = 0; 
+let measurementHistory = []; // 🚀 NEW: Tracks all drawn lines and texts for Undo
+
+function initFabricCanvas() {
+  if(drawCanvasFabric) { drawCanvasFabric.dispose(); }
+  
+  drawCanvasFabric = new fabric.Canvas('draw-canvas', {
+    selection: false,
+    defaultCursor: 'default'
+  });
+
+  drawCanvasFabric.wrapperEl.style.position = 'absolute';
+  drawCanvasFabric.wrapperEl.style.top = '0';
+  drawCanvasFabric.wrapperEl.style.left = '0';
+
+  // MOUSE DOWN
+  drawCanvasFabric.on('mouse:down', function(o) {
+    if(currentMode === 'idle') return;
+    isDrawing = true;
+    let pointer = drawCanvasFabric.getPointer(o.e);
+    origX = pointer.x;
+    origY = pointer.y;
+
+    let strokeColor = currentMode === 'calibrating' ? 'yellow' : 'red';
+    
+    tempLine = new fabric.Line([origX, origY, origX, origY], {
+      stroke: strokeColor,
+      strokeWidth: 3,
+      selectable: false,
+      evented: false
+    });
+    drawCanvasFabric.add(tempLine);
+  });
+
+  // MOUSE MOVE
+  drawCanvasFabric.on('mouse:move', function(o) {
+    if (!isDrawing || !tempLine) return;
+    let pointer = drawCanvasFabric.getPointer(o.e);
+    tempLine.set({ x2: pointer.x, y2: pointer.y });
+    drawCanvasFabric.renderAll();
+  });
+
+  // MOUSE UP
+  drawCanvasFabric.on('mouse:up', function(o) {
+    if (!isDrawing) return;
+    isDrawing = false;
+
+    let pointer = drawCanvasFabric.getPointer(o.e);
+    let distanceInPixels = Math.sqrt(Math.pow(pointer.x - origX, 2) + Math.pow(pointer.y - origY, 2));
+
+    // Ignore accidental tiny clicks
+    if (distanceInPixels < 5) {
+        if(tempLine) drawCanvasFabric.remove(tempLine);
+        tempLine = null;
+        return;
+    }
+
+    if(currentMode === 'calibrating') {
+       let realDistance = prompt("Qual é a distância real desta linha em metros (ex: 5.00)?");
+       if(realDistance && !isNaN(realDistance) && Number(realDistance) > 0) {
+          pixelsPerMeter = distanceInPixels / Number(realDistance);
+          document.getElementById('scale-status').innerText = "(Escala: 1m = " + Math.round(pixelsPerMeter) + "px)";
+          document.getElementById('scale-status').style.color = "#28a745";
+          
+          currentMode = 'measuring'; 
+          drawCanvasFabric.defaultCursor = 'crosshair';
+       } else {
+          alert("Valor inválido. Calibração cancelada.");
+       }
+       drawCanvasFabric.remove(tempLine);
+       tempLine = null;
+       if(currentMode !== 'measuring') currentMode = 'idle';
+
+    } else if (currentMode === 'measuring') {
+       if(pixelsPerMeter === 0) {
+          alert("Por favor, calibre a escala primeiro!");
+          drawCanvasFabric.remove(tempLine);
+          tempLine = null;
+          return;
+       }
+       
+       let realMeters = (distanceInPixels / pixelsPerMeter).toFixed(2);
+       
+       let text = new fabric.Text(realMeters + 'm', {
+         left: pointer.x + 10,
+         top: pointer.y + 10,
+         fontSize: 16,
+         fill: 'red',
+         backgroundColor: 'rgba(255,255,255,0.8)',
+         selectable: false,
+         evented: false
+       });
+       drawCanvasFabric.add(text);
+       drawCanvasFabric.renderAll();
+
+       // 🚀 NEW: Save this line to history so we can Undo it!
+       measurementHistory.push({ line: tempLine, text: text });
+       tempLine = null; 
+    }
+  });
+}
+
+function startCalibration() {
+  if(!pdfDoc) {
+    alert("Por favor, carregue uma planta (PDF) primeiro.");
+    return;
+  }
+  currentMode = 'calibrating';
+  drawCanvasFabric.defaultCursor = 'crosshair';
+  // (Removed the ugly alert here for a smoother experience!)
+}
+
+// 🚀 NEW: The Undo Function
+function undoLastMeasurement() {
+  if (measurementHistory.length === 0) return;
+  // Grab the last drawn item from memory
+  let lastItem = measurementHistory.pop();
+  // Remove the red line and the text from the canvas
+  drawCanvasFabric.remove(lastItem.line);
+  drawCanvasFabric.remove(lastItem.text);
+  drawCanvasFabric.renderAll();
+}
+
+// ==========================================
+// 🧮 MATH TABLE ENGINE (Digital Takeoff)
+// ==========================================
+
+function addMeasurementRow() {
+  const container = document.getElementById('measurement-rows-container');
+  const emptyMsg = document.getElementById('med-empty-msg');
+  if (emptyMsg) emptyMsg.style.display = 'none';
+
+  const categoria = document.getElementById('med-categoria').value;
+  const rowId = 'med-' + new Date().getTime();
+
+  const rowDiv = document.createElement('div');
+  rowDiv.id = rowId;
+  rowDiv.style.border = '1px solid #ddd';
+  rowDiv.style.borderRadius = '6px';
+  rowDiv.style.padding = '10px';
+  rowDiv.style.background = '#f9f9f9';
+  rowDiv.style.position = 'relative';
+
+  rowDiv.innerHTML = `
+    <div style="font-weight: bold; color: #0056b3; font-size: 13px; margin-bottom: 8px; border-bottom: 1px solid #eee; padding-bottom: 5px;">
+      ${categoria}
+      <span class="material-symbols-outlined" onclick="document.getElementById('${rowId}').remove()" style="float: right; font-size: 16px; color: #dc3545; cursor: pointer;" title="Remover Linha">delete</span>
+    </div>
+    
+    <div style="display: flex; gap: 10px; margin-bottom: 8px;">
+      <div style="flex: 2;">
+        <label style="font-size: 11px; color: #666;">Descrição:</label>
+        <input type="text" class="med-desc" placeholder="Ex: Piscina Principal" style="width: 100%; padding: 4px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px;">
+      </div>
+      <div style="flex: 1;">
+        <label style="font-size: 11px; color: #666;">Comp. (m):</label>
+        <input type="number" step="0.01" class="med-comp" oninput="calculateMath('${rowId}')" style="width: 100%; padding: 4px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px;">
+      </div>
+      <div style="flex: 1;">
+        <label style="font-size: 11px; color: #666;">Largura (m):</label>
+        <input type="number" step="0.01" class="med-larg" oninput="calculateMath('${rowId}')" style="width: 100%; padding: 4px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px;">
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+      <div style="flex: 1;">
+        <label style="font-size: 11px; color: #666;">Altura (m):</label>
+        <input type="number" step="0.01" class="med-alt" oninput="calculateMath('${rowId}')" style="width: 100%; padding: 4px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px;">
+      </div>
+      <div style="flex: 1;">
+        <label style="font-size: 11px; color: #666;">Esp. Laje (m):</label>
+        <input type="number" step="0.01" class="med-esp" oninput="calculateMath('${rowId}')" style="width: 100%; padding: 4px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px;">
+      </div>
+      <div style="flex: 1;">
+        <label style="font-size: 11px; color: #666;">Esp. Parede (m):</label>
+        <input type="number" step="0.01" class="med-esp2" oninput="calculateMath('${rowId}')" style="width: 100%; padding: 4px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px;">
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 10px; background: #e9ecef; padding: 8px; border-radius: 4px; justify-content: space-between; font-size: 13px; font-weight: bold;">
+      <div style="color: #495057;">Vol: <span class="med-m3" style="color: #0056b3;">0.00</span> m³</div>
+      <div style="color: #495057;">Área: <span class="med-m2" style="color: #28a745;">0.00</span> m²</div>
+      <div style="color: #495057;">Perim: <span class="med-ml" style="color: #dc3545;">0.00</span> ml</div>
+    </div>
+  `;
+
+  container.appendChild(rowDiv);
+}
+
+function calculateMath(rowId) {
+  const row = document.getElementById(rowId);
+  if(!row) return;
+
+  const comp = parseFloat(row.querySelector('.med-comp').value) || 0;
+  const larg = parseFloat(row.querySelector('.med-larg').value) || 0;
+  const alt = parseFloat(row.querySelector('.med-alt').value) || 0;
+  const espLaje = parseFloat(row.querySelector('.med-esp').value) || 0;
+  const espParede = parseFloat(row.querySelector('.med-esp2').value) || 0;
+  
+  const rawTitle = row.querySelector('div').innerText || "";
+  const categoria = rawTitle.replace('delete', '').trim().toLowerCase();
+
+  let m3 = 0, m2 = 0, ml = 0;
+
+  if (categoria.includes("piscina") || categoria.includes("elevador") || categoria.includes("fosso")) {
+     // SMART MATH: Pools and Pits (Floor + Walls)
+     let volFundo = comp * larg * espLaje;
+     let perimetro = (comp + larg) * 2;
+     let volParedes = perimetro * alt * espParede;
+     
+     m3 = volFundo + volParedes;
+     m2 = (comp * larg) + (perimetro * alt); 
+     ml = perimetro; 
+  } 
+  else if (categoria.includes("muro")) {
+     // SMART MATH: Walls (Area = Length x Height)
+     let alturaMuro = alt > 0 ? alt : larg; // Fallback if user types height into width box
+     let espessuraMuro = espParede > 0 ? espParede : (larg > 0 && alt > 0 ? larg : 0); // Largura acts as thickness!
+     
+     m2 = comp * alturaMuro;
+     m3 = m2 * espessuraMuro;
+     ml = comp;
+  }
+  else if (categoria.includes("laje") || categoria.includes("teto") || categoria.includes("fundação") || categoria.includes("fundaçõe")) {
+     // SMART MATH: Slabs / Ceilings / Foundations (Area = Length x Width)
+     m2 = comp * larg;
+     m3 = m2 * espLaje; // Altura is safely ignored!
+     ml = comp;
+  }
+  else if (categoria.includes("coluna") || categoria.includes("pilar")) {
+     // SMART MATH: Columns (Smart Fallbacks for 2D inputs)
+     if (alt > 0 && larg > 0 && comp === 0) {
+         // User typed Height x Width
+         m2 = larg * alt;
+         ml = larg;
+         m3 = m2 * (espParede > 0 ? espParede : espLaje);
+     } else if (comp > 0 && alt > 0) {
+         // User typed Length x Height
+         m2 = comp * alt;
+         ml = comp;
+         m3 = m2 * (larg > 0 ? larg : (espParede > 0 ? espParede : 0));
+     } else {
+         // User typed Length x Width
+         m2 = comp * larg;
+         ml = comp;
+         m3 = m2 * alt;
+     }
+  }
+  else {
+     // GENERIC FALLBACK
+     if (comp === 0 && larg > 0 && alt > 0) {
+         m2 = larg * alt;
+         ml = larg;
+     } else {
+         let medidaSecundaria = alt > 0 ? alt : larg;
+         m2 = comp * medidaSecundaria;
+         ml = comp;
+     }
+     m3 = m2 * (espLaje > 0 ? espLaje : espParede);
+  }
+
+  row.querySelector('.med-m3').innerText = m3.toFixed(2);
+  row.querySelector('.med-m2').innerText = m2.toFixed(2);
+  row.querySelector('.med-ml').innerText = ml.toFixed(2);
+}
+// ==========================================  
+
+// ==========================================
+// 📤 EXPORT & SNAPSHOT ENGINE
+// ==========================================
+
+function exportToOrcamento() {
+  const container = document.getElementById('measurement-rows-container');
+  const emptyMsg = document.getElementById('med-empty-msg');
+  
+  // 1. Verify we have measurements
+  if (!container || container.querySelectorAll('.med-comp').length === 0) {
+    openModal("Aviso", "Não há medições para exportar! Adicione pelo menos uma linha.");
+    return;
+  }
+
+  // 2. Gather all the data from the Math Table
+  let measurements = [];
+  let rows = container.querySelectorAll('div[id^="med-"]'); 
+  
+  rows.forEach(row => {
+    if(row.id === 'med-empty-msg') return; // skip empty message
+    
+    // Grab the category title and remove the word 'delete' from the icon
+    let rawTitle = row.querySelector('div').innerText || "";
+    let catText = rawTitle.replace('delete', '').trim();
+    
+    let desc = row.querySelector('.med-desc').value || "Medição sem nome";
+    let m3 = parseFloat(row.querySelector('.med-m3').innerText) || 0;
+    let m2 = parseFloat(row.querySelector('.med-m2').innerText) || 0;
+    let ml = parseFloat(row.querySelector('.med-ml').innerText) || 0;
+
+    measurements.push({
+      categoria: catText,
+      descricao: desc,
+      m3: m3,
+      m2: m2,
+      ml: ml
+    });
+  });
+
+  // 3. Take the secret "Snapshot" of the PDF + Red Lines
+  let mergedBase64 = "";
+  try {
+    const pdfCnv = document.getElementById('pdf-canvas');
+    const drawCnv = document.getElementById('draw-canvas');
+    
+    if (pdfCnv && drawCnv) {
+      // Create a temporary hidden canvas to merge them
+      let tempCanvas = document.createElement('canvas');
+      tempCanvas.width = pdfCnv.width;
+      tempCanvas.height = pdfCnv.height;
+      let tCtx = tempCanvas.getContext('2d');
+      
+      // Draw the blueprint first
+      tCtx.drawImage(pdfCnv, 0, 0);
+      // Draw the red measuring lines exactly on top
+      tCtx.drawImage(drawCnv, 0, 0);
+      
+      // Convert to a JPEG image!
+      mergedBase64 = tempCanvas.toDataURL('image/jpeg', 0.8);
+    }
+  } catch(e) {
+    console.warn("Aviso: Não foi possível gerar a imagem da planta.", e);
+  }
+
+  // 4. Find the Current Project Name (so the server knows where to save the picture)
+  let currentProjectName = document.getElementById('proj-nome') ? document.getElementById('proj-nome').value : "";
+  
+  if (!currentProjectName) {
+    openModal("Aviso", "⚠️ Por favor, preencha e guarde o 'Nome do Processo' na aba Detalhes antes de exportar a planta.");
+    return;
+  }
+
+  const payload = {
+    projeto: currentProjectName,
+    medicoes: measurements,
+    imagemBase64: mergedBase64
+  };
+
+  // 5. Change button state so they don't click twice
+  // FIXED: Querying by ID or fallback safely
+  const btn = document.querySelector('button[onclick="exportToOrcamento()"]') || event.currentTarget;
+  let originalText = "Guardar Medições";
+  if (btn) {
+      originalText = btn.innerText;
+      btn.innerHTML = 'A guardar Planta e Medições... ⏳';
+      btn.style.background = '#ffc107';
+      btn.style.color = '#333';
+      btn.disabled = true;
+  }
+
+  // 6. Send everything to Google Apps Script
+  google.script.run
+    .withSuccessHandler(function(res) {
+      if (btn) {
+          btn.innerText = originalText;
+          btn.style.background = '#0056b3';
+          btn.style.color = '#fff';
+          btn.disabled = false;
+      }
+      
+      if(res && res.success) {
+        // 🚀 THE FIX: Use native alert so it doesn't destroy the background window!
+        alert("✅ Guardado com Sucesso!\n\nA planta e as quantidades foram guardadas na Base de Dados.");
+      } else {
+        alert("⚠️ Erro ao guardar:\n" + (res ? res.message : "Desconhecido"));
+      }
+    })
+    .withFailureHandler(function(err) {
+      if (btn) {
+          btn.innerText = originalText;
+          btn.style.background = '#0056b3';
+          btn.style.color = '#fff';
+          btn.disabled = false;
+      }
+      alert("❌ Erro de Servidor:\n" + err.message);
+    })
+    .saveDigitalTakeoff(payload);
+}
+
+// ==========================================
+// 🎨 VISTORIAS: GALERIA DE FOTOS
+// ==========================================
+document.addEventListener("DOMContentLoaded", function() {
+  const photoUpload = document.getElementById('vistoria-photo-upload');
+  if(photoUpload) {
+    photoUpload.addEventListener('change', function(e) {
+      const files = e.target.files;
+      const gallery = document.getElementById('vistoria-gallery');
+      
+      const emptyMsg = gallery.querySelector('div');
+      if(emptyMsg && emptyMsg.innerText.includes('Nenhuma foto')) {
+        emptyMsg.style.display = 'none';
+      }
+
+      for(let i = 0; i < files.length; i++) {
+        let file = files[i];
+        if(!file.type.startsWith('image/')) continue;
+        
+        let reader = new FileReader();
+        reader.onload = function(event) {
+          let imgWrapper = document.createElement('div');
+          imgWrapper.style.position = 'relative';
+          imgWrapper.style.width = '100%';
+          imgWrapper.style.paddingTop = '100%'; // Forces a perfect 1:1 square
+          imgWrapper.style.borderRadius = '6px';
+          imgWrapper.style.overflow = 'hidden';
+          imgWrapper.style.boxShadow = '0 2px 5px rgba(0,0,0,0.1)';
+          
+          let img = document.createElement('img');
+          img.src = event.target.result;
+          img.className = 'vistoria-photo-item';
+          img.style.position = 'absolute';
+          img.style.top = '0';
+          img.style.left = '0';
+          img.style.width = '100%';
+          img.style.height = '100%';
+          img.style.objectFit = 'cover';
+
+          // Adicionar botão para remover a foto da grelha
+          let delBtn = document.createElement('button');
+          delBtn.innerHTML = 'X';
+          delBtn.style.position = 'absolute';
+          delBtn.style.top = '5px';
+          delBtn.style.right = '5px';
+          delBtn.style.background = 'rgba(220, 53, 69, 0.8)';
+          delBtn.style.color = 'white';
+          delBtn.style.border = 'none';
+          delBtn.style.borderRadius = '50%';
+          delBtn.style.width = '24px';
+          delBtn.style.height = '24px';
+          delBtn.style.cursor = 'pointer';
+          delBtn.style.fontWeight = 'bold';
+          delBtn.onclick = function() { imgWrapper.remove(); };
+          
+          imgWrapper.appendChild(img);
+          imgWrapper.appendChild(delBtn);
+          gallery.appendChild(imgWrapper);
+        }
+        reader.readAsDataURL(file);
+      }
+    });
+  }
+});
+
+// ==========================================
+// 📤 EXPORTAR VISTORIA (FOTOS E CROQUI)
+// ==========================================
+function saveVistoria() {
+  // 1. Get Project Name
+  let currentProjectName = document.getElementById('proj-nome') ? document.getElementById('proj-nome').value : "";
+  if (!currentProjectName) {
+    alert("⚠️ Por favor, preencha e guarde o 'Nome do Processo' na aba Detalhes antes de exportar a vistoria.");
+    return;
+  }
+
+  // 2. Grab the Canvas Sketch as Base64 Image
+  let croquiBase64 = "";
+  const croquiCnv = document.getElementById('vistoria-croqui-canvas');
+  if (croquiCnv) croquiBase64 = croquiCnv.toDataURL('image/jpeg', 0.8);
+
+  // 3. Grab all Photos from the Gallery
+  let fotosBase64 = [];
+  const galleryImages = document.querySelectorAll('.vistoria-photo-item');
+  galleryImages.forEach(img => fotosBase64.push(img.src));
+
+  // 🚀 NEW: Grab Checklist Answers
+  let checklistRespostas = {};
+  let hasChecklist = false;
+  document.querySelectorAll('.vistoria-chk-input').forEach(input => {
+    let pergunta = input.getAttribute('data-pergunta');
+    if (pergunta && input.value) {
+        checklistRespostas[pergunta] = input.value;
+        hasChecklist = true;
+    }
+  });
+
+  // Check if there is anything to save
+  if (!croquiBase64 && fotosBase64.length === 0 && !hasChecklist) {
+    alert("Adicione um croqui, fotos ou preencha a checklist antes de guardar.");
+    return;
+  }
+
+  // 4. Change button state to Loading
+  const btn = event.currentTarget || document.querySelector('button[onclick="saveVistoria()"]');
+  const originalText = btn.innerText;
+  btn.innerHTML = 'A guardar no Drive... ⏳';
+  btn.style.background = '#ffc107';
+  btn.style.color = '#333';
+  btn.disabled = true;
+
+  const payload = {
+    projeto: currentProjectName,
+    croqui: croquiBase64,
+    fotos: fotosBase64
+  };
+
+  // 🚀 NEW: Save Checklist to DB in the background
+  if (hasChecklist) {
+      google.script.run.saveChecklistRespostas(currentProjectName, checklistRespostas, "Equipa Comercial");
+  }
+
+  // 5. Send to Google Apps Script Backend
+  google.script.run
+    .withSuccessHandler(function(res) {
+      btn.innerText = originalText;
+      btn.style.background = '#0056b3';
+      btn.style.color = '#fff';
+      btn.disabled = false;
+      
+      if(res && res.success) {
+        alert("✅ Sucesso! Os dados da Vistoria e Checklist foram guardados!");
+      } else {
+        alert("⚠️ Erro ao guardar: " + (res ? res.message : "Desconhecido"));
+      }
+    })
+    .withFailureHandler(function(err) {
+      btn.innerText = originalText;
+      btn.style.background = '#0056b3';
+      btn.style.color = '#fff';
+      btn.disabled = false;
+      alert("❌ Erro de servidor: " + err.message);
+    })
+    .saveVistoriaDrive(payload);
+}
+
+// --- VERSIONING ENGINE ---
+window.quoteSnapshotOnLoad = null;
+
+// Takes a snapshot of the screen right after the Eye icon loads it
+function snapshotCurrentQuote() {
+  let snap = compilarPayloadOrcamento("");
+  delete snap.status;   // We don't care if the status changes
+  delete snap.pcNumber; // We don't care if the ID string changes
+  window.quoteSnapshotOnLoad = JSON.stringify(snap);
+}
+
+// Compares the current screen to the snapshot
+function hasQuoteChanged() {
+  if (!window.quoteSnapshotOnLoad) return true; // Safety fallback: assume changed
+  let current = compilarPayloadOrcamento("");
+  delete current.status;
+  delete current.pcNumber;
+  return JSON.stringify(current) !== window.quoteSnapshotOnLoad;
+}
+
+function iniciarMonitorizacaoDeAlteracoes() {
+    // Find the exact save button based on the HTML you provided
+    const btnGuardar = document.getElementById('btn-orc-guardar'); 
+    
+    // Hide it immediately upon loading
+    if (btnGuardar) {
+        btnGuardar.style.display = 'none';
+    }
+
+    // Clear any existing monitor to prevent memory leaks
+    if (window.quoteChangeMonitor) {
+        clearInterval(window.quoteChangeMonitor);
+    }
+
+    // Start checking every 1 second
+    window.quoteChangeMonitor = setInterval(() => {
+        // If the current screen does not match the snapshot...
+        if (typeof hasQuoteChanged === 'function' && hasQuoteChanged()) {
+            
+            // Reveal the button!
+            if (btnGuardar) {
+                btnGuardar.style.display = 'inline-flex'; 
+            }
+            
+            // Stop the background monitor since a change was detected
+            clearInterval(window.quoteChangeMonitor); 
+        }
+    }, 1000);
+}
+
+// Mathematically bumps the version number (e.g., PC-001 -> PC-001.1 -> PC-001.2)
+function incrementPcVersion(pcString) {
+  // 🚀 THE FIX: Check dynamically for the 4-part structure (e.g., O-26397 . 01 . B . 3)
+  // This works for ANY Option Letter and ANY Work Type code!
+  let dotParts = pcString.split(".");
+  
+  if (dotParts.length === 4 && dotParts[0].startsWith("O-")) {
+      let rev = parseInt(dotParts[3]) + 1;
+      dotParts[3] = rev;
+      return dotParts.join(".");
+  }
+
+  // Fallback for old legacy formats (e.g., PC-2026-001 -> PC-2026-001.1)
+  let parts = pcString.split(" - ");
+  let basePc = parts[0];
+
+  if (basePc.includes(".")) {
+     let subParts = basePc.split(".");
+     let version = parseInt(subParts[1]) + 1;
+     parts[0] = subParts[0] + "." + version;
+  } else {
+     parts[0] = basePc + ".1";
+  }
+  return parts.join(" - ");
+}
+
+function addNovaLocalizacao() {
+    const tipo = document.getElementById('config-loc-tipo').value;
+    const nome = document.getElementById('config-loc-nome').value;
+
+    if (!nome || nome.trim() === "") {
+        return openModal("Aviso", "Por favor, introduza o nome da Viatura ou Armazém (ex: Carrinha 02).");
+    }
+
+    document.getElementById('loader').style.display = 'flex';
+    document.getElementById('loader-text').innerText = "A registar novo local no Inventário...";
+
+    google.script.run.withSuccessHandler(res => {
+        document.getElementById('loader').style.display = 'none';
+        if (res.success) {
+            document.getElementById('config-loc-nome').value = "";
+            openModal("Sucesso", `<p style="color:#28a745;"><b>✅ Localização Adicionada!</b></p><p>O sistema gerou o ID <b>${res.newId}</b> e inseriu a localização no inventário com os dados fiscais da Sede.</p>`);
+        } else {
+            openModal("Erro", res.message);
+        }
+    }).withFailureHandler(err => {
+        document.getElementById('loader').style.display = 'none';
+        openModal("Erro de Servidor", err.message);
+    }).saveNewLocation(tipo, nome);
+}
+
+function loadLocalizacoesTable() {
+    document.getElementById('config-locs-table').innerHTML = '<tr><td colspan="4">A carregar locais...</td></tr>';
+    
+    google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+            let html = '';
+            res.data.forEach(loc => {
+                let icon = loc.tipo === 'Van' ? '🚐' : '🏢';
+                let tipoNome = loc.tipo === 'Van' ? 'Viatura' : 'Armazém';
+                
+                html += `<tr>
+                    <td><b>${loc.id}</b></td>
+                    <td>${icon} ${tipoNome}</td>
+                    <td>${loc.nome}</td>
+                    <td style="text-align: center;">
+                        <button class="btn-secondary" style="padding: 4px 8px; font-size: 11px; color: #dc3545; border-color: #dc3545;" onclick="removerLocalizacao('${loc.id}')">Remover</button>
+                    </td>
+                </tr>`;
+            });
+            document.getElementById('config-locs-table').innerHTML = html || '<tr><td colspan="4" style="text-align:center;">Nenhuma viatura ou armazém encontrado.</td></tr>';
+        } else {
+            document.getElementById('config-locs-table').innerHTML = `<tr><td colspan="4" style="color:#dc3545;">Erro: ${res.message}</td></tr>`;
+        }
+    }).getConfigLocais();
+}
+
+function removerLocalizacao(id) {
+    const modalHtml = `
+        <p style="color:#555; font-size:14px;">Tem a certeza que deseja remover o local <b>${id}</b>? Esta ação irá inativá-lo no sistema.</p>
+        <div style="display:flex; gap:10px; margin-top:20px;">
+            <button class="btn-primary" style="background:#dc3545; width:100%; padding:15px;" onclick="closeModal(); executarRemocaoLocalizacao('${id}')">Sim, Remover</button>
+            <button class="btn-secondary" style="width:100%;" onclick="closeModal()">Cancelar</button>
+        </div>
+    `;
+    openModal("⚠️ Confirmar Remoção", modalHtml);
+}
+
+function executarRemocaoLocalizacao(id) {
+    document.getElementById('loader').style.display = 'flex';
+    document.getElementById('loader-text').innerText = "A remover localização...";
+
+    google.script.run.withSuccessHandler(res => {
+        document.getElementById('loader').style.display = 'none';
+        if (res.success) {
+            loadLocalizacoesTable(); // Instantly refresh the table!
+            openModal("Sucesso", `<p style="color:#28a745;"><b>✅ Localização ${id} removida com sucesso.</b></p>`);
+        } else {
+            openModal("Erro", res.message);
+        }
+    }).withFailureHandler(err => {
+        document.getElementById('loader').style.display = 'none';
+        openModal("Erro Servidor", err.message);
+    }).inativarLocalizacao(id);
+}
+
+
+
+  function renderCoordChecklist(pcRef) {
+        const container = document.getElementById('coord-checklist-container');
+        container.innerHTML = '<div style="text-align: center; color: #888; margin-top: 10px;">A carregar checklist...</div>';
+        
+        google.script.run.withSuccessHandler(res => {
+            if (res.success && res.data.length > 0) {
+                let html = '';
+                res.data.forEach(item => {
+                    let inputHtml = '';
+                    let val = item.resposta || ''; // Uses the Vistoria answer if it exists!
+                    
+                    if (item.tipo === 'Sim/Não') {
+                        let selSim = val.toLowerCase() === 'sim' ? 'selected' : '';
+                        let selNao = val.toLowerCase() === 'não' || val.toLowerCase() === 'nao' ? 'selected' : '';
+                        inputHtml = `
+                          <select class="coord-chk-input" data-pergunta="${item.pergunta}" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; margin-top: 5px;">
+                            <option value="">-- Selecione --</option>
+                            <option value="Sim" ${selSim}>Sim</option>
+                            <option value="Não" ${selNao}>Não</option>
+                          </select>
+                        `;
+                    } else {
+                        inputHtml = `<input type="text" class="coord-chk-input" data-pergunta="${item.pergunta}" value="${val}" placeholder="Resposta..." style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; margin-top: 5px; box-sizing: border-box;">`;
+                    }
+                    html += `
+                      <div style="margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px dashed #eee;">
+                        <label style="font-weight: bold; color: #333; font-size:13px;">${item.pergunta}</label>
+                        ${inputHtml}
+                      </div>
+                    `;
+                });
+                container.innerHTML = html;
+            } else {
+                container.innerHTML = '<div style="text-align: center; color: #888; margin-top: 10px;">Nenhuma pergunta configurada nas Configurações.</div>';
+            }
+        }).getChecklistParaObra(pcRef);
+    }
+
+function loadSavedMeasurements() {
+    let currentProjectName = document.getElementById('proj-nome') ? document.getElementById('proj-nome').value : "";
+    if (!currentProjectName) return;
+
+    document.getElementById('loader').style.display = 'flex';
+    document.getElementById('loader-text').innerText = "A restaurar medições guardadas...";
+
+    google.script.run.withSuccessHandler(res => {
+        document.getElementById('loader').style.display = 'none';
+        if(res.success) {
+            const container = document.getElementById('measurement-rows-container');
+            container.innerHTML = ''; // Limpa as linhas vazias
+
+            // 1. Rebuild the Math Table
+            if (res.medicoes.length === 0) {
+                container.innerHTML = '<div id="med-empty-msg" style="text-align: center; color: #aaa; font-size: 12px; margin-top: 20px;">Nenhuma medição adicionada. <br>Calibre a planta e use o rato para medir.</div>';
+            } else {
+                res.medicoes.forEach(m => {
+                    const rowId = 'med-' + new Date().getTime() + Math.floor(Math.random()*1000);
+                    const rowDiv = document.createElement('div');
+                    rowDiv.id = rowId;
+                    rowDiv.style.border = '1px solid #ddd';
+                    rowDiv.style.borderRadius = '6px';
+                    rowDiv.style.padding = '10px';
+                    rowDiv.style.background = '#f9f9f9';
+                    rowDiv.style.position = 'relative';
+
+                    rowDiv.innerHTML = `
+                      <div style="font-weight: bold; color: #0056b3; font-size: 13px; margin-bottom: 8px; border-bottom: 1px solid #eee; padding-bottom: 5px;">
+                        ${m.categoria}
+                        <span class="material-symbols-outlined" onclick="document.getElementById('${rowId}').remove()" style="float: right; font-size: 16px; color: #dc3545; cursor: pointer;" title="Remover Linha">delete</span>
+                      </div>
+                      <div style="display: flex; gap: 10px; margin-bottom: 8px;">
+                        <div style="flex: 1;">
+                          <label style="font-size: 11px; color: #666;">Descrição:</label>
+                          <input type="text" class="med-desc" value="${m.descricao}" style="width: 100%; padding: 4px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px;">
+                        </div>
+                      </div>
+                      <div style="display: flex; gap: 10px; background: #e9ecef; padding: 8px; border-radius: 4px; justify-content: space-between; font-size: 13px; font-weight: bold;">
+                        <div style="color: #495057;">Vol: <span class="med-m3" style="color: #0056b3;">${m.m3.toFixed(2)}</span> m³</div>
+                        <div style="color: #495057;">Área: <span class="med-m2" style="color: #28a745;">${m.m2.toFixed(2)}</span> m²</div>
+                        <div style="color: #495057;">Perim: <span class="med-ml" style="color: #dc3545;">${m.ml.toFixed(2)}</span> ml</div>
+                      </div>
+                    `;
+                    container.appendChild(rowDiv);
+                });
+            }
+
+            // 2. Redraw the Marked-up Blueprint onto the Canvas
+            if (res.imageBase64) {
+                const canvas = document.getElementById('pdf-canvas');
+                const ctx = canvas.getContext('2d');
+                const img = new Image();
+                img.onload = function() {
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    const wrapper = document.getElementById('canvas-wrapper');
+                    wrapper.style.width = img.width + "px";
+                    wrapper.style.height = img.height + "px";
+                    
+                    ctx.drawImage(img, 0, 0);
+
+                    // Resize the red-line drawing layer to match the imported image
+                    const drawCanvasElement = document.getElementById('draw-canvas');
+                    drawCanvasElement.width = img.width;
+                    drawCanvasElement.height = img.height;
+                    if (typeof initFabricCanvas === 'function') initFabricCanvas();
+                }
+                img.src = res.imageBase64;
+            }
+        }
+    }).withFailureHandler(err => {
+        document.getElementById('loader').style.display = 'none';
+        console.log("Erro ao restaurar medições:", err.message);
+    }).getDigitalTakeoffData(currentProjectName);
+}
+
+function apagarOrcamento(pcFull) {
+    // 🚀 Removed the confusing scroll command. The modal will center itself automatically.
+
+    const shortName = pcFull.split(' - ')[0];
+    const warningMessage = `Tem a certeza absoluta que deseja apagar o orçamento ${shortName}? Esta ação vai apagar os valores e não pode ser desfeita.`;
+
+    // 🚀 Call our new secondary stacked modal instead of the main one!
+    openConfirmModal("⚠️ Confirmar Remoção", warningMessage, function() {
+        confirmarApagarOrcamento(pcFull);
+    });
+}
+
+function confirmarApagarOrcamento(pcFull) {
+    document.getElementById('loader').style.display = 'flex';
+    document.getElementById('loader-text').innerText = "A apagar orçamento...";
+
+    google.script.run.withSuccessHandler(res => {
+        document.getElementById('loader').style.display = 'none';
+        if (res.success) {
+            // 🚀 Use Toast or Alert instead of openModal to protect the Process window!
+            if (typeof showCustomToast === 'function') {
+                showCustomToast("Orçamento apagado com sucesso.", "success");
+            } else {
+                alert("✅ Orçamento apagado com sucesso.");
+            }
+            carregarHistoricoOrcamentos(); // Refresh the table automatically!
+        } else {
+            if (typeof showCustomToast === 'function') {
+                showCustomToast("Erro: " + res.message, "error");
+            } else {
+                alert("Erro: " + res.message);
+            }
+        }
+    }).withFailureHandler(err => {
+        document.getElementById('loader').style.display = 'none';
+        if (typeof showCustomToast === 'function') {
+            showCustomToast("Erro Servidor: " + err.message, "error");
+        } else {
+            alert("Erro Servidor: " + err.message);
+        }
+    }).apagarOrcamentoBackend(pcFull);
+}
+
+function openTruckHistoryModal() {
+    if (!estadoTerreno || !estadoTerreno.obraId) return alert("Nenhuma obra ativa.");
+    
+    document.getElementById('loader').style.display = 'flex';
+    document.getElementById('loader-text').innerText = "A carregar registo de camiões...";
+    
+    google.script.run.withSuccessHandler(res => {
+        document.getElementById('loader').style.display = 'none';
+        if (res.success) {
+            let html = `<table class="data-table" style="font-size:12px; width:100%; text-align:left; border-collapse: collapse;">
+                        <thead style="background:#eef5f9;">
+                            <tr>
+                                <th style="padding: 8px; border-bottom: 2px solid #ddd;">Data</th>
+                                <th style="padding: 8px; border-bottom: 2px solid #ddd;">Matrícula</th>
+                                <th style="padding: 8px; border-bottom: 2px solid #ddd; text-align:center;">Volume</th>
+                                <th style="padding: 8px; border-bottom: 2px solid #ddd; text-align:center;">Guia</th>
+                            </tr>
+                        </thead>
+                        <tbody>`;
+            
+            if (res.data.length === 0) {
+                html += `<tr><td colspan="4" style="text-align:center; padding: 15px;">Nenhum camião registado no histórico desta obra.</td></tr>`;
+            } else {
+                res.data.forEach(t => {
+                    html += `<tr>
+                                <td style="padding: 8px; border-bottom: 1px solid #eee;">${t.data}</td>
+                                <td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>${t.plate}</strong></td>
+                                <td style="padding: 8px; border-bottom: 1px solid #eee; color:#28a745; font-weight:bold; text-align:center;">${t.vol} m³</td>
+                                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align:center;">${t.guiaUrl ? `<a href="${t.guiaUrl}" target="_blank" style="color:#0056b3; text-decoration:none;">Ver</a>` : '-'}</td>
+                             </tr>`;
+                });
+            }
+            html += `</tbody></table>`;
+            openModal("Histórico de Camiões", html);
+        } else {
+            openModal("Erro", res.message);
+        }
+    }).getTruckHistory(estadoTerreno.obraId);
+}
+
+
+</script>
+
+<script>
+    // Função simples para fechar o painel clicando no X ou no fundo escuro
+    function closeTimelinePanel() {
+        document.getElementById('timeline-slide-panel').classList.remove('active');
+        setTimeout(() => {
+            document.getElementById('timeline-overlay').style.display = 'none';
+        }, 300); // Espera a animação terminar antes de esconder o fundo
+    }
+</script>
+
+<script>
+    function closeTimelinePanel() {
+        const panel = document.getElementById('timeline-slide-panel');
+        const overlay = document.getElementById('timeline-overlay');
+        if (panel) panel.classList.remove('active');
+        setTimeout(() => { if(overlay) overlay.style.display = 'none'; }, 300);
+    }
+</script>
+
+<script>
+// ==========================================
+// VISTORIAS WORKSPACE CONTROLLER
+// ==========================================
+
+let activeVistoriaId = null; 
+let activeVistoriaFase = null;
+let activeVistoriaWorkType = null;
+
+// 1. Tab Switcher Logic
+function switchVistoriaSubTab(tabId) {
+    document.querySelectorAll('.v-view-content').forEach(el => el.style.display = 'none');
+    
+    document.querySelectorAll('.v-tab-btn').forEach(btn => {
+        btn.classList.remove('active');
+        btn.style.borderBottom = '3px solid transparent';
+        btn.style.color = '#555';
+    });
+
+    document.getElementById('v-view-' + tabId).style.display = (tabId === 'galeria' || tabId === 'croquis') ? 'flex' : 'block';
+
+    const activeBtn = document.querySelector(`.v-tab-btn[onclick="switchVistoriaSubTab('${tabId}')"]`);
+    if (activeBtn) {
+        activeBtn.classList.add('active');
+        activeBtn.style.borderBottom = '3px solid #0056b3';
+        activeBtn.style.color = '#0056b3';
+    }
+}
+
+// 2. Start a New Vistoria (Custom UI Modal)
+function initNovaVistoria() {
+    const existing = document.getElementById('modal-nova-vistoria-config');
+    if (existing) existing.remove();
+
+    const html = `
+    <div id="modal-nova-vistoria-config" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.5); z-index: 999999999; display: flex; align-items: center; justify-content: center;">
+        <div style="background: #fff; width: 400px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); overflow: hidden; display: flex; flex-direction: column;">
+            <div style="background: #343a40; color: white; padding: 15px; font-weight: bold; font-size: 16px; display: flex; justify-content: space-between;">
+                <span>➕ Configurar Nova Vistoria</span>
+                <span style="cursor:pointer;" onclick="document.getElementById('modal-nova-vistoria-config').remove()">✖</span>
+            </div>
+            <div style="padding: 20px; display: flex; flex-direction: column; gap: 15px; font-size: 14px;">
+                <div>
+                    <label style="font-weight:bold; color:#555;">Fase da Vistoria:</label>
+                    <select id="nv-fase" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; margin-top: 5px; outline: none;">
+                        <option value="Vistoria Comercial">Vistoria Comercial</option>
+                        <option value="Visita Encarregado">Visita Encarregado (Prep)</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-weight:bold; color:#555;">Work Type do Projeto:</label>
+                    <select id="nv-worktype" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; margin-top: 5px; outline: none;">
+                        <option value="Todos">Todos (Geral)</option>
+                        <option value="Tanking">Tanking</option>
+                        <option value="Seal">Seal</option>
+                        <option value="Restore">Restore</option>
+                        <option value="Repair">Repair</option>
+                    </select>
+                </div>
+            </div>
+            <div style="padding: 15px; border-top: 1px solid #eee; text-align: right; background: #f8f9fa;">
+                <button onclick="document.getElementById('modal-nova-vistoria-config').remove()" style="padding: 8px 15px; border: none; background: #ccc; border-radius: 4px; cursor: pointer; margin-right: 10px;">Cancelar</button>
+                <button onclick="confirmarNovaVistoria()" style="padding: 8px 15px; border: none; background: #28a745; color: white; border-radius: 4px; cursor: pointer; font-weight:bold;">🚀 Continuar</button>
+            </div>
+        </div>
+    </div>`;
+    
+    document.body.insertAdjacentHTML('beforeend', html);
+}
+
+function confirmarNovaVistoria() {
+    const fase = document.getElementById('nv-fase').value;
+    const workType = document.getElementById('nv-worktype').value;
+    
+    document.getElementById('modal-nova-vistoria-config').remove();
+
+    activeVistoriaId = "NEW_" + new Date().getTime();
+    activeVistoriaFase = fase;
+    activeVistoriaWorkType = workType;
+
+    document.getElementById('vistoria-workspace-title').innerText = "Nova Vistoria (Em edição)";
+    const badge = document.getElementById('vistoria-workspace-badge');
+    badge.innerText = `${fase} | ${workType}`;
+    badge.style.display = 'inline-block';
+    
+    document.getElementById('vistoria-action-footer').style.display = 'block';
+
+    switchVistoriaSubTab('form');
+    abrirGestorVistorias(); 
+    loadVistoriaForm(fase, workType); 
+}
+
+// 3. Dynamic Form Generator Engine
+function loadVistoriaForm(fase, workType, savedAnswers = null) {
+    const container = document.getElementById('vistoria-dynamic-form');
+    container.innerHTML = `<div style="text-align: center; color: #0056b3; margin-top: 40px; font-weight: bold;">A carregar perguntas para ${workType}... ⏳</div>`;
+
+    // 🚀 NEW: Detect if we are viewing a historical record
+    const isReadOnly = (savedAnswers !== null && window.isVistoriaReadOnly !== false);
+
+    google.script.run.withSuccessHandler(res => {
+        if (res.success && res.data) {
+            const filteredQuestions = res.data.filter(item => {
+                const matchFase = (item.fase === fase || item.fase === "Todos" || item.fase === "");
+                const matchWT = (item.workType === workType || item.workType === "Todos" || item.workType === "");
+                return matchFase && matchWT;
+            });
+
+            if (filteredQuestions.length === 0) {
+                container.innerHTML = '<div style="text-align: center; color: #888; margin-top: 40px;">Nenhuma pergunta configurada para esta Fase e Work Type.</div>';
+                return;
+            }
+
+            let html = '';
+            filteredQuestions.forEach(item => {
+                let inputHtml = '';
+                
+                // 🚀 NEW: Extract saved value (if it exists)
+                let val = (savedAnswers && savedAnswers[item.pergunta]) ? savedAnswers[item.pergunta] : '';
+                
+                // 🚀 NEW: Dynamic styling to lock fields if read-only
+                let baseStyle = "width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; margin-top: 5px; box-sizing: border-box; outline: none;";
+                if (isReadOnly) baseStyle += " background-color: #f4f7f6; cursor: not-allowed;";
+                let disabledProp = isReadOnly ? "disabled" : "";
+
+                // Safely format the type for comparison
+                const safeTipo = String(item.tipo || "").trim();
+                const tipoLower = safeTipo.toLowerCase();
+
+                // 1️⃣ MÚLTIPLA ESCOLHA (The missing piece!)
+                if (tipoLower.includes("escolha") || safeTipo.includes(":")) {
+                    let options = [];
+                    if (safeTipo.includes(":")) {
+                        const colonIndex = safeTipo.indexOf(":");
+                        options = safeTipo.substring(colonIndex + 1).split(",").map(o => o.trim()).filter(o => o !== "");
+                    }
+                    
+                    let selOptions = `<option value="">-- Selecione --</option>`;
+                    options.forEach(opt => {
+                        let isSel = (val === opt) ? 'selected' : '';
+                        selOptions += `<option value="${opt}" ${isSel}>${opt}</option>`;
+                    });
+                    
+                    inputHtml = `<select class="vistoria-chk-input" data-pergunta="${item.pergunta}" data-alerta="${item.alerta}" style="${baseStyle}" ${disabledProp}>${selOptions}</select>`;
+                }
+                // 2️⃣ SIM / NÃO
+                else if (tipoLower === 'sim/não' || tipoLower === 'sim/nao') {
+                    let selSim = val === 'Sim' ? 'selected' : '';
+                    let selNao = val === 'Não' ? 'selected' : '';
+                    inputHtml = `<select class="vistoria-chk-input" data-pergunta="${item.pergunta}" data-alerta="${item.alerta}" style="${baseStyle}" ${disabledProp}><option value="">-- Selecione --</option><option value="Sim" ${selSim}>Sim</option><option value="Não" ${selNao}>Não</option></select>`;
+                } 
+                // 3️⃣ FACEADA / CÓNICA (The other missing piece!)
+                else if (tipoLower.includes("faceada") || tipoLower.includes("conica") || tipoLower.includes("cónica")) {
+                    let selFac = val === 'Faceada' ? 'selected' : '';
+                    let selCon = val === 'Cónica' ? 'selected' : '';
+                    inputHtml = `<select class="vistoria-chk-input" data-pergunta="${item.pergunta}" data-alerta="${item.alerta}" style="${baseStyle}" ${disabledProp}><option value="">-- Selecione --</option><option value="Faceada" ${selFac}>Faceada</option><option value="Cónica" ${selCon}>Cónica</option></select>`;
+                }
+                // 4️⃣ NUMÉRICO
+                else if (tipoLower === 'numérico' || tipoLower === 'numerico') {
+                    inputHtml = `<input type="number" class="vistoria-chk-input" data-pergunta="${item.pergunta}" data-alerta="${item.alerta}" value="${val}" placeholder="0" style="${baseStyle}" ${disabledProp}>`;
+                } 
+                // 5️⃣ FOTO OBRIGATÓRIA
+                else if (tipoLower === 'foto obrigatória' || tipoLower === 'foto obrigatoria') {
+                    if (isReadOnly) {
+                        inputHtml = `<div style="${baseStyle} color: #555; font-size: 13px;">📷 Anexos fotográficos na Galeria</div>`;
+                    } else {
+                        inputHtml = `<input type="file" accept="image/*" class="vistoria-chk-input" data-pergunta="${item.pergunta}" style="${baseStyle}" ${disabledProp}>`;
+                    }
+                } 
+                // 6️⃣ TEXTO LIVRE (Fallback)
+                else {
+                    inputHtml = `<input type="text" class="vistoria-chk-input" data-pergunta="${item.pergunta}" data-alerta="${item.alerta}" value="${val}" placeholder="Escreva a resposta..." style="${baseStyle}" ${disabledProp}>`;
+                }
+
+                html += `
+                  <div style="margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px dashed #eee;">
+                    <label style="font-weight: bold; color: #333; font-size:13px;">${item.pergunta}</label>
+                    ${inputHtml}
+                  </div>
+                `;
+            });
+            container.innerHTML = html;
+        } else {
+            container.innerHTML = `<div style="text-align: center; color: #dc3545; margin-top: 40px;">Erro ao carregar: ${res.message}</div>`;
+        }
+    }).getConfigChecklist();
+}
+
+// 4. Fetch and Render the History List
+function loadVistoriaHistory() {
+    console.log("🔍 Passo 1: Iniciar loadVistoriaHistory...");
+    const listContainer = document.getElementById('vistoria-history-list');
+    if (!listContainer) return console.error("❌ ERRO: 'vistoria-history-list' não existe!");
+    
+    listContainer.innerHTML = '<div style="text-align: center; color: #888; padding: 30px;">A carregar histórico... ⏳</div>';
+
+    let pcRef = null;
+    const projNomeInput = document.getElementById('proj-nome');
+    
+    if (projNomeInput && projNomeInput.value) {
+        pcRef = projNomeInput.value;
+    } else if (typeof processoAberto !== 'undefined' && processoAberto) {
+        pcRef = processoAberto;
+    }
+
+    console.log("🔍 Passo 3: pcRef ->", pcRef);
+
+    if (!pcRef) {
+        listContainer.innerHTML = '<div style="text-align: center; color: #dc3545; padding: 30px;">Erro: Referência do Processo não encontrada.</div>';
+        return;
+    }
+
+    google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+            window.currentVistoriaHistory = res.data; 
+
+            if (res.data.length === 0) {
+                listContainer.innerHTML = `
+                    <div style="text-align: center; padding: 40px; background: #fff; border: 1px dashed #ccc; border-radius: 8px;">
+                        <div style="font-size: 30px; margin-bottom: 10px;">📭</div>
+                        <h4 style="color: #555; margin-bottom: 5px;">Nenhuma Vistoria Encontrada</h4>
+                        <p style="color: #888; font-size: 13px;">Clique em "+ Nova Vistoria" para iniciar o registo deste processo.</p>
+                    </div>`;
+                return;
+            }
+
+            let html = `
+            <table class="data-table" style="width:100%; font-size:13px; text-align:left; border-collapse:collapse; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+                <thead style="background:#eef5f9;">
+                    <tr>
+                        <th style="padding:10px; border-bottom:2px solid #ddd; color:#333;">Data / Hora</th>
+                        <th style="padding:10px; border-bottom:2px solid #ddd; color:#333;">Fase</th>
+                        <th style="padding:10px; border-bottom:2px solid #ddd; color:#333;">Work Type</th>
+                        <th style="padding:10px; border-bottom:2px solid #ddd; color:#333;">Autor</th>
+                        <th style="padding:10px; border-bottom:2px solid #ddd; text-align:center; color:#333;">Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+            `;
+
+            res.data.forEach(vistoria => {
+                const dataFormatada = new Date(vistoria.dataHora).toLocaleDateString('pt-PT', {
+                    year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+                });
+                
+                html += `
+                <tr style="border-bottom: 1px solid #eee; transition: background 0.2s;" onmouseover="this.style.background='#f9f9f9'" onmouseout="this.style.background='transparent'">
+                    <td style="padding:10px; color:#555;">${dataFormatada}</td>
+                    <td style="padding:10px; font-weight:bold; color:#333;">${vistoria.fase}</td>
+                    <td style="padding:10px;">
+                        <span style="background: #0056b3; color: white; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;">
+                            ${vistoria.workType}
+                        </span>
+                    </td>
+                    <td style="padding:10px; color:#555;">👤 ${vistoria.modificadoPor}</td>
+                    <td style="padding:10px; text-align:center; display: flex; justify-content: center; gap: 5px;">
+                        
+                        <button onclick="createQuoteFromVistoria('${vistoria.id}')" title="Criar Orçamento a partir desta Vistoria" style="background:#28a745; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: background 0.2s;" onmouseover="this.style.background='#218838'" onmouseout="this.style.background='#28a745'">
+                            🛒 Orçar
+                        </button>
+
+                        <button onclick="openExistingVistoria('${vistoria.id}', '${vistoria.fase}', '${vistoria.workType}')" title="Ver" style="background:#17a2b8; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            👁️ Ver
+                        </button>
+                        <button onclick="editExistingVistoria('${vistoria.id}', '${vistoria.fase}', '${vistoria.workType}')" title="Editar" style="background:#ffc107; color:#333; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            ✏️ Editar
+                        </button>
+                        <button onclick="deleteVistoriaRecord('${vistoria.id}')" title="Apagar" style="background:#dc3545; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            🗑️ Apagar
+                        </button>
+                    </td>
+                </tr>`;
+            });
+
+            html += `</tbody></table>`;
+            listContainer.innerHTML = html;
+        } else {
+            listContainer.innerHTML = `<div style="text-align: center; color: #dc3545; padding: 30px;">Erro: ${res.message}</div>`;
+        }
+    }).getVistoriasPorProcesso(pcRef);
+}
+
+
+
+// ==========================================
+// DELETE VISTORIA LOGIC (ISOLATED OVERLAY)
+// ==========================================
+function deleteVistoriaRecord(rowId) {
+    // Build a floating, isolated confirmation box that doesn't trigger global modal closures
+    const overlay = document.createElement('div');
+    overlay.id = 'vistoria-delete-overlay';
+    overlay.style.position = 'fixed';
+    overlay.style.top = '0';
+    overlay.style.left = '0';
+    overlay.style.width = '100vw';
+    overlay.style.height = '100vh';
+    overlay.style.backgroundColor = 'rgba(0,0,0,0.6)';
+    overlay.style.display = 'flex';
+    overlay.style.justifyContent = 'center';
+    overlay.style.alignItems = 'center';
+    overlay.style.zIndex = '999999'; // Float above everything
+    
+    overlay.innerHTML = `
+        <div style="background: white; padding: 25px; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); width: 400px; font-family: sans-serif;">
+            <h3 style="margin-top: 0; color: #333; font-size: 18px;">🗑️ Apagar Registo</h3>
+            <p style="font-size: 14px; color: #555;">Tem a certeza absoluta que deseja apagar este registo de vistoria?</p>
+            <p style="color: #dc3545; font-size: 13px; margin-bottom: 25px;"><b>Aviso:</b> Esta ação é irreversível.</p>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                <button type="button" onclick="document.getElementById('vistoria-delete-overlay').remove()" style="padding: 8px 15px; border: 1px solid #ccc; background: #eee; border-radius: 4px; cursor: pointer; color: #333;">Cancelar</button>
+                <button type="button" onclick="executeDeleteVistoria('${rowId}')" style="background: #dc3545; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; font-weight: bold;">Sim, Apagar</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+}
+
+function executeDeleteVistoria(rowId) {
+    // Safely remove the isolated overlay
+    const overlay = document.getElementById('vistoria-delete-overlay');
+    if (overlay) overlay.remove();
+    
+    const listContainer = document.getElementById('vistoria-history-list');
+    listContainer.innerHTML = '<div style="text-align: center; color: #888; padding: 30px;">A apagar registo... ⏳</div>';
+
+    google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+            loadVistoriaHistory(); // Refresh the list seamlessly
+        } else {
+            alert("Erro ao apagar: " + res.message);
+            loadVistoriaHistory();
+        }
+    }).withFailureHandler(err => {
+        alert("Erro de servidor: " + err.message);
+        loadVistoriaHistory();
+    }).deleteVistoriaBackend(rowId);
+}
+
+
+// ==========================================
+// 5. Open an Existing Vistoria
+// ==========================================
+function openExistingVistoria(id, fase, workType, isEditing = false) {
+    activeVistoriaId = id;
+    activeVistoriaFase = fase;
+    activeVistoriaWorkType = workType;
+
+    // Set the lock state BEFORE the form starts building
+    window.isVistoriaReadOnly = !isEditing;
+
+    let savedAnswers = null;
+    if (window.currentVistoriaHistory) {
+        const match = window.currentVistoriaHistory.find(v => v.id === id);
+        if (match && match.respostas) {
+            if (typeof match.respostas === 'string') {
+                try { savedAnswers = JSON.parse(match.respostas); } 
+                catch(e) { console.error("JSON parse error", e); }
+            } else {
+                savedAnswers = match.respostas;
+            }
+        }
+    }
+
+    // Update UI Titles and Badges dynamically
+    document.getElementById('vistoria-workspace-title').innerText = isEditing ? "Vistoria (Modo de Edição)" : "Vistoria (Modo de Leitura)";
+    
+    const badge = document.getElementById('vistoria-workspace-badge');
+    if (badge) {
+        badge.innerText = `${fase} | ${workType}`;
+        badge.style.display = 'inline-block';
+    }
+    
+    // Toggle the save button footer dynamically
+    const actionFooter = document.getElementById('vistoria-action-footer');
+    if (actionFooter) {
+        actionFooter.style.display = isEditing ? 'flex' : 'none';
+    }
+
+    // Build the Historical Photo Gallery View
+    const galleryGrid = document.getElementById('vistoria-gallery-grid');
+    if (galleryGrid) {
+        galleryGrid.innerHTML = ''; 
+        
+        if (savedAnswers && savedAnswers._FotosURLs) {
+            const urls = savedAnswers._FotosURLs.split(' | ');
+            urls.forEach(url => {
+                if (!url.trim()) return;
+                
+                let renderableUrl = url;
+                const s = String.fromCharCode(47); 
+                const triggerMarker = "file" + s + "d" + s; 
+                
+                if (url.indexOf(triggerMarker) !== -1) {
+                    let parts = url.split(triggerMarker);
+                    if (parts[1]) {
+                        let driveId = parts[1].split(s)[0];
+                        renderableUrl = "https:" + s + s + "drive.google.com" + s + "thumbnail?sz=w400&id=" + driveId;
+                    }
+                }
+                
+                let imgWrapper = document.createElement('div');
+                imgWrapper.style.position = 'relative';
+                imgWrapper.style.width = '100%';
+                imgWrapper.style.paddingTop = '100%'; 
+                imgWrapper.style.borderRadius = '6px';
+                imgWrapper.style.overflow = 'hidden';
+                imgWrapper.style.boxShadow = '0 2px 5px rgba(0,0,0,0.1)';
+                imgWrapper.style.border = '1px solid #ddd';
+                imgWrapper.style.cursor = 'pointer';
+                imgWrapper.title = "Clique para abrir a imagem original";
+                imgWrapper.onclick = function() { window.open(url, '_blank'); };
+
+                let img = document.createElement('img');
+                img.src = renderableUrl; 
+                img.style.position = 'absolute';
+                img.style.top = '0';
+                img.style.left = '0';
+                img.style.width = '100%';
+                img.style.height = '100%';
+                img.style.objectFit = 'cover';
+
+                imgWrapper.appendChild(img);
+                galleryGrid.appendChild(imgWrapper);
+            });
+        } else {
+            galleryGrid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; color: #999; margin-top: 20px;">Nenhuma foto anexada a esta vistoria.</div>';
+        }
+    }
+
+    // Toggle the Upload Button dynamically
+    const uploadInput = document.querySelector('input[onchange*="handleVistoriaPhotoUpload"]');
+    if (uploadInput) {
+        if (uploadInput.parentElement && (uploadInput.parentElement.tagName === 'LABEL' || uploadInput.parentElement.style.display !== '')) {
+            uploadInput.parentElement.style.display = isEditing ? 'inline-block' : 'none';
+        } else {
+            uploadInput.style.display = isEditing ? 'inline-block' : 'none';
+        }
+    }
+
+    switchVistoriaSubTab('form');
+    abrirGestorVistorias();
+    
+    // Pass the parsed answers to the REAL form builder
+    loadVistoriaForm(fase, workType, savedAnswers);
+}
+
+// ==========================================
+// EDIT VISTORIA LOGIC
+// ==========================================
+function editExistingVistoria(id, fase, workType) {
+    openExistingVistoria(id, fase, workType, true);
+}
+
+// 6. Open Workspace Safely (ESCAPE TRAP VERSION)
+function abrirGestorVistorias() {
+    const modal = document.getElementById('modal-vistoria-workspace');
+    if (!modal) return alert("Erro Crítico: A janela não foi encontrada no HTML.");
+    
+    try {
+        if (modal.parentNode !== document.body) {
+            document.body.appendChild(modal);
+        }
+        modal.classList.add('erp-window', 'window-xl');
+        modal.style.display = 'flex';
+        modal.style.position = 'fixed';
+        modal.style.top = '50%';
+        modal.style.left = '50%';
+        modal.style.transform = 'translate(-50%, -50%)';
+        modal.style.zIndex = '99999999'; 
+        modal.style.backgroundColor = '#ffffff';
+        modal.style.boxShadow = '0 10px 50px rgba(0,0,0,0.8)';
+    } catch (e) {
+        alert("Erro ao abrir a janela: " + e.message);
+    }
+}
+
+// 7. Save the Active Vistoria (Checklist + Metadata + Fotos + Croquis)
+function saveActiveVistoria() {
+    console.log("A iniciar gravação da Vistoria...");
+
+    let pcRef = null;
+    const projNomeInput = document.getElementById('proj-nome');
+    if (projNomeInput && projNomeInput.value) pcRef = projNomeInput.value;
+    else if (typeof processoAberto !== 'undefined' && processoAberto) pcRef = processoAberto;
+
+    if (!pcRef) {
+        if (typeof openModal === 'function') {
+            return openModal("Aviso", "Não foi possível identificar o Processo atual. Guarde os Detalhes primeiro.");
+        }
+        return alert("Erro: Não foi possível identificar o Processo atual. Guarde os Detalhes primeiro.");
+    }
+
+    // 🚀 THE FIX: If editing, retrieve the old data first so we don't accidentally erase past photos!
+    let respostas = {};
+    if (typeof activeVistoriaId !== 'undefined' && activeVistoriaId && window.currentVistoriaHistory) {
+        const match = window.currentVistoriaHistory.find(v => v.id === activeVistoriaId);
+        if (match && match.respostas) respostas = { ...match.respostas };
+    }
+
+    respostas["_Fase"] = activeVistoriaFase;
+    respostas["_WorkType"] = activeVistoriaWorkType 
+    
+    let hasData = false;
+
+    // 1. Grab Checklist Answers
+    document.querySelectorAll('.vistoria-chk-input').forEach(input => {
+        const pergunta = input.getAttribute('data-pergunta');
+        if (pergunta && input.value) {
+            respostas[pergunta] = input.value;
+            hasData = true;
+        }
+    });
+
+    // 2. Grab ONLY NEW Gallery Photos (old ones are already saved in the 'respostas' merge above)
+    let fotosBase64 = [];
+    document.querySelectorAll('.vistoria-photo-item').forEach(img => {
+        if (img.src && img.src.startsWith('data:image')) {
+            fotosBase64.push(img.src);
+            hasData = true;
+        }
+    });
+
+    // 3. Grab Croquis (Canvas)
+    let croquiBase64 = "";
+    const croquiCanvas = document.getElementById('vistoria-fabric-canvas');
+    if (croquiCanvas) {
+        croquiBase64 = croquiCanvas.toDataURL('image/jpeg', 0.8);
+        if (vistoriaCanvas && (vistoriaCanvas.getObjects().length > 0 || vistoriaCanvas.backgroundImage)) {
+            hasData = true;
+        }
+    }
+
+    if (!hasData && Object.keys(respostas).length <= 2) {
+        if (typeof openModal === 'function') {
+            return openModal("Vistoria Vazia", "A vistoria está vazia. Preencha a checklist, adicione fotos ou desenhe um croqui antes de guardar.");
+        }
+        return alert("Aviso: A vistoria está vazia. Preencha a checklist ou adicione fotos.");
+    }
+
+    const btn = document.querySelector('#vistoria-action-footer button');
+    const originalText = btn.innerText;
+    btn.innerText = "A guardar Vistoria e Anexos (pode demorar)... ⏳";
+    btn.disabled = true;
+    btn.style.background = '#ffc107';
+    btn.style.color = '#333';
+
+    // 🚀 THE FIX: Identify if this is an Edit or a New Entry
+    const currentId = (typeof activeVistoriaId !== 'undefined' && activeVistoriaId) ? activeVistoriaId : null;
+
+    // 4. Send EVERYTHING to the Backend
+    google.script.run.withSuccessHandler(res => {
+        btn.innerText = originalText;
+        btn.disabled = false;
+        btn.style.background = '#0056b3';
+        btn.style.color = 'white';
+
+        if (res.success) {
+            document.getElementById('modal-vistoria-workspace').style.display = 'none';
+            loadVistoriaHistory();
+            
+            // Clear ID so the next "+ Nova Vistoria" doesn't accidentally overwrite this one!
+            if (typeof activeVistoriaId !== 'undefined') activeVistoriaId = null;
+            
+            const toast = document.createElement('div');
+            toast.innerHTML = `
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 20px;">✅</span>
+                    <div>
+                        <b style="display: block; margin: 0; font-size: 14px;">Vistoria Guardada!</b>
+                        <span style="font-size: 12px; opacity: 0.9;">O histórico foi atualizado com sucesso.</span>
+                    </div>
+                </div>`;
+            toast.style.position = 'fixed';
+            toast.style.bottom = '30px';
+            toast.style.right = '30px';
+            toast.style.background = '#28a745';
+            toast.style.color = 'white';
+            toast.style.padding = '15px 25px';
+            toast.style.borderRadius = '6px';
+            toast.style.boxShadow = '0 4px 15px rgba(0,0,0,0.2)';
+            toast.style.zIndex = '999999';
+            toast.style.fontFamily = 'sans-serif';
+            toast.style.transition = 'opacity 0.5s ease';
+            
+            document.body.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => { toast.remove(); }, 500);
+            }, 4000);
+
+        } else {
+            if (typeof openModal === 'function') openModal("Erro", "Erro ao guardar: " + res.message);
+            else alert("Erro ao guardar: " + res.message);
+        }
+    }).withFailureHandler(err => {
+        btn.innerText = originalText;
+        btn.disabled = false;
+        btn.style.background = '#0056b3';
+        btn.style.color = 'white';
+        if (typeof openModal === 'function') openModal("Erro de Servidor", err.message);
+        else alert("Erro de Servidor: " + err.message);
+    }).salvarNovaVistoriaBackend(pcRef, respostas, croquiBase64, fotosBase64, currentId); // Passed ID here!
+}
+
+// 8. Handle Photo Uploads in the Gallery
+function handleVistoriaPhotoUpload(input) {
+    const files = input.files;
+    if (!files || files.length === 0) return;
+
+    const gallery = document.getElementById('vistoria-gallery-grid');
+    
+    // Remove the "Nenhuma foto" empty state message if it's there
+    const emptyMsg = gallery.querySelector('div[style*="text-align: center"]');
+    if (emptyMsg) emptyMsg.remove();
+
+    // Loop through all selected files
+    for (let i = 0; i < files.length; i++) {
+        let file = files[i];
+        
+        // Ensure it's actually an image
+        if (!file.type.startsWith('image/')) continue;
+        
+        let reader = new FileReader();
+        reader.onload = function(event) {
+            // Create a nice square wrapper for the thumbnail
+            let imgWrapper = document.createElement('div');
+            imgWrapper.style.position = 'relative';
+            imgWrapper.style.width = '100%';
+            imgWrapper.style.paddingTop = '100%'; // Forces a perfect 1:1 square
+            imgWrapper.style.borderRadius = '6px';
+            imgWrapper.style.overflow = 'hidden';
+            imgWrapper.style.boxShadow = '0 2px 5px rgba(0,0,0,0.1)';
+            imgWrapper.style.border = '1px solid #ddd';
+            
+            // Create the image element (this is what gets saved to Drive later!)
+            let img = document.createElement('img');
+            img.src = event.target.result;
+            img.className = 'vistoria-photo-item';
+            img.style.position = 'absolute';
+            img.style.top = '0';
+            img.style.left = '0';
+            img.style.width = '100%';
+            img.style.height = '100%';
+            img.style.objectFit = 'cover';
+
+            // Add a red "X" button so the user can delete the photo if they made a mistake
+            let delBtn = document.createElement('button');
+            delBtn.innerHTML = '✖';
+            delBtn.style.position = 'absolute';
+            delBtn.style.top = '5px';
+            delBtn.style.right = '5px';
+            delBtn.style.background = 'rgba(220, 53, 69, 0.9)';
+            delBtn.style.color = 'white';
+            delBtn.style.border = 'none';
+            delBtn.style.borderRadius = '50%';
+            delBtn.style.width = '24px';
+            delBtn.style.height = '24px';
+            delBtn.style.cursor = 'pointer';
+            delBtn.style.fontWeight = 'bold';
+            delBtn.style.fontSize = '10px';
+            delBtn.onclick = function() { 
+                imgWrapper.remove(); 
+                // If we deleted the last photo, put the empty message back
+                if (gallery.querySelectorAll('.vistoria-photo-item').length === 0) {
+                    gallery.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; color: #999; margin-top: 20px;">Nenhuma foto nesta vistoria.</div>';
+                }
+            };
+            
+            imgWrapper.appendChild(img);
+            imgWrapper.appendChild(delBtn);
+            gallery.appendChild(imgWrapper);
+        }
+        
+        // Start reading the file
+        reader.readAsDataURL(file);
+    }
+    
+    // Clear the input so the user can upload the exact same file again if they deleted it by mistake
+    input.value = '';
+}
+
+// ==========================================
+// VISTORIAS CROQUIS ENGINE (UNIFIED FABRIC.JS)
+// ==========================================
+
+let vistoriaCanvas;
+let vistoriaDrawMode = 'draw';
+let croquisPages = ['']; 
+let currentCroquisPage = 0;
+let vistoriaHistory = [];
+let vistoriaRedoHistory = []; 
+let isRedoing = false;
+
+// 1. Initialize Canvas (Self-Healing Version)
+function initFabricCanvas() {
+    const container = document.getElementById('vistoria-croqui-container');
+    const canvasElement = document.getElementById('vistoria-fabric-canvas');
+    
+    if (!canvasElement || canvasElement.fabric) return; // Already initialized
+
+    // 🚀 ANTI-TRAP: If the tab is hidden, temporarily trick the browser into measuring it!
+    const parentTab = document.getElementById('v-view-croquis');
+    let wasHidden = false;
+    if (parentTab && parentTab.style.display === 'none') {
+        wasHidden = true;
+        parentTab.style.visibility = 'hidden'; // Hide visually
+        parentTab.style.display = 'flex';      // Force geometry measurement
+    }
+
+    // Now it will get the TRUE size instead of 0x0
+    canvasElement.width = container.clientWidth - 20;
+    canvasElement.height = container.clientHeight - 20;
+
+    // Put the tab back to sleep if we woke it up
+    if (wasHidden) {
+        parentTab.style.display = 'none';
+        parentTab.style.visibility = 'visible';
+    }
+
+    vistoriaCanvas = new fabric.Canvas('vistoria-fabric-canvas', {
+        isDrawingMode: true,
+        backgroundColor: '#ffffff'
+    });
+    
+    canvasElement.fabric = vistoriaCanvas;
+
+    // Set defaults from UI
+    vistoriaCanvas.freeDrawingBrush.color = document.getElementById('vistoria-canvas-color').value;
+    vistoriaCanvas.freeDrawingBrush.width = parseInt(document.getElementById('vistoria-canvas-weight').value, 10);
+
+    // Track state for Undo/Redo function
+    vistoriaCanvas.on('object:added', function() {
+        if (!isRedoing) {
+            vistoriaHistory.push(JSON.stringify(vistoriaCanvas));
+            vistoriaRedoHistory = []; 
+        }
+    });
+
+    // Handle clicks for tools (Shapes and Text)
+    vistoriaCanvas.on('mouse:down', function(options) {
+        if (vistoriaDrawMode === 'draw') return; 
+
+        const pointer = vistoriaCanvas.getPointer(options.e);
+        const color = document.getElementById('vistoria-canvas-color').value;
+        const weight = parseInt(document.getElementById('vistoria-canvas-weight').value, 10);
+
+        if (vistoriaDrawMode === 'line') {
+            const line = new fabric.Line([pointer.x - 50, pointer.y - 50, pointer.x + 50, pointer.y + 50], {
+                stroke: color,
+                strokeWidth: weight,
+                selectable: true
+            });
+            vistoriaCanvas.add(line);
+            vistoriaCanvas.setActiveObject(line);
+            setVistoriaDrawMode('select');
+        }
+
+        if (vistoriaDrawMode === 'rect') {
+            const rect = new fabric.Rect({
+                left: pointer.x,
+                top: pointer.y,
+                fill: 'transparent',
+                stroke: color,
+                strokeWidth: weight,
+                width: 60,
+                height: 60,
+                selectable: true
+            });
+            vistoriaCanvas.add(rect);
+            vistoriaCanvas.setActiveObject(rect);
+            setVistoriaDrawMode('select');
+        }
+
+        if (vistoriaDrawMode === 'circle') {
+            const circle = new fabric.Circle({
+                left: pointer.x,
+                top: pointer.y,
+                fill: 'transparent',
+                stroke: color,
+                strokeWidth: weight,
+                radius: 35,
+                selectable: true
+            });
+            vistoriaCanvas.add(circle);
+            vistoriaCanvas.setActiveObject(circle);
+            setVistoriaDrawMode('select');
+        }
+
+        if (vistoriaDrawMode === 'text') {
+            const text = new fabric.IText('Escreva aqui', {
+                left: pointer.x,
+                top: pointer.y,
+                fontFamily: 'sans-serif',
+                fill: color,
+                fontSize: 20 + weight, 
+                selectable: true
+            });
+            vistoriaCanvas.add(text);
+            vistoriaCanvas.setActiveObject(text);
+            text.enterEditing();
+            text.selectAll();
+            setVistoriaDrawMode('select');
+        }
+    });
+    
+    vistoriaCanvas.on('path:created', saveCurrentPage);
+    vistoriaCanvas.on('object:modified', saveCurrentPage);
+    
+    updatePageIndicator();
+}
+
+// 2. Change Tool Mode & UI Styling (Safe Version)
+function setVistoriaDrawMode(mode) {
+    // 🚀 ANTI-TRAP: If canvas doesn't exist yet, build it right now!
+    if (!vistoriaCanvas) {
+        initFabricCanvas();
+    }
+    
+    vistoriaDrawMode = mode;
+    
+    // Reset all buttons visual state
+    document.querySelectorAll('.croquis-tool-btn').forEach(btn => {
+        btn.style.background = 'transparent';
+        btn.style.border = '1px solid transparent';
+    });
+    
+    // Highlight active button
+    const activeBtn = document.querySelector(`.croquis-tool-btn[onclick="setVistoriaDrawMode('${mode}')"]`);
+    if(activeBtn) {
+        activeBtn.style.background = '#d1ecf1';
+        activeBtn.style.border = '1px solid #17a2b8';
+    }
+    
+    // Check again in case initialization failed completely
+    if (!vistoriaCanvas) return; 
+
+    if (mode === 'draw') {
+        vistoriaCanvas.isDrawingMode = true;
+    } else {
+        vistoriaCanvas.isDrawingMode = false;
+        if (mode !== 'select') {
+             vistoriaCanvas.discardActiveObject();
+             vistoriaCanvas.requestRenderAll();
+        }
+    }
+}
+
+// 3. Live Color & Thickness Handlers (Safe Version)
+function updateVistoriaColor(e) {
+    if(vistoriaCanvas) {
+        vistoriaCanvas.freeDrawingBrush.color = e.target.value;
+        const activeObj = vistoriaCanvas.getActiveObject();
+        if(activeObj) {
+            if(activeObj.type === 'i-text') activeObj.set('fill', e.target.value);
+            else activeObj.set('stroke', e.target.value);
+            vistoriaCanvas.requestRenderAll();
+        }
+    }
+}
+
+function updateVistoriaWeight(e) {
+    if(vistoriaCanvas) {
+        const weight = parseInt(e.target.value, 10);
+        vistoriaCanvas.freeDrawingBrush.width = weight;
+        const activeObj = vistoriaCanvas.getActiveObject();
+        if(activeObj && activeObj.type !== 'i-text') {
+            activeObj.set('strokeWidth', weight);
+            vistoriaCanvas.requestRenderAll();
+        }
+    }
+}
+
+// 4. Action Engine (Clear, Undo, Redo) - ISOLATED OVERLAY
+function clearVistoriaCanvas() {
+    const overlay = document.createElement('div');
+    overlay.id = 'vistoria-clear-overlay';
+    overlay.style.position = 'fixed';
+    overlay.style.top = '0';
+    overlay.style.left = '0';
+    overlay.style.width = '100vw';
+    overlay.style.height = '100vh';
+    overlay.style.backgroundColor = 'rgba(0,0,0,0.6)';
+    overlay.style.display = 'flex';
+    overlay.style.justifyContent = 'center';
+    overlay.style.alignItems = 'center';
+    overlay.style.zIndex = '999999'; 
+    
+    overlay.innerHTML = `
+        <div style="background: white; padding: 25px; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); width: 400px; font-family: sans-serif;">
+            <h3 style="margin-top: 0; color: #333; font-size: 18px;">🧹 Limpar Página</h3>
+            <p style="font-size: 14px; color: #555; margin-bottom: 25px;">Tem a certeza que deseja limpar completamente esta página do croqui?</p>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                <button type="button" onclick="document.getElementById('vistoria-clear-overlay').remove()" style="padding: 8px 15px; border: 1px solid #ccc; background: #eee; border-radius: 4px; cursor: pointer; color: #333;">Cancelar</button>
+                <button type="button" onclick="executeClearCanvas()" style="background: #dc3545; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; font-weight: bold;">Sim, Limpar</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+}
+
+function executeClearCanvas() {
+    // Safely remove the isolated overlay
+    const overlay = document.getElementById('vistoria-clear-overlay');
+    if (overlay) overlay.remove();
+
+    vistoriaCanvas.clear();
+    vistoriaCanvas.backgroundColor = '#ffffff';
+    vistoriaHistory = [];
+    vistoriaRedoHistory = [];
+    saveCurrentPage();
+}
+
+function undoVistoriaCanvas() {
+    if(vistoriaHistory.length > 0) {
+        isRedoing = true;
+        let currentState = vistoriaHistory.pop(); 
+        vistoriaRedoHistory.push(currentState); 
+        
+        let prevState = vistoriaHistory[vistoriaHistory.length - 1]; 
+        
+        if (prevState) {
+            vistoriaCanvas.loadFromJSON(prevState, function() {
+                vistoriaCanvas.renderAll();
+                isRedoing = false;
+                saveCurrentPage();
+            });
+        } else {
+            vistoriaCanvas.clear();
+            vistoriaCanvas.backgroundColor = '#ffffff';
+            isRedoing = false;
+            saveCurrentPage();
+        }
+    }
+}
+
+function redoVistoriaCanvas() {
+    if(vistoriaRedoHistory.length > 0) {
+        isRedoing = true;
+        let nextState = vistoriaRedoHistory.pop();
+        vistoriaHistory.push(nextState);
+        
+        vistoriaCanvas.loadFromJSON(nextState, function() {
+            vistoriaCanvas.renderAll();
+            isRedoing = false;
+            saveCurrentPage();
+        });
+    }
+}
+
+// 5. Paging Engine
+function saveCurrentPage() {
+    if(vistoriaCanvas) croquisPages[currentCroquisPage] = JSON.stringify(vistoriaCanvas);
+}
+
+function updatePageIndicator() {
+    const indicator = document.getElementById('croquis-page-indicator');
+    if(indicator) indicator.innerText = `Pág ${currentCroquisPage + 1} / ${croquisPages.length}`;
+}
+
+function addCroquisPage() {
+    saveCurrentPage();
+    croquisPages.push(''); 
+    currentCroquisPage = croquisPages.length - 1;
+    vistoriaCanvas.clear();
+    vistoriaCanvas.backgroundColor = '#ffffff';
+    vistoriaHistory = []; 
+    vistoriaRedoHistory = [];
+    updatePageIndicator();
+}
+
+function prevCroquisPage() {
+    if (currentCroquisPage > 0) {
+        saveCurrentPage();
+        currentCroquisPage--;
+        loadPageToCanvas();
+    }
+}
+
+function nextCroquisPage() {
+    if (currentCroquisPage < croquisPages.length - 1) {
+        saveCurrentPage();
+        currentCroquisPage++;
+        loadPageToCanvas();
+    }
+}
+
+function loadPageToCanvas() {
+    vistoriaHistory = []; 
+    vistoriaRedoHistory = [];
+    if (croquisPages[currentCroquisPage] !== '') {
+        vistoriaCanvas.loadFromJSON(croquisPages[currentCroquisPage], function() {
+            vistoriaCanvas.renderAll();
+            updatePageIndicator();
+        });
+    } else {
+        vistoriaCanvas.clear();
+        vistoriaCanvas.backgroundColor = '#ffffff';
+        updatePageIndicator();
+    }
+}
+
+// 6. 🚀 NEW: Background Photo Upload Handler
+function uploadVistoriaCroquisBackground(e) {
+    const file = e.target.files[0];
+    if (!file || !vistoriaCanvas) return;
+
+    const reader = new FileReader();
+    reader.onload = function (f) {
+        const data = f.target.result;
+        fabric.Image.fromURL(data, function (img) {
+            // Scale the image to fit beautifully inside the canvas width while maintaining aspect ratio
+            const canvasWidth = vistoriaCanvas.getWidth();
+            const canvasHeight = vistoriaCanvas.getHeight();
+            
+            const scale = Math.min(canvasWidth / img.width, canvasHeight / img.height);
+            
+            img.set({
+                originX: 'center',
+                originY: 'center',
+                left: canvasWidth / 2,
+                top: canvasHeight / 2,
+                scaleX: scale * 0.95, // Leaves a tiny 5% margin so it looks clean
+                scaleY: scale * 0.95
+            });
+
+            vistoriaCanvas.setBackgroundImage(img, vistoriaCanvas.renderAll.bind(vistoriaCanvas));
+            
+            // Push this background change to the Undo history
+            vistoriaHistory.push(JSON.stringify(vistoriaCanvas));
+            saveCurrentPage();
+        });
+    };
+    reader.readAsDataURL(file);
+    
+    // Reset input so the user can upload the same file again later if needed
+    e.target.value = '';
+}
+
+// ==========================================
+// 🛒 THE QUOTE BUILDER BRIDGE (VISTORIA ➡️ ORÇAMENTO)
+// ==========================================
+function createQuoteFromVistoria(vistoriaId) {
+    if (!window.currentVistoriaHistory) return alert("Erro: Histórico não carregado.");
+    const vistoria = window.currentVistoriaHistory.find(v => v.id === vistoriaId);
+    if (!vistoria) return alert("Erro: Vistoria não encontrada.");
+
+    const loadingHtml = `
+    <div id="bridge-loading" style="position: fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(255,255,255,0.8); z-index:999999; display:flex; flex-direction:column; align-items:center; justify-content:center;">
+        <div style="font-size:50px; margin-bottom:15px;">🧠</div>
+        <h3 style="color:#0056b3; font-family:sans-serif;">A analisar Vistoria e a preparar Orçamento...</h3>
+    </div>`;
+    document.body.insertAdjacentHTML('beforeend', loadingHtml);
+
+    google.script.run.withSuccessHandler(res => {
+        if (!res.success) {
+            document.getElementById('bridge-loading').remove();
+            return alert("Erro ao ler regras: " + res.message);
+        }
+
+        const regrasDb = res.data;
+        let respostas = vistoria.respostas || {};
+        
+        if (typeof respostas === 'string') {
+            try { respostas = JSON.parse(respostas); } 
+            catch(e) { respostas = {}; }
+        }
+
+        let calcFERC = 1.0; 
+        let matSugeridos = [];
+        let alertasVisuais = [];
+
+        for (const [pergunta, respostaUser] of Object.entries(respostas)) {
+            if (!respostaUser) continue;
+
+            const regraConfig = regrasDb.find(r => r.pergunta === pergunta);
+            if (regraConfig && regraConfig.alerta) {
+                const regras = regraConfig.alerta.split('|');
+                
+                regras.forEach(regra => {
+                    const parts = regra.split('=');
+                    if (parts.length === 2) {
+                        const condicao = parts[0].trim();
+                        const acao = parts[1].trim();
+
+                        if (condicao === respostaUser) {
+                            if (acao.startsWith('FERC:')) {
+                                const val = parseFloat(acao.split(':')[1]);
+                                if (!isNaN(val) && val > calcFERC) calcFERC = val; 
+                            } else if (acao.startsWith('ADD:')) {
+                                matSugeridos.push(acao.split(':')[1].trim());
+                            } else if (acao.startsWith('WARN:')) {
+                                alertasVisuais.push(acao.split(':')[1].trim());
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        document.getElementById('bridge-loading').remove();
+
+        // 🚀 EXPORT TO GLOBAL VARIABLES FOR THE ROW BUILDER
+        window.activeVistoriaFERC = calcFERC;
+        window.activeVistoriaMaterials = matSugeridos;
+
+        // 🚀 1. Trigger the standard Quote Builder (untouched!)
+        openOrcamentoBuilder();
+
+        // 🚀 2. Inject the Vistoria logic after a slight delay to ensure the UI is rendered
+        setTimeout(() => {
+            // Set the Work Type to match the Vistoria
+            const wtDropdown = document.getElementById('orc-worktype');
+            if (wtDropdown && vistoria.workType) {
+                wtDropdown.value = vistoria.workType;
+            }
+
+            // Show a success banner if we found rules to apply
+            if (calcFERC > 1.0 || matSugeridos.length > 0 || alertasVisuais.length > 0) {
+                const builderView = document.getElementById('orcamento-builder-view');
+                if (builderView) {
+                    let bannerHtml = `
+                    <div style="background:#eef5f9; border-left:4px solid #17a2b8; padding:15px; margin-bottom:20px; border-radius:4px;" id="vistoria-rules-banner">
+                        <h4 style="margin:0 0 10px 0; color:#0c5460;">📊 Regras de Vistoria Aplicadas</h4>
+                        <ul style="margin:0; padding-left:20px; color:#333; font-size:13px;">`;
+                    
+                    if (calcFERC > 1.0) bannerHtml += `<li><b>Multiplicador FERC:</b> Elevado para ${calcFERC} (Será aplicado como valor por defeito nas novas linhas de mão de obra)</li>`;
+                    if (matSugeridos.length > 0) bannerHtml += `<li><b>Materiais Sugeridos:</b> ${matSugeridos.join(', ')}</li>`;
+                    if (alertasVisuais.length > 0) bannerHtml += `<li><b>Avisos:</b> ${alertasVisuais.join(' | ')}</li>`;
+                    
+                    bannerHtml += `</ul></div>`;
+                    
+                    // Insert banner at the top of the builder
+                    const titleRow = document.getElementById('orc-builder-title')?.parentNode;
+                    if (titleRow) titleRow.insertAdjacentHTML('afterend', bannerHtml);
+                }
+            }
+        }, 800); 
+
+    }).withFailureHandler(err => {
+        document.getElementById('bridge-loading').remove();
+        alert("Erro de servidor: " + err.message);
+    }).getConfigChecklist();
+}
+
+// ==========================================
+// DYNAMIC CHECKLIST BUILDER (FORM) V4.1 (Bulletproof Data Loader)
+// ==========================================
+function renderVistoriaChecklist(fase, workType, savedAnswers = {}) {
+    const container = document.getElementById('vistoria-checklist-container');
+    if (!container) return;
+
+    const safeFase = fase || "Todos";
+    const safeWorkType = workType || "Todos";
+
+    container.innerHTML = `<div style="text-align: center; color: #0056b3; margin-top: 20px; font-weight: bold;">A carregar Vistoria Dinâmica... ⏳</div>`;
+
+    google.script.run.withSuccessHandler(res => {
+        if (!res.success) {
+            container.innerHTML = `<div style="color: red; padding: 20px;">Erro ao carregar perguntas: ${res.message}</div>`;
+            return;
+        }
+
+        let respostasObj = {};
+        if (savedAnswers) {
+            if (typeof savedAnswers === 'string') {
+                try { respostasObj = JSON.parse(savedAnswers); } catch(e) { console.error("JSON parse error:", e); }
+            } else if (typeof savedAnswers === 'object') {
+                respostasObj = savedAnswers;
+            }
+        }
+
+        const filteredQuestions = res.data.filter(q => {
+            const dbFase = String(q.fase || "").toLowerCase();
+            const dbWorkType = String(q.workType || "").toLowerCase();
+
+            const matchesFase = dbFase === "todos" || 
+                                dbFase.includes(safeFase.toLowerCase()) || 
+                                safeFase.toLowerCase().includes(dbFase);
+                                
+            const matchesWorkType = dbWorkType === "todos" || 
+                                    dbWorkType === "" ||
+                                    dbWorkType.includes(safeWorkType.toLowerCase()) || 
+                                    safeWorkType.toLowerCase().includes(dbWorkType);
+                                    
+            return matchesFase && matchesWorkType;
+        });
+
+        if (filteredQuestions.length === 0) {
+            container.innerHTML = `<div style="padding: 20px; color: #888; text-align: center;">Nenhuma pergunta configurada.</div>`;
+            return;
+        }
+
+        let html = '';
+
+        filteredQuestions.forEach(q => {
+            const currentValue = respostasObj[q.pergunta] || "";
+            const safeValue = String(currentValue).replace(/"/g, '&quot;');
+            
+            const safeTipo = String(q.tipo || "").trim();
+            const tipoLower = safeTipo.toLowerCase();
+            
+            html += `<div style="margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px dashed #eee;">`;
+            html += `<label style="font-weight: bold; color: #333; font-size:13px; display:block; margin-bottom:5px;">${q.pergunta}</label>`;
+
+            // 🚀 MÚLTIPLA ESCOLHA (Added onchange trigger)
+            if (tipoLower.includes("escolha") || safeTipo.includes(":")) {
+                let options = [];
+                if (safeTipo.includes(":")) {
+                    const colonIndex = safeTipo.indexOf(":");
+                    options = safeTipo.substring(colonIndex + 1).split(",").map(o => o.trim()).filter(o => o !== "");
+                }
+                
+                html += `<select class="vistoria-chk-input" data-pergunta="${q.pergunta}" onchange="if(typeof calcularNovoOrcamento === 'function') calcularNovoOrcamento();" style="width: 100%; padding: 8px; border: 1px solid #b8daff; background-color: #f8fbff; border-radius: 4px; font-size: 13px;">`;
+                html += `<option value="">-- Selecione --</option>`;
+                options.forEach(opt => {
+                    const isSelected = (currentValue === opt) ? "selected" : "";
+                    html += `<option value="${opt}" ${isSelected}>${opt}</option>`;
+                });
+                html += `</select>`;
+            } 
+            // 🚀 SIM / NÃO (Added onchange trigger)
+            else if (tipoLower.includes("sim") || tipoLower.includes("não") || tipoLower.includes("nao")) {
+                html += `
+                    <select class="vistoria-chk-input" data-pergunta="${q.pergunta}" onchange="if(typeof calcularNovoOrcamento === 'function') calcularNovoOrcamento();" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px;">
+                        <option value="">-- Selecione --</option>
+                        <option value="Sim" ${currentValue === "Sim" ? "selected" : ""}>Sim</option>
+                        <option value="Não" ${currentValue === "Não" ? "selected" : ""}>Não</option>
+                    </select>
+                `;
+            } 
+            // 🚀 FACEADA / CÓNICA (Added onchange trigger)
+            else if (tipoLower.includes("faceada") || tipoLower.includes("conica") || tipoLower.includes("cónica")) {
+                html += `
+                    <select class="vistoria-chk-input" data-pergunta="${q.pergunta}" onchange="if(typeof calcularNovoOrcamento === 'function') calcularNovoOrcamento();" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px;">
+                        <option value="">-- Selecione --</option>
+                        <option value="Faceada" ${currentValue === "Faceada" ? "selected" : ""}>Faceada</option>
+                        <option value="Cónica" ${currentValue === "Cónica" ? "selected" : ""}>Cónica</option>
+                    </select>
+                `;
+            } 
+            // 🚀 TEXTO LIVRE (Added oninput trigger)
+            else {
+                html += `
+                    <input type="text" class="vistoria-chk-input" data-pergunta="${q.pergunta}" value="${safeValue}" oninput="if(typeof calcularNovoOrcamento === 'function') calcularNovoOrcamento();" placeholder="Escreva a resposta..." style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 13px;">
+                `;
+            }
+
+            html += `</div>`;
+        });
+
+        container.innerHTML = html;
+
+    }).withFailureHandler(err => {
+        container.innerHTML = `<div style="color: red; padding: 20px;">Erro de servidor: ${err.message}</div>`;
+    }).getConfigChecklist(); 
+}
+
+</script>

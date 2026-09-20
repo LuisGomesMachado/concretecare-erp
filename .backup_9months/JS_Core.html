@@ -1,0 +1,2058 @@
+<script>
+// =========================================================================
+// 🚀 THE TRANSFER ENGINE: From Quote to Commercial Proposal
+// =========================================================================
+
+
+
+function popularDropdownClientesProposta() {
+  const cliInput = document.getElementById('prop-cliente');
+  if (!cliInput) return;
+
+  let priorityEntities = [];
+  let pName = document.getElementById('prop-project-name') ? document.getElementById('prop-project-name').value : "";
+  
+  // 1. Extract EVERYTHING from the Memory Cache dynamically
+  if (pName && window.erpData && window.erpData.projetos) {
+      let cachedProject = window.erpData.projetos.find(p => p.nomeProjeto && p.nomeProjeto.trim().toLowerCase() === pName.trim().toLowerCase());
+      if (cachedProject) {
+          const keys = ['promotor', 'donoObra', 'cliente', 'empreiteiro', 'arquitetura', 'atelier', 'engenharia', 'gabinete', 'fiscalizacao', 'fiscal', 'clienteFinal'];
+          keys.forEach(k => {
+              if (cachedProject[k] && typeof cachedProject[k] === 'string' && cachedProject[k].trim() !== "" && cachedProject[k].trim() !== "-") {
+                  priorityEntities.push(cachedProject[k].trim());
+              }
+          });
+      }
+  }
+
+  // 2. Fallback: Aggressive DOM Scraping
+  const domFields = ['proj-promotor', 'proj-cliente', 'proj-empreiteiro', 'proj-arquitetura', 'proj-engenharia', 'proj-fiscalizacao'];
+  domFields.forEach(id => {
+      let el = document.getElementById(id);
+      if (el && el.value && el.value.trim() !== "" && el.value.trim() !== "-") {
+          priorityEntities.push(el.value.trim());
+      }
+  });
+
+  // 3. Remove duplicates and clean
+  priorityEntities = [...new Set(priorityEntities)];
+
+  // 🚀 HELPER FUNCTION: Renders the options so we don't repeat code
+  function renderOptions(clientesData) {
+      if (cliInput.tagName === 'SELECT') {
+          cliInput.innerHTML = '<option value="">-- Selecione o Cliente --</option>';
+          
+          // Render Priority First
+          priorityEntities.forEach(nome => {
+              let opt = document.createElement('option');
+              opt.value = nome;
+              opt.text = "⭐ " + nome; 
+              cliInput.appendChild(opt);
+          });
+
+          // Render Global Next
+          if (clientesData) {
+              clientesData.forEach(c => {
+                  let cName = typeof c === 'string' ? c : (c.nome || c.empresa || (Array.isArray(c) ? c[1] : ""));
+                  if (cName && typeof cName === 'string') {
+                      cName = cName.trim();
+                      if (cName !== "" && !priorityEntities.includes(cName)) {
+                          let opt = document.createElement('option');
+                          opt.value = cName;
+                          opt.text = cName;
+                          cliInput.appendChild(opt);
+                      }
+                  }
+              });
+          }
+      } else {
+          // It's a Datalist
+          let listId = cliInput.getAttribute('list') || 'prop-cliente-list-dynamic';
+          cliInput.setAttribute('list', listId);
+          
+          let dataList = document.getElementById(listId);
+          if (!dataList) {
+              dataList = document.createElement('datalist');
+              dataList.id = listId;
+              document.body.appendChild(dataList);
+          }
+          dataList.innerHTML = ''; 
+          
+          // Render Priority First
+          priorityEntities.forEach(nome => {
+              let opt = document.createElement('option');
+              opt.value = nome;
+              opt.text = "⭐ Entidade Relacionada"; 
+              dataList.appendChild(opt);
+          });
+
+          // Render Global Next
+          if (clientesData) {
+              clientesData.forEach(c => {
+                  let cName = typeof c === 'string' ? c : (c.nome || c.empresa || (Array.isArray(c) ? c[1] : ""));
+                  if (cName && typeof cName === 'string') {
+                      cName = cName.trim();
+                      if (cName !== "" && !priorityEntities.includes(cName)) {
+                          let opt = document.createElement('option');
+                          opt.value = cName;
+                          opt.text = "Base de Dados CRM"; 
+                          dataList.appendChild(opt);
+                      }
+                  }
+              });
+          }
+      }
+  }
+
+  // 4. THE FIX: Decide whether to use memory or fetch from the server!
+  if (window.erpData && window.erpData.clientes && window.erpData.clientes.length > 0) {
+      // Data is already loaded, render immediately
+      renderOptions(window.erpData.clientes);
+  } else {
+      // Data is missing! Render priority first...
+      renderOptions([]); 
+      
+      // ...Then ask the backend for the rest in the background!
+      google.script.run.withSuccessHandler(data => {
+          if (!window.erpData) window.erpData = {};
+          window.erpData.clientes = data; // Save to memory for next time
+          renderOptions(data); // Re-render the dropdown to inject the global list!
+      }).getClientesData();
+  }
+}
+
+function mudouClienteProposta() {
+  const cliInput = document.getElementById('prop-cliente');
+  const clienteNome = cliInput ? cliInput.value : "";
+  const contactSel = document.getElementById('prop-contacto');
+  const condPagSel = document.getElementById('prop-cond-pagamento');
+  
+  let html = '<option value="">-- Selecione o Contacto --</option>';
+  let condDefault = "";
+
+  if (clienteNome && window.erpData && window.erpData.clientes) {
+    const cli = window.erpData.clientes.find(c => String(c.nome).trim().toLowerCase() === String(clienteNome).trim().toLowerCase());
+    if(cli && cli.condPagamento) {
+        condDefault = cli.condPagamento;
+    }
+    if (window.erpData.contactos) {
+        const matches = window.erpData.contactos.filter(c => c.empresa && String(c.empresa).trim().toLowerCase() === String(clienteNome).trim().toLowerCase());
+        matches.forEach(c => html += `<option value="${c.nome}">${c.nome} (${c.cargo || 'S/ Cargo'})</option>`);
+        if(matches.length === 0) html = '<option value="">No contacts registered...</option>';
+    }
+  }
+  
+  if (contactSel) contactSel.innerHTML = html;
+  
+  if (condPagSel && !condPagSel.value && condDefault) {
+      condPagSel.value = condDefault; 
+  }
+}
+
+
+function abrirModalGerarProposta(orcIdToUse) {
+  console.log("🟢 1. Botão clicado! Orçamento Alvo:", orcIdToUse);
+  
+  const orcId = orcIdToUse;
+  const projectName = document.getElementById('proj-nome') ? document.getElementById('proj-nome').value : '';
+
+  if (!orcId) {
+      console.log("🔴 ERRO: ID não encontrado.");
+      return openModal("Erro", "ID do Orçamento não encontrado.");
+  }
+
+  const loader = document.getElementById('loader');
+  const loaderText = document.getElementById('loader-text');
+  
+  if (loader) loader.style.display = 'flex';
+  if (loaderText) loaderText.innerText = "A gerar número da Proposta Comercial...";
+
+  console.log("🟢 2. A pedir novo ID ao servidor (generatePropostaStub)...");
+
+  let myEmail = localStorage.getItem('cc_admin_email') || localStorage.getItem('cc_colab_email'); 
+
+  google.script.run.withSuccessHandler(stubRes => {
+      console.log("🟢 3. Resposta do servidor recebida (Stub):", stubRes);
+      
+      if(!stubRes || !stubRes.success) {
+          console.log("🔴 ERRO no Stub:", stubRes ? stubRes.message : "Resposta Vazia");
+          if (loader) loader.style.display = 'none';
+          return openModal("Erro", "Falha ao gerar número da proposta: " + (stubRes ? stubRes.message : ""));
+      }
+      
+      const newPcId = stubRes.pcId;
+      console.log("🟢 4. Novo ID gerado:", newPcId);
+      
+      if (loaderText) loaderText.innerText = "A desenhar Proposta Comercial...";
+      console.log("🟢 5. A pedir dados técnicos do orçamento (carregarOrcamentoParaEdicao)...");
+
+      google.script.run.withSuccessHandler(res => {
+        console.log("🟢 6. Dados do Orçamento recebidos:", res);
+        
+        try {
+          if (res && res.success) {
+            console.log("🟢 7. Sucesso! A iniciar transição de ecrãs...");
+            window.currentPropData = res.data;
+            const nomeDoProcesso = res.data.projeto || projectName;
+
+            let openModals = document.querySelectorAll('.modal.show, .modal[style*="block"]');
+            openModals.forEach(m => {
+                let closeBtn = m.querySelector('.close, .btn-close, [data-dismiss="modal"]');
+                if (closeBtn) closeBtn.click();
+                else m.style.display = 'none';
+            });
+
+            const navBtn = document.querySelector('.nav-btn[onclick*="projetos"]');
+            if (navBtn) {
+                if (typeof navigateTo === 'function') navigateTo('projetos', navBtn);
+            }
+
+            let trueProcessId = null;
+            if (window.erpData && window.erpData.projetos) {
+                let foundProject = window.erpData.projetos.find(x => x.nomeProjeto === nomeDoProcesso);
+                if (foundProject) {
+                    trueProcessId = foundProject.id; 
+                }
+            }
+
+            setTimeout(() => {
+                if (trueProcessId && typeof fecharOrcamentoEContinuarEdicaoProjeto === 'function') {
+                    fecharOrcamentoEContinuarEdicaoProjeto(trueProcessId);
+                } else if (typeof editarProjeto === 'function') {
+                    editarProjeto(trueProcessId);
+                }
+
+                setTimeout(() => {
+                    if (typeof switchProcessoTab === 'function') switchProcessoTab('propostas');
+
+                    const listaContainer = document.getElementById('lista-propostas-container');
+                    if (listaContainer) listaContainer.style.display = 'none';
+
+                    // 🚀 THE FIX: Trigger the Fullscreen Mode instead of inline display block!
+                    if (typeof openFullscreenProposalBuilder === 'function') {
+                        openFullscreenProposalBuilder();
+                    } else {
+                        const propView = document.getElementById('proposta-builder-view');
+                        if (propView) propView.style.display = 'block';
+                    }
+
+                    window.scrollTo({top: 0, behavior: 'smooth'});
+
+                    console.log("🟢 8. A preencher os campos do construtor...");
+                    if (document.getElementById('prop-base-orcamento')) document.getElementById('prop-base-orcamento').innerText = orcId;
+                    if (document.getElementById('prop-project-name')) document.getElementById('prop-project-name').value = nomeDoProcesso;
+                    if (document.getElementById('prop-badge-status')) document.getElementById('prop-badge-status').innerText = "NOVA PROPOSTA";
+                    if (document.getElementById('prop-current-id')) document.getElementById('prop-current-id').value = newPcId; 
+                    if (document.getElementById('prop-builder-title')) document.getElementById('prop-builder-title').innerText = `Gerar Proposta Comercial (${newPcId})`; 
+                    
+                    window.custosIndiretosPropostaAtuais = [];
+                    if (typeof renderizarTabelaCustosIndiretosProposta === 'function') renderizarTabelaCustosIndiretosProposta();
+                    if (typeof carregarDropdownCustosIndiretosProposta === 'function') carregarDropdownCustosIndiretosProposta();
+                    if (typeof popularDropdownClientesProposta === 'function') popularDropdownClientesProposta();
+
+                    const cliInput = document.getElementById('prop-cliente');
+                    const contInput = document.getElementById('prop-contacto');
+                    
+                    if (cliInput) {
+                        let defaultCli = res.data.cliente || "";
+                        if (defaultCli.trim().toLowerCase() === "interno" || defaultCli.trim().toLowerCase() === "n/d") defaultCli = ""; 
+                        
+                        if (defaultCli !== "" && cliInput.tagName === 'SELECT') {
+                            let optionExists = Array.from(cliInput.options).some(opt => opt.value === defaultCli);
+                            if (!optionExists) {
+                                let tempOpt = document.createElement('option');
+                                tempOpt.value = defaultCli;
+                                tempOpt.text = defaultCli;
+                                cliInput.appendChild(tempOpt);
+                            }
+                        }
+
+                        cliInput.value = defaultCli;
+                        cliInput.onclick = function() { this.select(); };
+                        if (typeof mudouClienteProposta === 'function') mudouClienteProposta();
+                    }
+
+                    setTimeout(() => {
+                        if (contInput) contInput.value = res.data.contacto || "";
+                    }, 500);
+
+                    setTimeout(() => {
+                        const paymentContainer = document.getElementById('prop-payment-options');
+                        if (paymentContainer) {
+                            paymentContainer.innerHTML = '<div style="font-size:12px; color:#888;">A carregar Condições de Pagamento... ⏳</div>';
+                            
+                            google.script.run.withSuccessHandler(pagRes => {
+                                let paymentHtml = '';
+                                
+                                // Retrieve the Work Type for this specific budget
+                                const currentWT = (res.data.workType || res.data.tipoObra || "").trim().toLowerCase();
+                                
+                                // Preserve existing selections if this is an already saved proposal
+                                let existingDef = [];
+                                if (res.data.paymentConfig && res.data.paymentConfig.porDefeito) {
+                                    existingDef = res.data.paymentConfig.porDefeito.map(s => s.trim());
+                                }
+
+                                if (pagRes && pagRes.success && pagRes.data.length > 0) {
+                                    pagRes.data.forEach(p => {
+                                        const aplicaveis = String(p.wtsAplicaveis).toLowerCase();
+                                        const defeito = String(p.wtsDefeito).toLowerCase();
+                                        
+                                        // Check if this condition is applicable to this Work Type
+                                        const isApplicable = aplicaveis.includes('todos') || (currentWT !== "" && aplicaveis.includes(currentWT));
+                                        
+                                        if (isApplicable) {
+                                            let isChecked = '';
+                                            
+                                            if (existingDef.length > 0) {
+                                                // If we are editing an older proposal, keep its previous checks
+                                                if (existingDef.includes(p.opcaoCurta)) isChecked = 'checked';
+                                            } else {
+                                                // If it's a new proposal, apply the database default rules
+                                                if (defeito.includes('todos') || (currentWT !== "" && defeito.includes(currentWT))) {
+                                                    isChecked = 'checked';
+                                                }
+                                            }
+                                            
+                                            // Draw the checkbox. Hovering over it will now show the long legal text as a tooltip!
+                                            paymentHtml += `<label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; margin-bottom: 5px;" title="${p.textoLongo}"><input type="checkbox" class="prop-payment-checkbox" data-id="${p.id}" value="${p.opcaoCurta}" ${isChecked}> ${p.opcaoCurta}</label>`;
+                                        }
+                                    });
+                                } else {
+                                    paymentHtml = '<div style="font-size:12px; color:red;">Base de dados de condições vazia.</div>';
+                                }
+                                
+                                paymentContainer.innerHTML = paymentHtml || '<div style="font-size:12px; color:#888;">Nenhuma condição configurada para este Tipo de Obra.</div>';
+                                
+                            }).withFailureHandler(err => {
+                                paymentContainer.innerHTML = '<div style="font-size:12px; color:red;">Erro ao carregar condições do servidor.</div>';
+                            }).getConfigPagamentos();
+                        }
+                    }, 500);
+
+                    console.log("🟢 9. A invocar renderizador de linhas...");
+                    if (window.renderizarLinhasComerciais) {
+                        window.renderizarLinhasComerciais(res.data);
+                    } else if (typeof renderizarLinhasComerciais === 'function') {
+                        renderizarLinhasComerciais(res.data);
+                    } else {
+                        console.log("🔴 ERRO CRÍTICO: renderizarLinhasComerciais não encontrada!");
+                        const tbody = document.getElementById('prop-linhas-tbody');
+                        if (tbody) tbody.innerHTML = `<tr><td colspan="15" style="text-align: center; padding: 20px; color: #888;">Erro ao carregar linhas técnicas. A função renderizadora está ausente.</td></tr>`;
+                    }
+                    
+                    if (loader) loader.style.display = 'none';
+                    console.log("🟢 10. Processo concluído com transição de ecrã!");
+
+                }, 800); 
+            }, 500); 
+
+          } else {
+            console.log("🔴 ERRO na resposta do Orçamento:", res ? res.message : "Resposta Vazia");
+            if (loader) loader.style.display = 'none';
+            openModal("Erro", res ? res.message : "Erro desconhecido ao carregar.");
+          }
+        } catch(err) {
+          console.log("🔴 ERRO DE INTERFACE (Try/Catch):", err.message);
+          if (loader) loader.style.display = 'none';
+          openModal("Erro de Interface", err.message);
+        }
+      }).withFailureHandler(err => {
+        console.log("🔴 ERRO DE SERVIDOR (Orçamento):", err.message);
+        if (loader) loader.style.display = 'none';
+        openModal("Erro Servidor", err.message);
+      }).carregarOrcamentoParaEdicao(orcId); 
+      
+  }).withFailureHandler(err => {
+      console.log("🔴 ERRO DE SERVIDOR (Stub):", err.message);
+      if (loader) loader.style.display = 'none';
+      openModal("Erro Servidor", err.message);
+  }).generatePropostaStub(myEmail);
+}
+
+function mudouClienteProposta() {
+  const cliInput = document.getElementById('prop-cliente');
+  const clienteNome = cliInput ? cliInput.value : "";
+  const contactSel = document.getElementById('prop-contacto');
+  const condPagSel = document.getElementById('prop-cond-pagamento');
+  
+  let html = '<option value="">-- Selecione o Contacto --</option>';
+  let condDefault = "";
+
+  if (clienteNome && window.erpData && window.erpData.clientes) {
+    const cli = window.erpData.clientes.find(c => String(c.nome).trim().toLowerCase() === String(clienteNome).trim().toLowerCase());
+    if(cli && cli.condPagamento) {
+        condDefault = cli.condPagamento;
+    }
+    if (window.erpData.contactos) {
+        const matches = window.erpData.contactos.filter(c => c.empresa && String(c.empresa).trim().toLowerCase() === String(clienteNome).trim().toLowerCase());
+        matches.forEach(c => html += `<option value="${c.nome}">${c.nome} (${c.cargo || 'S/ Cargo'})</option>`);
+        if(matches.length === 0) html = '<option value="">Sem contactos registados...</option>';
+    }
+  }
+  
+  if (contactSel) contactSel.innerHTML = html;
+  
+  if (condPagSel && !condPagSel.value && condDefault) {
+      condPagSel.value = condDefault; 
+  }
+}
+
+function guardarProposta(statusFinal, callbackAfterSave = null) {
+  let estadoReal = "Rascunho";
+  if (typeof statusFinal === 'string' && statusFinal.trim() !== "") {
+      estadoReal = statusFinal;
+  }
+
+  const safeExtract = (id) => {
+      let el = document.getElementById(id);
+      if (!el) return "";
+      if (el.tagName === 'SELECT' || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+          return String(el.value || "").trim();
+      }
+      return String(el.value || el.innerText || "").trim(); 
+  };
+
+  let finalCliente = safeExtract('prop-cliente');
+  let finalContacto = safeExtract('prop-contacto');
+
+  let condPagamentoArray = [];
+  const paymentContainer = document.getElementById('prop-payment-conditions') || document; 
+  paymentContainer.querySelectorAll('input[type="checkbox"]:checked').forEach(cb => {
+      if (cb.value && cb.value !== 'on') condPagamentoArray.push(String(cb.value).trim());
+  });
+
+  if (!finalCliente || finalCliente === "") {
+      alert("⚠️ Ação Necessária:\nPor favor, selecione o Cliente Final antes de guardar ou gerar a proposta.");
+      return; 
+  }
+  if (!finalContacto || finalContacto === "") {
+      alert("⚠️ Ação Necessária:\nPor favor, selecione o Contacto / A/C antes de guardar ou gerar a proposta.");
+      return; 
+  }
+  if (condPagamentoArray.length === 0) {
+      alert("⚠️ Ação Necessária:\nPor favor, selecione pelo menos uma Condição de Pagamento antes de guardar ou gerar a proposta.");
+      return; 
+  }
+
+  let linhasAtuais = [];
+  const rows = document.querySelectorAll('#prop-linhas-tbody tr');
+  
+  let mathTotalPvp = 0; 
+  let mathTotalCusto = 0;
+
+  const parseNum = (val) => {
+      if (!val && val !== 0) return 0;
+      let str = String(val).replace(/[^0-9.,-]/g, '');
+      if (str.includes('.') && str.includes(',')) {
+          let lastDot = str.lastIndexOf('.');
+          let lastComma = str.lastIndexOf(',');
+          if (lastComma > lastDot) str = str.replace(/\./g, '').replace(',', '.');
+          else str = str.replace(/,/g, '');
+      } else if (str.includes(',')) {
+          str = str.replace(',', '.');
+      }
+      return parseFloat(str) || 0;
+  };
+
+  rows.forEach(row => {
+    const ativElem = row.querySelector('.prop-ativ-nome');
+    if (!ativElem) return; 
+
+    const ativNome = String(ativElem.value || ativElem.innerText || "").trim();
+    const elemInput = row.querySelector('.prop-elem-nome');
+    const elemNome = elemInput ? String(elemInput.value || elemInput.innerText || "").trim() : "";
+    const notasInput = row.querySelector('.prop-notas-nome');
+    const notasNome = notasInput ? String(notasInput.value || notasInput.innerText || "").trim() : "";
+    
+    const qty = parseNum(row.querySelector('.calc-qty')?.value) || 1;
+    const un = (row.cells && row.cells.length > 1) ? String(row.cells[1].innerText).trim() : "";
+    
+    // Enforce the dynamic 3.0x FERC during the save compilation!
+    let ferc = parseNum(row.querySelector('.calc-ferc')?.value) || 1;
+    if (elemNome.toLowerCase().includes('teto')) ferc = 3.00;
+    
+    const custoElem = row.querySelector('.calc-cd-unit-base'); 
+    const custoUn = custoElem ? parseNum(custoElem.value || custoElem.innerText) : 0;
+    
+    // 🚀 THE FIX: We must strictly read the hidden isolated logic fields, NEVER the raw input box!
+    const incNode = row.querySelector('.calc-inc'); 
+    const descNode = row.querySelector('.calc-desc');
+    const inc = parseNum(incNode?.value) || 0;
+    const desc = parseNum(descNode?.value) || 0;
+
+    // 🚀 THE FIX: Calculate the Pure Base Price here (Pre-Discount) so the PDF generator works flawlessly
+    let baseElem = row.querySelector('.calc-vd-unit-base');
+    let baseVd = baseElem ? parseNum(baseElem.value || baseElem.innerText) : 0;
+    if (baseVd === 0) baseVd = custoUn;
+    
+    let precoUnitario = baseVd * ferc;
+    
+    // Only apply increments (margin increases) to the unit price, never discounts!
+    if (inc > 0) {
+        precoUnitario = precoUnitario * (1 + (inc/100));
+    }
+
+    precoUnitario = Math.round(precoUnitario * 100) / 100;
+    let totalLinha = precoUnitario * qty;
+    
+    // Apply the exact discount isolated to the row total
+    if (desc > 0) totalLinha = totalLinha * (1 - (desc / 100));
+    
+    totalLinha = Math.round(totalLinha * 100) / 100;
+    const rowCustoTotal = custoUn * ferc * qty;
+
+    mathTotalPvp += totalLinha; 
+    mathTotalCusto += rowCustoTotal;
+
+    linhasAtuais.push({
+      atividade: ativNome, 
+      elemento: elemNome, 
+      notas: notasNome, 
+      qtd: qty, 
+      unidade: un,
+      precoUnitario: precoUnitario, // 🚀 Now sends exactly €22.50 to the PDF
+      descPerc: desc,               // 🚀 Now sends exactly 35 to the PDF
+      totalLinha: totalLinha,       
+      inc: inc, 
+      pvp: totalLinha, 
+      custo: rowCustoTotal 
+    });
+  });
+
+  let cod500Val = parseNum(safeExtract('prop-cod500'));
+  let shipmentCost = window.currentPropData ? (parseFloat(window.currentPropData.shipmentCost) || 0) : 0;
+
+  let logisticaHerdada = 0;
+  if (window.custosIndiretosPropostaAtuais && window.custosIndiretosPropostaAtuais.length > 0) {
+      window.custosIndiretosPropostaAtuais.forEach(ci => {
+          logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || 0));
+      });
+  } else if (window.currentPropData && window.currentPropData.custosIndiretos && window.currentPropData.custosIndiretos.length > 0) {
+      window.currentPropData.custosIndiretos.forEach(ci => {
+          logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || ci.CustoUnitario || 0));
+      });
+  } else if (window.currentPropData && window.currentPropData.logistica && window.currentPropData.logistica.total !== undefined) {
+      logisticaHerdada = parseFloat(window.currentPropData.logistica.total) || 0;
+  }
+
+  let totalIndiretos = cod500Val + logisticaHerdada + shipmentCost;
+  let realFinalPvp = mathTotalPvp + totalIndiretos;
+  
+  const vmoCheckbox = document.getElementById('prop-apply-vmo');
+  if (realFinalPvp > 0 && realFinalPvp < 1800 && (vmoCheckbox ? vmoCheckbox.checked : true)) {
+      totalIndiretos += (1800 - realFinalPvp);
+      realFinalPvp = 1800;
+  }
+
+  const p = {
+    idProposta: safeExtract('prop-current-id'), 
+    orcBase: safeExtract('prop-base-orcamento'),
+    projeto: safeExtract('prop-project-name'), 
+    cliente: finalCliente, 
+    contacto: finalContacto, 
+    condPagamento: condPagamentoArray.join('|||'), 
+    observacoes: safeExtract('prop-observacoes'), 
+    cod500: totalIndiretos, 
+    valorTotal: realFinalPvp, 
+    estado: estadoReal, 
+    linhas: linhasAtuais,
+    idProcesso: safeExtract('proj-id-hidden') 
+  };
+
+  if (!p.idProposta || JSON.stringify(p) === "{}") {
+      alert("⚠️ Erro Crítico:\nA recolha de dados falhou. Atualize a página e tente novamente.");
+      return;
+  }
+
+  document.getElementById('loader').style.display = 'flex';
+  document.getElementById('loader-text').innerText = "A guardar proposta comercial...";
+
+  let myEmail = localStorage.getItem('cc_admin_email') || localStorage.getItem('cc_colab_email'); 
+
+  google.script.run.withSuccessHandler(res => {
+    if (res.success) {
+      if (typeof carregarPropostasComerciais === 'function') carregarPropostasComerciais(); 
+      
+      if (callbackAfterSave) {
+          callbackAfterSave(p); 
+      } else {
+          document.getElementById('loader').style.display = 'none';
+          if (typeof showCustomToast === 'function') showCustomToast("✅ Proposta Comercial guardada com sucesso!", "success");
+          else alert("✅ Proposta Comercial guardada com sucesso!");
+      }
+    } else {
+      document.getElementById('loader').style.display = 'none';
+      alert("❌ Erro ao guardar:\n" + res.message);
+    }
+  }).withFailureHandler(err => {
+    document.getElementById('loader').style.display = 'none';
+    alert("❌ Erro de Servidor:\n" + err.message);
+  }).savePropostaBackend(p, myEmail); 
+}
+
+function preVisualizarProposta() {
+    // 🚀 UNIFIED WORKFLOW: 
+    // 1. Force a save through our new bulletproof guardarProposta.
+    // 2. Pass 'executarGeracaoPDF' as the callback so it only prints if the save succeeds.
+    guardarProposta('Rascunho', executarGeracaoPDF);
+}
+
+function executarGeracaoPDF(validatedPayload) {
+    const btnPdf = document.getElementById('btn-prop-pre-visualizar');
+    const originalText = btnPdf ? btnPdf.innerHTML : "Gerar PDF";
+    if (btnPdf) {
+        btnPdf.innerHTML = `⏳ A Gerar PDF...`;
+        btnPdf.style.background = '#ffc107';
+        btnPdf.style.color = '#333';
+        btnPdf.disabled = true;
+    }
+
+    // 🚀 THE FIX BASED ON YOUR INSIGHT: Force the loader to the top using !important
+    const loader = document.getElementById('loader');
+    if (loader) {
+        loader.style.setProperty('z-index', '2147483647', 'important');
+        loader.style.display = 'flex';
+    }
+    
+    const loaderText = document.getElementById('loader-text');
+    if (loaderText) {
+        loaderText.innerText = "A guardar e gerar PDF...";
+    }
+
+    let myEmail = localStorage.getItem('cc_admin_email') || localStorage.getItem('cc_colab_email');
+
+    google.script.run.withSuccessHandler(res => {
+        if (loader) loader.style.display = 'none';
+        
+        if (btnPdf) {
+            btnPdf.innerHTML = originalText;
+            btnPdf.style.background = '#17a2b8';
+            btnPdf.style.color = 'white';
+            btnPdf.disabled = false;
+        }
+
+        if (res.success) {
+            window.tempPdfData = { payload: validatedPayload, pdfUrl: res.pdfUrl };
+            
+            // 🚀 DEALING WITH THE CULPRIT: Hide the massive Proposal Builder Modal completely
+            const builderView = document.getElementById('proposta-builder-view');
+            if (builderView) builderView.style.setProperty('display', 'none', 'important');
+            
+            const modalHtml = `
+              <p style="color:#555; font-size:14px;">O PDF foi gerado e a proposta foi guardada com sucesso.</p>
+              <div style="text-align:center; margin: 20px 0;">
+                <a href="${res.pdfUrl}" target="_blank" class="btn-primary" style="background:#17a2b8; text-decoration:none; display:inline-flex; align-items:center; gap:8px; padding:12px 20px; color: white; border-radius: 4px; font-weight: bold;">
+                  <span class="material-symbols-outlined">visibility</span> Ver PDF
+                </a>
+              </div>
+              <div style="display:flex; gap:10px; margin-top:20px;">
+                <button class="btn-primary" id="btn-prop-confirmar-envio" style="background:#28a745; color:white; border:none; width:100%; padding:15px; border-radius:4px; font-weight:bold; cursor:pointer;" onclick="confirmarEnvioProposta()">📝 Criar Rascunho no Gmail</button>
+                
+                <!-- 🚀 If they want to edit, we simply unhide the Proposal Builder -->
+                <button class="btn-secondary" style="background:#6c757d; color:white; border:none; width:100%; padding:15px; border-radius:4px; font-weight:bold; cursor:pointer;" onclick="const b = document.getElementById('proposta-builder-view'); if(b) b.style.setProperty('display', 'block', 'important'); closeModal();">Voltar / Editar</button>
+              </div>
+            `;
+            
+            // Now the success window will open with absolutely nothing blocking it!
+            openModal("📄 PDF Gerado", modalHtml);
+
+        } else {
+            if (typeof showCustomToast === 'function') showCustomToast("Erro ao gerar: " + res.message, "error");
+            else alert("Erro: " + res.message);
+        }
+    }).withFailureHandler(err => {
+        if (loader) loader.style.display = 'none';
+        if (btnPdf) {
+            btnPdf.innerHTML = originalText;
+            btnPdf.style.background = '#17a2b8';
+            btnPdf.style.color = 'white';
+            btnPdf.disabled = false;
+        }
+        if (typeof showCustomToast === 'function') showCustomToast("Erro Servidor: " + err.message, "error");
+        else alert("Erro Servidor: " + err.message);
+    }).gerarPropostaComercialPDF(validatedPayload, myEmail);
+}
+
+function confirmarEnvioProposta() {
+  const btnEnvio = document.getElementById('btn-prop-confirmar-envio');
+  if (btnEnvio) {
+      btnEnvio.innerHTML = `⏳ A Criar Rascunho...`;
+      btnEnvio.style.background = '#ffc107';
+      btnEnvio.style.color = '#333';
+      btnEnvio.disabled = true;
+  }
+
+  document.getElementById('loader').style.display = 'flex';
+  document.getElementById('loader-text').innerText = "A compilar PDFs e a criar rascunho no Gmail...";
+
+  google.script.run.withSuccessHandler(res => {
+    document.getElementById('loader').style.display = 'none';
+    closeModal(); 
+    
+    if (res.success) {
+      fecharConstrutorProposta();
+      carregarPropostasComerciais();
+      
+      // 🚀 THE FIX: Use simple inline HTML so the modal doesn't strip or cut off the button
+      // And use the direct draft link if the backend provides it!
+      let link = res.draftLink ? res.draftLink : 'https://mail.google.com/mail/u/0/#drafts';
+      let msg = "✅ Rascunho criado com sucesso no seu Gmail!<br><br>" +
+                "<div style='text-align:center;'>" +
+                "<a href='" + link + "' target='_blank' style='display:inline-block; padding:10px 15px; background:#007bff; color:white; text-decoration:none; border-radius:5px; font-weight:bold;'>👉 Abrir Rascunho no Gmail</a>" +
+                "</div>" +
+                "<br><span style='font-size: 12px; color: #666;'>A proposta foi atualizada para \"Aprovada - Enviada ao Cliente\" no Pipeline.</span>";
+
+      openModal("Sucesso", msg);
+
+    } else {
+      openModal("Erro ao Criar Rascunho", res.message);
+    }
+  }).withFailureHandler(err => {
+    document.getElementById('loader').style.display = 'none';
+    
+    if (btnEnvio) {
+        btnEnvio.innerHTML = `📝 Criar Rascunho no Gmail`;
+        btnEnvio.style.background = '#28a745';
+        btnEnvio.style.color = 'white';
+        btnEnvio.disabled = false;
+    }
+    openModal("Erro Servidor", err.message);
+  }).enviarEmailPropostaCliente(window.tempPdfData.payload, window.tempPdfData.pdfUrl);
+}
+
+// =========================================================================
+// FUNÇÃO AUXILIAR: ABRIR/FECHAR SUB-LINHAS
+// =========================================================================
+
+
+// =========================================================================
+// 1. THE ULTRA-SLIM ROW BUILDER (Matching CSV Layout)
+// =========================================================================
+function addOrcamentoLine() {
+  const tbody = document.getElementById('orc-linhas-tbody');
+  const userEmail = (window.erpData && window.erpData.userEmail) ? window.erpData.userEmail.toLowerCase() : '';
+  const isCoordenador = (userEmail === 'rafael@concretecare.pt');
+  
+  const finDisplay = isCoordenador ? 'none' : 'table-cell'; 
+  const coordDisplay = isCoordenador ? 'table-cell' : 'none'; 
+  
+  const groupId = 'grp-' + Math.random().toString(36).substr(2, 9);
+  const slimInput = `width:100%; padding:2px; font-size:11px; border:1px solid #ddd; border-radius:3px; height:22px;`;
+  const readonlyInput = `width:100%; padding:2px; font-size:11px; background:transparent; border:none; text-align:right; font-weight:bold; height:22px;`;
+
+  const trMain = document.createElement('tr');
+  trMain.className = 'orc-main-row';
+  trMain.dataset.groupId = groupId;
+  trMain.style.backgroundColor = "#f8f9fa";
+  trMain.style.borderTop = "2px solid #dee2e6";
+
+  const trControls = document.createElement('tr');
+  trControls.className = 'orc-bom-controls';
+  trControls.dataset.groupId = groupId;
+  trControls.style.display = 'none';
+  trControls.style.backgroundColor = "#fdfdfd";
+  trControls.style.borderBottom = "2px solid #dee2e6";
+
+  trMain.setAttribute('draggable', 'true');
+  trMain.style.cursor = 'grab';
+  trMain.addEventListener('dragstart', e => { 
+      trMain.classList.add('dragging'); 
+      setTimeout(() => trMain.style.opacity = '0.5', 0); 
+  });
+  trMain.addEventListener('dragend', e => { 
+      trMain.classList.remove('dragging'); 
+      trMain.style.opacity = '1';
+      const relatedRows = tbody.querySelectorAll(`tr[data-group-id="${groupId}"]`);
+      let insertAfter = trMain;
+      relatedRows.forEach(r => {
+          if (r !== trMain) {
+              tbody.insertBefore(r, insertAfter.nextSibling);
+              insertAfter = r;
+          }
+      });
+      if (typeof calcularNovoOrcamento === 'function') calcularNovoOrcamento();
+  });
+  trMain.addEventListener('dragover', e => { e.preventDefault(); });
+  trMain.addEventListener('drop', e => { 
+      e.preventDefault(); 
+      const draggingRow = tbody.querySelector('.dragging');
+      if (!draggingRow || draggingRow === trMain) return;
+      
+      const offset = trMain.getBoundingClientRect().y + (trMain.getBoundingClientRect().height / 2);
+      if (e.clientY - offset > 0) {
+          let lastOfCurrentGroup = trMain;
+          tbody.querySelectorAll(`tr[data-group-id="${trMain.dataset.groupId}"]`).forEach(r => lastOfCurrentGroup = r);
+          lastOfCurrentGroup.after(draggingRow); 
+      } else {
+          trMain.before(draggingRow);
+      }
+  });
+
+  let elemOptions = '<option value="">-- Selecione --</option>';
+  if (window.erpData && window.erpData.calc && window.erpData.calc.elementos) {
+      window.erpData.calc.elementos.forEach(e => elemOptions += `<option value="${e}">${e}</option>`);
+  }
+
+  trMain.innerHTML = `
+  <td style="padding:2px;">
+      <div style="display:flex; align-items:center; gap:2px;">
+          <button type="button" onclick="toggleSubLines(this)" style="background:none; border:none; color:#28a745; font-weight:bold; cursor:pointer; font-size:12px; padding:0; flex-shrink:0;">[+]</button>
+          <select class="novo-orc-atividade" style="${slimInput}" onchange="mudouNovaAtividade(this)"></select>
+          <div style="background:#e8f4f8; border: 1px solid #17a2b8; padding:2px 6px; border-radius:12px; font-size:10px; font-weight:bold; color:#0c5460; flex-shrink:0; white-space:nowrap;" title="Tempo Estimado de Obra (Dias)">
+              ⏱️ <span class="coord-teo">0</span> d
+          </div>
+      </div>
+  </td>
+  <td style="padding:2px;"><select class="novo-orc-elem" style="${slimInput}" onchange="if(typeof calcularNovoOrcamento === 'function') calcularNovoOrcamento()">${elemOptions}</select></td>
+  <td style="padding:2px;"><input type="text" class="orc-notes" style="${slimInput}"></td>
+  <td style="padding:2px; width:40px;"><input type="text" class="novo-orc-unit" style="${slimInput} background:#eee; text-align:center;" readonly></td>
+  <td style="padding:2px; width:60px;"><input type="number" class="novo-orc-qtd" style="${slimInput} text-align:center;" value="1" min="0.1" step="0.1" onchange="calcularNovoOrcamento()"></td>
+  
+  <td style="padding:2px; display:${finDisplay};"><input type="text" class="main-cd-unit-base" style="${readonlyInput}" value="0.00" readonly></td>
+  <td style="padding:2px; display:${finDisplay}; width:50px;"><input type="text" class="main-ferc" style="${readonlyInput} text-align:center; color:#000;" value="1.00" readonly></td>
+  <td style="padding:2px; display:${finDisplay};"><input type="text" class="main-cd-unit" style="${readonlyInput}" value="0.00" readonly></td>
+  <td style="padding:2px; display:${finDisplay};"><input type="text" class="main-dif-unit" style="${readonlyInput} color:#dc3545;" value="0.00" readonly></td>
+  <td style="padding:2px; display:${finDisplay};"><input type="text" class="main-cd-base" style="${readonlyInput}" value="0.00" readonly></td>
+  <td style="padding:2px; display:${finDisplay};"><input type="text" class="main-cd" style="${readonlyInput}" value="0.00" readonly></td>
+  <td style="padding:2px; display:${finDisplay};"><input type="text" class="main-dif-total" style="${readonlyInput} color:#dc3545;" value="0.00" readonly></td>
+  
+  <td colspan="7" style="padding:2px; display:${coordDisplay}; text-align:center; vertical-align:middle;">
+      <div style="display:inline-block; background:#e8f4f8; border: 1px solid #17a2b8; padding:2px 10px; border-radius:12px; font-size:11px; font-weight:bold; color:#0c5460;">
+          <span class="coord-horas">0.0</span> h | 🧱 Mat: <span class="coord-mat-qtd">0.0</span>
+      </div>
+  </td>
+
+  <td style="padding:2px; text-align:center;">
+    <input type="hidden" class="novo-orc-custo" value="0.00">
+    <input type="hidden" class="novo-orc-pvp" value="0.00">
+    <input type="hidden" class="novo-orc-tempo" value="0.00">
+    <button type="button" onclick="const gId='${groupId}'; document.querySelectorAll('tr[data-group-id=\\''+gId+'\\']').forEach(r=>r.remove()); calcularNovoOrcamento();" style="background:none; border:none; color:#dc3545; cursor:pointer; padding:0;"><span class="material-symbols-outlined" style="font-size:16px;">delete</span></button>
+  </td>
+  `;
+
+  trControls.innerHTML = `
+  <td colspan="13" style="padding:8px; text-align:right;">
+      <span style="font-size:11px; color:#666; margin-right:15px; font-style:italic;">Adicionar Item Extra:</span>
+      <button type="button" onclick="adicionarItemManualBOM(this, 'mat')" style="background:#17a2b8; color:#fff; border:none; padding:4px 8px; font-size:11px; border-radius:3px; cursor:pointer; margin-right:5px;">+ Material</button>
+      <button type="button" onclick="adicionarItemManualBOM(this, 'mo')" style="background:#fd7e14; color:#fff; border:none; padding:4px 8px; font-size:11px; border-radius:3px; cursor:pointer; margin-right:5px;">+ Mão de Obra</button>
+      <button type="button" onclick="adicionarItemManualBOM(this, 'eqp')" style="background:#6f42c1; color:#fff; border:none; padding:4px 8px; font-size:11px; border-radius:3px; cursor:pointer;">+ Equipamento</button>
+  </td>
+  `;
+
+  tbody.appendChild(trMain);
+  tbody.appendChild(trControls);
+  
+  if (typeof popularDropdownNovaAtividade === 'function') {
+      popularDropdownNovaAtividade(trMain.querySelector('.novo-orc-atividade'));
+  }
+}
+
+// ==========================================================
+// 2. UPDATED COMMERCIAL LINE BUILDER (Ultra-Slim Matching)
+// ==========================================================
+window.renderizarLinhasComerciais = renderizarLinhasComerciais; // 🚀 Scope Bridge
+
+function renderizarLinhasComerciais(orcData) {
+  const linhasTecnicas = orcData.linhas || [];
+  const tbody = document.getElementById('prop-linhas-tbody');
+  
+  // 🚀 Verify the table header has the new column and update it to say 'Tempo (d)'
+  const thead = tbody.closest('table').querySelector('thead tr');
+  if (thead) {
+      let tempoTh = Array.from(thead.children).find(th => th.innerText.trim().includes('Tempo'));
+      if (!tempoTh) {
+          const qtdHeader = Array.from(thead.children).find(th => th.innerText.trim().toLowerCase() === 'qtd');
+          if (qtdHeader) {
+              tempoTh = document.createElement('th');
+              tempoTh.style.textAlign = 'center';
+              qtdHeader.after(tempoTh);
+          }
+      }
+      if (tempoTh) {
+          tempoTh.innerText = 'Tempo (d)'; // Updated to Days!
+      }
+  }
+  
+  tbody.innerHTML = "";
+  
+  if (!linhasTecnicas || linhasTecnicas.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="16" style="text-align: center; padding: 20px; color: #888;">Nenhuma linha técnica encontrada.</td></tr>`;
+    return;
+  }
+
+  // 🚀 THE TANK: Bulletproof number reader
+  const parseNum = (val) => {
+      if (typeof val === 'number') return val;
+      if (!val || String(val).trim() === '') return 0;
+      let str = String(val).trim().replace(/[^0-9.,-]/g, '');
+      if (str.includes(',') && str.includes('.')) {
+          let lastDot = str.lastIndexOf('.');
+          let lastComma = str.lastIndexOf(',');
+          if (lastComma > lastDot) str = str.replace(/\./g, '').replace(',', '.');
+          else str = str.replace(/,/g, '');
+      } else if (str.includes(',')) {
+          str = str.replace(',', '.');
+      }
+      return parseFloat(str) || 0;
+  };
+
+  linhasTecnicas.forEach((linha) => {
+    let qty = parseNum(linha.qtd) || 1;
+    let tempoHoras = parseNum(linha.tempo) || 0; 
+    
+    // 🚀 CONVERT HOURS TO DAYS (assuming 8h workday)
+    let tempoDias = tempoHoras > 0 ? (tempoHoras / 8) : 0;
+    
+    let matFerc = parseNum(linha.matFerc) || parseNum(linha.ferc) || 1;
+    let moFerc = parseNum(linha.moFerc) || parseNum(linha.ferc) || 1;
+    let mainFercAvg = (matFerc + moFerc) / 2;
+    
+    let custoTotalLinha = parseNum(linha.custoTotal) || parseNum(linha.custo) || 0;
+    let custoUnitario = custoTotalLinha / (qty * mainFercAvg);
+    
+    let pvpTotalBase = parseNum(linha.pvpTotal) || parseNum(linha.pvp) || 0; 
+    let vdUnitBaseDB = 0;
+    
+    if (pvpTotalBase > 0) {
+        vdUnitBaseDB = pvpTotalBase / (qty * mainFercAvg); 
+    } else {
+        vdUnitBaseDB = parseNum(linha.pvpBase) || parseNum(linha.pvpUnitario) || parseNum(linha.vdUnitBase) || parseNum(linha.vdUnit) || 0;
+    }
+
+    if (vdUnitBaseDB === 0) vdUnitBaseDB = custoUnitario;
+
+    let savedInc = parseNum(linha.inc) || 0;
+    let savedDesc = parseNum(linha.desc) || parseNum(linha.descPerc) || 0;
+    let savedAjuste = savedInc > 0 ? savedInc : (linha.ajuste ? parseNum(linha.ajuste) : -savedDesc);
+
+    const tr = document.createElement('tr');
+    
+    const slimInput = `width:100%; padding:2px; font-size:11px; border:1px solid #ddd; border-radius:3px; height:22px; text-align:center;`;
+    const readonlyInput = `width:100%; padding:2px; font-size:11px; background:transparent; border:none; text-align:right; font-weight:bold; height:22px;`;
+
+    tr.innerHTML = `
+      <td style="padding: 2px 8px; border-bottom: 1px solid #eee;">
+        <strong style="font-size: 11px; color: #333;">${linha.atividade}</strong>
+        <div style="font-size: 9px; color: #888;">Elem: ${linha.elemento || '-'}</div>
+        <div style="font-size: 9px; color: #aaa;">Notas: ${linha.notas || '-'}</div>
+        <input type="hidden" class="prop-ativ-nome" value="${linha.atividade}">
+        <input type="hidden" class="prop-elem-nome" value="${linha.elemento || ''}">
+        <input type="hidden" class="prop-notas-nome" value="${linha.notas || ''}">
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee; text-align: center; font-size: 11px; color: #666; width:40px;">
+        ${linha.unidade}
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee; text-align: center; font-size: 11px; width:60px;">
+        ${qty}
+        <input type="hidden" class="calc-qty" value="${qty}">
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee; text-align: center; font-size: 11px; color: #17a2b8; width:60px; font-weight:500;">
+        ${tempoDias > 0 ? tempoDias.toFixed(1) + ' d' : '-'}
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee; text-align: right; font-size: 11px; color: #555;">
+        € ${custoUnitario.toFixed(2)}
+        <input type="hidden" class="calc-cd-unit-base" value="${custoUnitario}">
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee; text-align: right; font-size: 11px; color: #0056b3;">
+        € ${vdUnitBaseDB.toFixed(2)}
+        <input type="hidden" class="calc-vd-unit-base" value="${vdUnitBaseDB}">
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee; text-align: center; font-size: 11px; width:50px;">
+        ${mainFercAvg.toFixed(2)}
+        <input type="hidden" class="calc-ferc" value="${mainFercAvg}">
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee;">
+        <input type="text" class="display-cd-unit" style="${readonlyInput}" readonly>
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee;">
+        <input type="text" class="display-vd-unit" style="${readonlyInput} font-weight:normal;" readonly>
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee; text-align: center; width:60px;">
+        <input type="number" class="calc-ajuste" value="${savedAjuste}" step="1" style="${slimInput}" oninput="calcularTotaisProposta()">
+        <input type="hidden" class="calc-inc" value="${savedInc}">
+        <input type="hidden" class="calc-desc" value="${savedDesc}">
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee;">
+        <input type="text" class="display-vd-unit-prop" style="${readonlyInput} color:#0056b3;" readonly>
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee;">
+        <input type="text" class="display-dif-eur" style="${readonlyInput} font-weight:normal;" readonly>
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee;">
+        <input type="text" class="display-dif-perc" style="${readonlyInput} font-weight:normal;" readonly>
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee;">
+        <input type="text" class="display-cd-total" style="${readonlyInput}" readonly>
+      </td>
+      <td style="padding: 2px; border-bottom: 1px solid #eee;">
+        <input type="text" class="display-vd-prop-total" style="${readonlyInput} color:#0056b3;" readonly>
+      </td>
+      <td style="padding: 2px 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: bold; font-size: 11px;" class="display-gross-margin">
+        0.00 €
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  let teo = parseInt(orcData.teo) || 0;
+  let foraDistrito = (orcData.foraDistrito === "Sim" || orcData.foraDistrito === true);
+  let workType = orcData.workType || "";
+  
+  // 🚀 THE NEW INJECTION: Push the TEO to your new HTML field!
+  const propTeoDisplay = document.getElementById('prop-teo-display');
+  if (propTeoDisplay) {
+      propTeoDisplay.value = teo > 0 ? teo + " Dias" : "N/D";
+  }
+
+  let cod500Val = 50.00;
+  if (orcData.cod500 !== undefined && orcData.cod500 !== null) {
+      cod500Val = parseNum(orcData.cod500);
+  } else if (workType === "Tanking") {
+      cod500Val = teo * 150.00;
+  } else if (foraDistrito) {
+      cod500Val = 150.00;
+  }
+  
+  const propCod500 = document.getElementById('prop-cod500');
+  if (propCod500) {
+      if (propCod500.tagName === 'INPUT') propCod500.value = cod500Val;
+      else propCod500.innerText = cod500Val;
+  }
+
+  setTimeout(() => {
+      if (typeof calcularTotaisProposta === 'function') {
+          calcularTotaisProposta();
+      }
+  }, 350); 
+}
+
+// ==========================================================
+// 3. UPDATED COMMERCIAL MATH & X-RAY TRIGGER
+// ==========================================================
+// 🚀 THE FIX: Timer variable to prevent server bombardment
+let bomTimeoutId = null;
+
+function calcularTotaisProposta() {
+  const tbody = document.getElementById('prop-linhas-tbody');
+  if(!tbody) return;
+  const rows = tbody.querySelectorAll('tr');
+  
+  let sumPvpTotal = 0;
+  let sumCustoTotal = 0;
+
+  rows.forEach(row => {
+    if(!row.querySelector('.calc-qty')) return;
+
+    const qty = parseFloat(row.querySelector('.calc-qty').value) || 0;
+    
+    // 🚀 THE FIX: Dynamically recalculate FERC based on Element, just like the Tech Quote!
+    let baseFerc = parseFloat(row.querySelector('.calc-ferc').value) || 1;
+    const elemInput = row.querySelector('.prop-elem-nome');
+    const elemNome = elemInput ? String(elemInput.value || elemInput.innerText || "").trim().toLowerCase() : "";
+    
+    if (elemNome.includes('teto')) {
+        baseFerc = 3.00; 
+        if (row.querySelector('.calc-ferc')) {
+            row.querySelector('.calc-ferc').value = baseFerc; // Visually update it so user sees the 3.00
+        }
+    }
+    
+    const ferc = baseFerc;
+    
+    const cdUnitBase = parseFloat(row.querySelector('.calc-cd-unit-base').value) || 0;
+    const vdUnitBase = parseFloat(row.querySelector('.calc-vd-unit-base').value) || 0;
+    
+    const ajuste = parseFloat(row.querySelector('.calc-ajuste').value) || 0;
+    
+    const incInput = row.querySelector('.calc-inc');
+    const descInput = row.querySelector('.calc-desc');
+    if (incInput && descInput) {
+        if (ajuste >= 0) { incInput.value = ajuste; descInput.value = 0; } 
+        else { incInput.value = 0; descInput.value = Math.abs(ajuste); }
+    }
+
+    const cdUnit = cdUnitBase * ferc;
+    const vdUnit = vdUnitBase * ferc;
+    const vdUnitProp = vdUnit + (vdUnit * (ajuste / 100));
+    
+    const difEurUnit = vdUnitProp - vdUnit;
+    const difPercUnit = vdUnit > 0 ? (difEurUnit / vdUnit) * 100 : 0;
+    const cdTotal = cdUnit * qty;
+    const vdPropTotal = vdUnitProp * qty;
+    const grossMargin = vdPropTotal - cdTotal;
+
+    const formatMoney = (val) => "€ " + val.toFixed(2);
+    const formatDif = (val) => {
+        if (val > 0) return "+ € " + val.toFixed(2);
+        if (val < 0) return "- € " + Math.abs(val).toFixed(2);
+        return "€ 0.00";
+    };
+    const formatPerc = (val) => {
+        if (val > 0) return "+" + val.toFixed(2) + "%";
+        if (val < 0) return "-" + Math.abs(val).toFixed(2) + "%";
+        return "0.00%";
+    };
+
+    if (row.querySelector('.display-cd-unit')) row.querySelector('.display-cd-unit').value = formatMoney(cdUnit);
+    if (row.querySelector('.display-vd-unit')) row.querySelector('.display-vd-unit').value = formatMoney(vdUnit);
+    if (row.querySelector('.display-vd-unit-prop')) row.querySelector('.display-vd-unit-prop').value = formatMoney(vdUnitProp);
+    
+    const elDifEur = row.querySelector('.display-dif-eur');
+    if (elDifEur) {
+        elDifEur.value = formatDif(difEurUnit);
+        elDifEur.style.color = difEurUnit > 0 ? "#28a745" : (difEurUnit < 0 ? "#dc3545" : "#0056b3");
+    }
+    
+    const elDifPerc = row.querySelector('.display-dif-perc');
+    if (elDifPerc) {
+        elDifPerc.value = formatPerc(difPercUnit);
+        elDifPerc.style.color = difPercUnit > 0 ? "#28a745" : (difPercUnit < 0 ? "#dc3545" : "#0056b3");
+    }
+    
+    if (row.querySelector('.display-cd-total')) row.querySelector('.display-cd-total').value = formatMoney(cdTotal);
+    if (row.querySelector('.display-vd-prop-total')) row.querySelector('.display-vd-prop-total').value = formatMoney(vdPropTotal);
+    
+    const elGrossMargin = row.querySelector('.display-gross-margin');
+    if (elGrossMargin) {
+        elGrossMargin.innerText = formatDif(grossMargin);
+        elGrossMargin.style.color = grossMargin > 0 ? "#28a745" : (grossMargin < 0 ? "#dc3545" : "#555");
+    }
+
+    sumPvpTotal += vdPropTotal;
+    sumCustoTotal += cdTotal;
+  });
+
+  let cod500 = 0;
+  const propCod500 = document.getElementById('prop-cod500');
+  if (propCod500) cod500 = parseFloat(propCod500.value || propCod500.innerText) || 0;
+
+  let shipmentCost = 0;
+  if (window.currentPropData) shipmentCost = parseFloat(window.currentPropData.shipmentCost) || 0;
+
+  // 🚀 EXTRACT THE SAVED DATA: Prioritize the saved Quote costs, then manual proposal costs, then legacy.
+  let logisticaFinal = 0;
+  
+  if (window.custosIndiretosPropostaAtuais && window.custosIndiretosPropostaAtuais.length > 0) {
+      // 1. Costs added manually inside the Proposal Builder taking precedence
+      window.custosIndiretosPropostaAtuais.forEach(ci => { 
+          logisticaFinal += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || 0)); 
+      });
+  } else if (window.currentPropData && window.currentPropData.custosIndiretos && window.currentPropData.custosIndiretos.length > 0) {
+      // 2. The exact Costs saved in the DB from the Quote Builder
+      window.currentPropData.custosIndiretos.forEach(ci => { 
+          logisticaFinal += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || ci.CustoUnitario || 0)); 
+      });
+  } else if (window.currentPropData && window.currentPropData.logistica && window.currentPropData.logistica.total !== undefined) {
+      // 3. Fallback to legacy logistics total if no manual costs exist
+      logisticaFinal = parseFloat(window.currentPropData.logistica.total) || 0;
+  }
+
+  const custoGlobal = sumCustoTotal + cod500 + logisticaFinal + shipmentCost;
+  
+  const propCustoTotal = document.getElementById('prop-custo-total');
+  if (propCustoTotal) {
+      if (propCustoTotal.tagName === 'INPUT') propCustoTotal.value = custoGlobal.toFixed(2) + " €";
+      else propCustoTotal.innerText = custoGlobal.toFixed(2) + " €";
+  }
+
+  let pvpFinal = sumPvpTotal + cod500 + logisticaFinal + shipmentCost;
+  const vmoCheckbox = document.getElementById('prop-apply-vmo');
+  const applyVmo = vmoCheckbox ? vmoCheckbox.checked : true;
+  const vmoAlert = document.getElementById('prop-vmo-alert');
+
+  if (pvpFinal > 0 && pvpFinal < 1800) {
+    if (applyVmo) { pvpFinal = 1800; if (vmoAlert) vmoAlert.style.display = "block"; } 
+    else { if (vmoAlert) vmoAlert.style.display = "none"; }
+  } else {
+    if (vmoAlert) vmoAlert.style.display = "none";
+  }
+
+  let mediaMargem = 0;
+  if (pvpFinal > 0) mediaMargem = ((pvpFinal - custoGlobal) / pvpFinal) * 100;
+
+  const propTotalMargem = document.getElementById('prop-total-margem');
+  if (propTotalMargem) {
+      if (propTotalMargem.tagName === 'INPUT') propTotalMargem.value = mediaMargem.toFixed(2) + " %";
+      else propTotalMargem.innerText = mediaMargem.toFixed(2) + " %";
+  }
+  
+  const propTotalFinal = document.getElementById('prop-total-final');
+  if (propTotalFinal) {
+      if (propTotalFinal.tagName === 'INPUT') propTotalFinal.value = pvpFinal.toFixed(2) + " €";
+      else propTotalFinal.innerText = pvpFinal.toFixed(2) + " €";
+  }
+
+  if (typeof bomTimeoutId !== 'undefined' && bomTimeoutId) clearTimeout(bomTimeoutId);
+  window.bomTimeoutId = setTimeout(() => {
+      if (typeof atualizarPainelFinanceiroProposta === 'function') atualizarPainelFinanceiroProposta();
+  }, 800);
+}
+
+// ======================================================
+// MÓDULO: CUSTOS INDIRETOS DA PROPOSTA (Lógica de Orçamento)
+// ======================================================
+
+window.custosIndiretosMasterCache = [];
+window.custosIndiretosPropostaAtuais = [];
+
+// 1. Carrega as opções do Master DB para o Dropdown da Proposta
+function carregarDropdownCustosIndiretosProposta() {
+  const select = document.getElementById('prop-add-custo-select');
+  if (!select) return;
+
+  select.innerHTML = '<option value="">A carregar base de dados...</option>';
+
+  google.script.run.withSuccessHandler(res => {
+    if (!res || res.length === 0) {
+      select.innerHTML = '<option value="">Nenhum Custo Indireto configurado</option>';
+      return;
+    }
+
+    window.custosIndiretosMasterCache = res;
+    let html = '<option value="">-- Selecione Custo Indireto --</option>';
+
+    res.forEach(c => {
+      let custo = c['Custo Unitario'] || c.CustoUnitario || 0;
+      let tipo = c['Tipo Calculo'] || c.TipoCalculo || 'Variavel';
+      if (c.Estado !== "Inativo") {
+        html += `<option value="${c.ID}">${c.Nome} (${c.Unidade}) - ${parseFloat(custo).toFixed(2)}€ [${tipo}]</option>`;
+      }
+    });
+
+    select.innerHTML = html;
+  }).withFailureHandler(err => {
+    select.innerHTML = `<option value="">Erro: ${err.message}</option>`;
+  }).getCustosIndiretosMaster();
+}
+
+// 2. Adiciona um custo da lista à tabela da proposta
+function addCustoIndiretoAoOrcamento() {
+  const select = document.getElementById('prop-add-custo-select');
+  const qtdInput = document.getElementById('prop-add-custo-qtd');
+
+  if (!select || !qtdInput) return;
+
+  const selectedId = select.value;
+  const qtd = parseFloat(qtdInput.value) || 0;
+
+  if (!selectedId) {
+    alert("Por favor, selecione um Custo Indireto da lista.");
+    return;
+  }
+  if (qtd <= 0) {
+    alert("Por favor, introduza uma Quantidade superior a 0.");
+    qtdInput.focus();
+    return;
+  }
+
+  const masterItem = window.custosIndiretosMasterCache.find(x => String(x.ID) === String(selectedId));
+  if (!masterItem) {
+    alert("Custo não encontrado no sistema.");
+    return;
+  }
+
+  let custoUnit = masterItem['Custo Unitario'] || masterItem.CustoUnitario || 0;
+  let tipoCalc = masterItem['Tipo Calculo'] || masterItem.TipoCalculo || 'Variavel';
+
+  // Adiciona ao array local
+  window.custosIndiretosPropostaAtuais.push({
+    id: masterItem.ID,
+    nome: masterItem.Nome,
+    unidade: masterItem.Unidade,
+    qtd: qtd,
+    precoUnit: parseFloat(custoUnit),
+    tipo: tipoCalc
+  });
+
+  // Limpa os campos
+  select.value = '';
+  qtdInput.value = '';
+
+  // Renderiza e recalcula os totais
+  renderizarTabelaCustosIndiretosProposta();
+  calcularTotaisProposta();
+}
+
+// 3. Renderiza as linhas na tabela
+function renderizarTabelaCustosIndiretosProposta() {
+  const tbody = document.getElementById('prop-custos-indiretos-tbody');
+  if (!tbody) return;
+
+  if (window.custosIndiretosPropostaAtuais.length === 0) {
+    tbody.innerHTML = '<tr id="prop-no-custos-row"><td colspan="6" style="text-align:center; padding:10px; color:#888;">Nenhum custo indireto adicionado a esta proposta.</td></tr>';
+    return;
+  }
+
+  let html = '';
+  window.custosIndiretosPropostaAtuais.forEach((item, index) => {
+    let total = item.qtd * item.precoUnit;
+    html += `<tr>
+      <td style="padding: 8px; font-weight: bold; color: #333;">${item.nome}</td>
+      <td style="padding: 8px;"><span style="background: #eee; padding: 2px 6px; border-radius: 4px; font-size: 11px;">${item.unidade}</span></td>
+      <td style="padding: 8px; text-align: center;">${item.qtd}</td>
+      <td style="padding: 8px; text-align: right;">${item.precoUnit.toFixed(2)} €</td>
+      <td style="padding: 8px; text-align: right; font-weight: bold; color: #d35400;">${total.toFixed(2)} €</td>
+      <td style="padding: 8px; text-align: center;">
+        <button type="button" onclick="removerCustoIndiretoProposta(${index})" style="background:none; border:none; cursor:pointer; color:red; font-size:16px;" title="Remover">🗑️</button>
+      </td>
+    </tr>`;
+  });
+
+  tbody.innerHTML = html;
+}
+
+// 4. Remove uma linha
+function removerCustoIndiretoProposta(index) {
+  window.custosIndiretosPropostaAtuais.splice(index, 1);
+  renderizarTabelaCustosIndiretosProposta();
+  calcularTotaisProposta();
+}
+
+// ==========================================================
+// 4. UPDATED X-RAY ENGINE (Now reads from the Commercial Tab!)
+// ==========================================================
+function atualizarPainelFinanceiroProposta() {
+  try {
+    const tbody = document.getElementById('prop-linhas-tbody');
+    if (!tbody) return;
+
+    const trs = tbody.querySelectorAll('tr');
+    let linhas = [];
+
+    const parseNum = (val) => {
+        if (!val && val !== 0) return 0;
+        let str = String(val).replace(/[^0-9.,-]/g, '');
+        if (str.includes('.') && str.includes(',')) {
+            let lastDot = str.lastIndexOf('.');
+            let lastComma = str.lastIndexOf(',');
+            if (lastComma > lastDot) str = str.replace(/\./g, '').replace(',', '.');
+            else str = str.replace(/,/g, '');
+        } else if (str.includes(',')) str = str.replace(',', '.');
+        return parseFloat(str) || 0;
+    };
+
+    trs.forEach(row => {
+      const ativNode = row.querySelector('.prop-ativ-nome');
+      if (ativNode) {
+        let rawName = ativNode.value;
+        if (rawName === undefined) rawName = ativNode.innerText;
+        
+        if (rawName && String(rawName).trim() !== "") {
+            linhas.push({
+              idAtividade: String(rawName).trim(), 
+              qtd: parseNum(row.querySelector('.calc-qty')?.value) || 1,
+              ferc: parseNum(row.querySelector('.calc-ferc')?.value) || 1
+            });
+        }
+      }
+    });
+
+    const container = document.getElementById('prop-bom-financial-container');
+    if (!container) return;
+
+    if(linhas.length === 0) {
+      container.innerHTML = '<div style="text-align: center; color: #888; font-size: 13px;">Sem dados técnicos para a decomposição de Custos Diretos e Indiretos.</div>';
+      return;
+    }
+
+    container.innerHTML = '<div style="text-align: center; color: #888;"><span class="material-symbols-outlined" style="font-size: 24px; display: inline-block; animation: spin 1s linear infinite;">sync</span><p style="margin-top:5px;">A calcular X-Ray financeiro...</p></div>';
+
+    const cod500Input = document.getElementById('prop-cod500');
+    const cod500 = cod500Input ? parseNum(cod500Input.value || cod500Input.innerText) : 0;
+    
+    if (cod500Input && cod500Input.parentElement && cod500Input.tagName === 'INPUT') {
+        cod500Input.parentElement.style.display = 'none';
+    }
+
+    let shipmentCost = 0;
+    if (window.currentPropData) {
+         shipmentCost = parseFloat(window.currentPropData.shipmentCost) || 0;
+    }
+
+    // 🚀 THE FINAL FIX: Mirror the exact extraction logic from the main calculator!
+    let logisticaHerdada = 0;
+    
+    if (window.custosIndiretosPropostaAtuais && window.custosIndiretosPropostaAtuais.length > 0) {
+        // 1. Costs added manually inside the Proposal Builder taking precedence
+        window.custosIndiretosPropostaAtuais.forEach(ci => {
+            logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || 0));
+        });
+    } else if (window.currentPropData && window.currentPropData.custosIndiretos && window.currentPropData.custosIndiretos.length > 0) {
+        // 2. The exact Costs saved in the DB from the Quote Builder
+        window.currentPropData.custosIndiretos.forEach(ci => {
+            logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || ci.CustoUnitario || 0));
+        });
+    } else if (window.currentPropData && window.currentPropData.logistica && window.currentPropData.logistica.total !== undefined) {
+        // 3. Fallback to legacy logistics total if no manual costs exist
+        logisticaHerdada = parseFloat(window.currentPropData.logistica.total) || 0;
+    }
+
+    const logisticaFinal = cod500 + logisticaHerdada;
+
+    // 🛠️ PROBE 1: WHAT ARE WE SENDING?
+    console.log("🛠️ DEBUG - LINHAS ENVIADAS PARA O BACKEND:", JSON.stringify(linhas));
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        // 🛠️ PROBE 2: WHAT ARE WE GETTING BACK?
+        console.log("🛠️ DEBUG - RESPOSTA DO BACKEND:", res);
+        
+        try {
+          if(!res.success) {
+            container.innerHTML = '<div style="color: #dc3545; padding: 10px;">Erro ao calcular BOM: ' + res.message + '</div>';
+            return;
+          }
+
+          let html = '<div style="display: flex; gap: 20px; flex-wrap: wrap;">';
+          html += '<div style="flex: 1; min-width: 300px; background: #f8f9fa; padding: 15px; border-radius: 6px; border: 1px solid #eee;">';
+          html += '<h4 style="color: #333; margin-top: 0; border-bottom: 2px solid #ddd; padding-bottom: 5px;">Custos Diretos (BOM)</h4>';
+
+          const renderCat = (title, items) => {
+            if(!items || items.length === 0) return '';
+            let cHtml = `<strong style="color: #0056b3; font-size: 13px;">${title}</strong><ul style="list-style: none; padding-left: 0; margin-top: 5px; margin-bottom: 15px; font-size: 13px;">`;
+            items.forEach(i => {
+               let q = parseFloat(i.quantidade || i.qtd || i.horas || 0);
+               let u = i.unidade ? " " + i.unidade : (title === 'Mão de Obra' ? "h" : "");
+               let qText = q > 0 ? ` (${q.toFixed(2)}${u})` : "";
+               let safeValor = parseFloat(i.valor) || 0;
+               cHtml += `<li style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed #ddd;"><span>${i.nome}${qText}</span> <b>${safeValor.toFixed(2)} €</b></li>`;
+            });
+            cHtml += '</ul>';
+            return cHtml;
+          };
+
+          html += renderCat('Materiais', res.diretos.materiais);
+          html += renderCat('Mão de Obra', res.diretos.maoDeObra);
+          html += renderCat('Equipamento', res.diretos.equipamento);
+
+          let safeTotalDiretos = parseFloat(res.diretos.total) || 0;
+          html += `<div style="text-align: right; font-weight: bold; font-size: 14px; margin-top: 10px;">Total Diretos: <span style="color: #28a745;">${safeTotalDiretos.toFixed(2)} €</span></div>`;
+          html += '</div>';
+
+          html += '<div style="flex: 1; min-width: 300px; background: #f8f9fa; padding: 15px; border-radius: 6px; border: 1px solid #eee;">';
+          html += '<h4 style="color: #333; margin-top: 0; border-bottom: 2px solid #ddd; padding-bottom: 5px;">Custos Indiretos & Estruturais</h4>';
+          html += `<ul style="list-style: none; padding-left: 0; margin-top: 5px; font-size: 13px;">`;
+          html += `<li style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #ddd;"><span>Logística & Deslocações</span> <b>${logisticaFinal.toFixed(2)} €</b></li>`;
+          html += `<li style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #ddd;"><span>Transporte / Shipment</span> <b>${shipmentCost.toFixed(2)} €</b></li>`;
+          let safeFin = parseFloat(res.indiretos.financeiros) || 0;
+          let safeSede = parseFloat(res.indiretos.sede) || 0;
+          html += `<li style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #ddd; color: #aaa;"><span>Custos Financeiros (Futuro)</span> <b>${safeFin.toFixed(2)} €</b></li>`;
+          html += `<li style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #ddd; color: #aaa;"><span>Custos de Sede (Futuro)</span> <b>${safeSede.toFixed(2)} €</b></li>`;
+          html += '</ul>';
+          
+          let totalIndiretos = logisticaFinal + shipmentCost + safeFin + safeSede;
+          html += `<div style="text-align: right; font-weight: bold; font-size: 14px; margin-top: 10px;">Total Indiretos: <span style="color: #dc3545;">${totalIndiretos.toFixed(2)} €</span></div>`;
+          html += '</div></div>';
+
+          let grandTotal = safeTotalDiretos + totalIndiretos;
+          html += `<div style="margin-top: 15px; background: #eef5f9; padding: 10px 15px; border-radius: 6px; text-align: right; border: 1px solid #b8daff;">`;
+          html += `<span style="font-size: 16px; color: #0056b3;"><strong>Custo Total de Execução (X-Ray):</strong> ${grandTotal.toFixed(2)} €</span>`;
+          html += `</div>`;
+
+          container.innerHTML = html;
+        } catch (e) {
+          container.innerHTML = '<div style="color: #dc3545; padding: 10px;">Erro na apresentação do BOM: ' + e.message + '</div>';
+        }
+      })
+      .withFailureHandler(function(err) {
+        if(container) container.innerHTML = '<div style="color: #dc3545; padding: 10px;">Erro de servidor ao buscar BOM: ' + err.message + '</div>';
+      })
+      .calcularBOMFinanceiro(linhas, cod500);
+
+  } catch (fatalError) {
+    const c = document.getElementById('prop-bom-financial-container');
+    if (c) c.innerHTML = '<div style="color: #dc3545; padding: 10px;">Falha crítica na leitura das linhas. Verifique a consola.</div>';
+  }
+}
+
+function enviarPropostaEmailUnico(pcId) {
+    document.getElementById('loader').style.display = 'flex';
+    document.getElementById('loader-text').innerText = "A criar rascunho de email no Gmail...";
+    
+    google.script.run.withSuccessHandler(function(res) {
+        document.getElementById('loader').style.display = 'none';
+        if(res.success) {
+            // 🚀 THE FIX: Uses the direct draftLink from the backend!
+            var link = res.draftLink ? res.draftLink : 'https://mail.google.com/mail/u/0/#drafts';
+            var msg = "Rascunho criado com sucesso!<br><br><a href='" + link + "' target='_blank' style='display:inline-block; padding:10px 15px; margin-top:15px; background:#0056b3; color:white; text-decoration:none; border-radius:5px;'>👉 Abrir Rascunho Direto no Gmail</a>";
+            openModal("Sucesso", msg);
+        } else {
+            openModal("Erro", res.message);
+        }
+    }).withFailureHandler(function(err) {
+        document.getElementById('loader').style.display = 'none';
+        openModal("Erro Servidor", err.message);
+    }).criarRascunhoEmailMultiplo([pcId]);
+}
+
+function iniciarEnvioMultiplo() {
+    var checkboxes = document.querySelectorAll('.multi-email-checkbox:checked');
+    var selectedIds = [];
+    
+    checkboxes.forEach(function(cb) { 
+        selectedIds.push(cb.value); 
+    });
+    
+    if (selectedIds.length === 0) {
+        openModal("Aviso", "Por favor, selecione pelo menos uma proposta para enviar.");
+        return;
+    }
+    
+    document.getElementById('loader').style.display = 'flex';
+    document.getElementById('loader-text').innerText = "A criar rascunho múltiplo no Gmail...";
+    
+    google.script.run.withSuccessHandler(function(res) {
+        document.getElementById('loader').style.display = 'none';
+        if(res.success) {
+            // 🚀 THE FIX: Uses the direct draftLink from the backend!
+            var link = res.draftLink ? res.draftLink : 'https://mail.google.com/mail/u/0/#drafts';
+            var msg = "Rascunho criado com sucesso!<br><br><a href='" + link + "' target='_blank' style='display:inline-block; padding:10px 15px; margin-top:15px; background:#0056b3; color:white; text-decoration:none; border-radius:5px;'>👉 Abrir Rascunho Direto no Gmail</a>";
+            openModal("Sucesso", msg);
+        } else {
+            openModal("Erro", res.message);
+        }
+    }).withFailureHandler(function(err) {
+        document.getElementById('loader').style.display = 'none';
+        openModal("Erro Servidor", err.message);
+    }).criarRascunhoEmailMultiplo(selectedIds);
+}
+
+
+
+function loadComercialKPIs() {
+  // 1. Show loading state in ALL cards
+  document.getElementById('kpi-winrate').innerText = '...';
+  document.getElementById('kpi-valortotal').innerText = '...';
+  document.getElementById('kpi-tempoestudo').innerText = '...';
+  document.getElementById('kpi-tempoaprovacao').innerText = '...';
+  document.getElementById('kpi-revisao').innerText = '...';
+
+  document.getElementById('kpi-lead-time').innerText = '...';
+  document.getElementById('kpi-exec-time').innerText = '...';
+  document.getElementById('kpi-total-avaliadas').innerText = '...';
+
+  // 2. Fetch Commercial KPIs
+  google.script.run.withSuccessHandler(function(res) {
+    if(res.success) {
+      document.getElementById('kpi-winrate').innerText = res.data.winRate + ' %';
+      document.getElementById('kpi-valortotal').innerText = parseFloat(res.data.valorTotal).toLocaleString('pt-PT', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €';
+      document.getElementById('kpi-tempoestudo').innerText = res.data.avgEstudo + ' dias';
+      document.getElementById('kpi-tempoaprovacao').innerText = res.data.avgAprovacao + ' dias';
+      document.getElementById('kpi-revisao').innerText = res.data.revisaoCount;
+    } else {
+      console.error("Erro KPIs Comerciais:", res.message);
+    }
+  }).getGlobalCommercialKPIs();
+
+  // 3. Fetch Production KPIs
+  google.script.run.withSuccessHandler(function(res) {
+      if (res.success) {
+          document.getElementById('kpi-lead-time').innerText = res.leadTime !== "--" ? res.leadTime + " dias" : "-- dias";
+          document.getElementById('kpi-exec-time').innerText = res.execTime !== "--" ? res.execTime + " dias" : "-- dias";
+          document.getElementById('kpi-total-avaliadas').innerText = res.count;
+      } else {
+          console.error("Erro KPIs Produção:", res.message);
+      }
+  }).getProducaoKPIs();
+}
+
+function updatePipelineBadges() {
+        let countOrcamentacao = 0;
+        let countComercial = 0;
+        const now = new Date();
+
+        globalPipeline.forEach(c => {
+            // We check if the card has a modification date (we will add this data in the next step!)
+            if (c.dataModificacao) {
+                const modDate = new Date(c.dataModificacao);
+                const diffHours = Math.abs(now - modDate) / (1000 * 60 * 60);
+
+                // If changed in the last 24 hours
+                if (diffHours <= 24) {
+                    const orcStates = ["Não Iniciadas", "Em Estudo", "Em Estudo (Rev)", "Em Aprovação Interna", "Em Aprovação Interna (Rev)", "Em Revisão", "Envio Suspenso"];
+                    const comStates = ["A aguardar Proposta", "Válidas", "Caducadas", "Eminentes", "Aprovadas", "Adjudicadas", "Rejeitadas", "Ganha"];
+                    
+                    if (orcStates.includes(c.estado)) {
+                        countOrcamentacao++;
+                    } else if (comStates.includes(c.estado)) {
+                        countComercial++;
+                    }
+                }
+            }
+        });
+
+        // Update the HTML badges
+        const badgeOrc = document.getElementById('badge-orcamentacao');
+        const badgeCom = document.getElementById('badge-comercial');
+
+        if (badgeOrc) {
+            badgeOrc.innerText = countOrcamentacao;
+            badgeOrc.style.display = countOrcamentacao > 0 ? 'inline-block' : 'none';
+        }
+        if (badgeCom) {
+            badgeCom.innerText = countComercial;
+            badgeCom.style.display = countComercial > 0 ? 'inline-block' : 'none';
+        }
+    }
+    
+
+function checkExpiringProposals(userEmail) {
+    const EMAIL_GESTOR = "luis@concretecare.pt";
+    
+    // Strict Frontend Gatekeeper: If the logged-in user is not you, abort instantly.
+    if (!userEmail || userEmail.toLowerCase() !== EMAIL_GESTOR) {
+        return; 
+    }
+
+    google.script.run.withSuccessHandler(function(res) {
+        if (res.success && res.data && res.data.length > 0) {
+            let html = '<p style="color: #dc3545; font-weight: bold;">As seguintes propostas estão prestes a expirar (25-30 dias):</p>';
+            html += '<ul style="padding-left: 20px;">';
+            
+            res.data.forEach(p => {
+                html += `<li style="margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 5px;">
+                            <strong>${p.pc}</strong> - ${p.cliente} <br>
+                            <span style="color:#0056b3; font-weight:bold;">€ ${Number(p.valor).toFixed(2)}</span> 
+                            <span style="color:#666; font-size:12px; float:right;">(${p.dias} dias em aberto)</span>
+                         </li>`;
+            });
+            
+            html += '</ul>';
+            html += '<p style="font-size:12px; color:#999; margin-top:15px; text-align:center;">Por favor, verifique o Pipeline Comercial para atualizar os estados.</p>';
+            
+            openModal('⚠️ Alerta de Caducidade', html);
+        }
+    }).verificarPropostasAExpirar(userEmail); // 🚀 THE FIX: Passing the parameter it was missing!
+}
+
+// Runs the silent Engine to move >30 days to Caducadas in the background
+window.addEventListener('load', function() { google.script.run.autoExpirarPropostas(); });
+
+// =================================================================
+    // 💼 ADMIN PIPELINE ENGINE
+    // =================================================================
+    let globalAdminData = [];
+
+    function loadAdminPipeline(force = false) {
+        if (!force && globalAdminData && globalAdminData.length > 0) {
+            renderAdminKanban();
+            return;
+        }
+        
+        document.getElementById('loader').style.display = 'flex';
+        document.getElementById('loader-text').innerText = "A carregar Pipeline Administrativo...";
+        
+        google.script.run.withSuccessHandler(function(res) {
+            document.getElementById('loader').style.display = 'none';
+            if (res.success) {
+                globalAdminData = res.data;
+                renderAdminKanban();
+            } else {
+                openModal("Erro", "Falha ao carregar Admin Pipeline: " + res.message);
+            }
+        }).withFailureHandler(function(err) {
+            document.getElementById('loader').style.display = 'none';
+            openModal("Erro Servidor", err.message);
+        }).getAdminPipelineData(); // This is the backend function we will build next
+    }
+
+    function renderAdminKanban() {
+    const zones = [
+        {
+            name: "ARRANQUE (Pré-Obra)",
+            bgColor: "#f3f0ff", borderColor: "#d8cbf7", titleColor: "#6f42c1",
+            columns: [
+                { id: "Adjudicadas", title: "1. Adjudicadas", color: "#6f42c1" },
+                { id: "Proposta Auto", title: "2. Proposta Auto", color: "#fd7e14" },
+                { id: "Fatura Inicial", title: "3. Fatura Inicial", color: "#ffc107" },
+                { id: "Enviado a Produção", title: "4. Enviado a Produção", color: "#20c997" }
+            ]
+        },
+        {
+            name: "OPERAÇÃO E AUTOS",
+            bgColor: "#fff8e6", borderColor: "#ffe599", titleColor: "#fd7e14",
+            columns: [
+                { id: "Em Produção", title: "5. Em Produção", color: "#0d6efd" },
+                { id: "Termo Entrega P/ Executar", title: "6. Termo P/ Executar", color: "#6c757d" },
+                { id: "Termo Entrega Enviado", title: "7. Termo Enviado", color: "#17a2b8" },
+                { id: "Auto por Enviar", title: "8. Auto por Enviar", color: "#6f42c1" },
+                { id: "Auto por Aprovar", title: "9. Auto por Aprovar", color: "#fd7e14" }
+            ]
+        },
+        {
+            name: "FATURAÇÃO E FECHO",
+            bgColor: "#e6ffe6", borderColor: "#c3e6cb", titleColor: "#28a745",
+            columns: [
+                { id: "Faturas por Emitir", title: "10. Faturas p/ Emitir", color: "#007bff" },
+                { id: "Faturas Enviadas", title: "11. Faturas Enviadas", color: "#28a745" },
+                { id: "Faturas Vencidas", title: "12. Faturas Vencidas", color: "#dc3545" }
+            ]
+        }
+    ];
+
+    let h = '';
+    const allColumns = zones.flatMap(z => z.columns);
+
+    zones.forEach(zone => {
+        h += `
+        <div style="background: ${zone.bgColor}; border: 1px solid ${zone.borderColor}; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; flex-shrink: 0; margin-right: 10px;">
+            <h3 style="margin: 0 0 15px 0; color: ${zone.titleColor}; text-align: center; font-size: 16px; font-weight: bold; letter-spacing: 1px;">
+                ZONA: ${zone.name}
+            </h3>
+            <div style="display: flex; gap: 20px; height: 100%;">
+        `;
+
+        zone.columns.forEach(col => {
+            const c = globalAdminData.filter(x => {
+                let rawEst = String(x.estado).trim();
+                let mappedEst = rawEst;
+                if (rawEst === "Auto Inicial") mappedEst = "Adjudicadas";
+                if (rawEst === "Admin - Termo de entrega") mappedEst = "Auto por Enviar";
+                if (rawEst === "Auto Cliente") mappedEst = "Auto por Aprovar";
+                if (rawEst === "Faturado - Aguarda Pagamento") mappedEst = "Faturas Enviadas";
+                if (rawEst === "Faturado - Vencido") mappedEst = "Faturas Vencidas";
+                if (rawEst.toLowerCase() === "em preparação" || rawEst.toLowerCase() === "em preparacao") mappedEst = "Enviado a Produção";
+                return mappedEst === col.id;
+            });
+
+            let ch = '';
+            
+            c.forEach(x => {
+                let statusOptions = allColumns.map(opt => 
+                    `<option value="${opt.id}" ${col.id === opt.id ? 'selected' : ''}>${opt.title}</option>`
+                ).join('');
+
+                let actionButton = '';
+                
+                if (col.id === "Adjudicadas") {
+                    // 🚀 INTELLIGENT BUTTON LOGIC
+                    
+                    let term = (x.crmTerm || "").toLowerCase();
+                    let isSpecialClient = term.includes("30 dias") || term.includes("60 dias") || term.includes("90 dias");
+                    let flow = (x.portalFlow || "");
+
+                    if (isSpecialClient) {
+                        // Bypass Invoice completely. Go straight to Production.
+                        actionButton = `
+                        <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
+                            <div style="font-size:10px; color:#15803d; font-weight:bold; text-align:center; padding-bottom:4px;">🟢 Cliente Isento de Adiantamento</div>
+                            <button onclick="try{event.stopPropagation();}catch(e){}; gatekeeperObras('${x.obraId}')" style="width:100%; background:#fd7e14; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                                🏗️ Aprovar ➔ Enviar P/ Produção
+                            </button>
+                        </div>`;
+                        
+                    } else if (flow === "Auto de Medição (Cliente)") {
+                        // Client chose Auto via the Portal. Skip to Faturar.
+                        actionButton = `
+                        <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
+                            <div style="font-size:10px; color:#0056b3; font-weight:bold; text-align:center; padding-bottom:4px;">🔵 O Cliente enviará o Auto</div>
+                            <button onclick="try{event.stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                                🧾 Emitir Fatura
+                            </button>
+                        </div>`;
+                        
+                    } else if (flow === "Fatura Direta") {
+                        // Client chose Fatura Direta via the Portal.
+                        actionButton = `
+                        <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
+                            <div style="font-size:10px; color:#0056b3; font-weight:bold; text-align:center; padding-bottom:4px;">🔵 Faturação Direta Selecionada</div>
+                            <button onclick="try{event.stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                                🧾 Emitir Fatura
+                            </button>
+                        </div>`;
+                        
+                    } else {
+                        // Standard Fallback (Manual Adjudication without Portal)
+                        actionButton = `
+                        <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
+                            <button onclick="try{event.stopPropagation();}catch(e){}; sendPortalLinkDraft('${x.obraId}', '${x.projeto}')" style="width:100%; background:#17a2b8; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                                📧 Pedir Confirmação ao Cliente
+                            </button>
+                            
+                            <button onclick="try{event.stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                                2️⃣ Saltar Auto ➔ Faturar
+                            </button>
+                            
+                            <button onclick="try{event.stopPropagation();}catch(e){}; gatekeeperObras('${x.obraId}')" style="width:100%; background:#fd7e14; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                                3️⃣ Saltar Pag. ➔ Obras
+                            </button>
+                        </div>`;
+                    }
+                
+                } else if (col.id === "Proposta Auto") {
+                    actionButton = `
+                    <div style="margin-top: 10px;">
+                        <button onclick="try{event.stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#0d6efd; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            🧾 Emitir Fatura
+                        </button>
+                    </div>`;
+
+                } else if (col.id === "Fatura Inicial") {
+                    actionButton = `
+                    <div style="margin-top: 10px;">
+                        <button onclick="try{event.stopPropagation();}catch(e){}; gatekeeperObras('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            ✅ Pago ➔ Enviar Produção
+                        </button>
+                    </div>`;
+                
+                } else if (col.id === "Enviado a Produção") {
+                    actionButton = `
+                    <div style="margin-top: 10px;">
+                        <button onclick="try{event.stopPropagation();}catch(e){}; openPreparacaoWizard('${x.obraId}')" style="width:100%; background:#fd7e14; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            🏗️ Preparar Planeamento
+                        </button>
+                    </div>`;
+
+                } else if (col.id === "Auto por Enviar") {
+                    actionButton = `
+                    <div style="margin-top: 10px;">
+                        <button onclick="try{event.stopPropagation();}catch(e){}; openPA_Modal('${x.obraId}')" style="width:100%; background:#17a2b8; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            📝 Gerar Auto de Medição
+                        </button>
+                    </div>`;
+                    
+                } else if (col.id === "Faturas Enviadas" || col.id === "Faturas Vencidas") {
+                    actionButton = `
+                    <div style="margin-top: 10px;">
+                        <button onclick="try{event.stopPropagation();}catch(e){}; confirmarPagamentoProducao('${x.obraId}', true)" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            💰 Pago (Terminar Processo)
+                        </button>
+                    </div>`;
+                }
+
+                let cardStyles = `border-left-color:${col.color}; border-left-width: 6px; padding: 12px; margin-bottom: 10px; background: white;`;
+                if (col.id === "Faturas Vencidas") {
+                    cardStyles += ` border: 2px solid #dc3545; box-shadow: 0 0 8px rgba(220,53,69,0.3);`;
+                }
+
+                ch += `
+                <div class="k-card" style="${cardStyles}">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:8px; align-items:center;">
+                        <span class="k-badge cold" style="font-size:11px; background:#eef2f5; color:#0056b3; border:1px solid #b8daff;">${x.obraId}</span>
+                        <span class="material-symbols-outlined action-icon" style="font-size:18px; color:#888; cursor:pointer;" onclick="try{event.stopPropagation();}catch(e){}; openObraDetails('${x.obraId}')" title="Ver Histórico da Obra">history</span>
+                    </div>
+                    <div class="k-card-title" style="font-size:14px; color:#333;">${x.cliente}</div>
+                    <div class="k-card-sub" style="font-weight:bold; font-size:15px; color:#0056b3;">${x.projeto}</div>
+                    
+                    <div style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed #eee;">
+                        <span style="font-size: 10px; color: #888; font-weight: bold; text-transform: uppercase;">Mudar Estado Manualmente:</span>
+                        <select class="form-select" style="font-size:12px; padding:4px; margin-top:4px; height:auto; width: 100%; border-color: ${col.color}; cursor:pointer;" onchange="updateAdminStatus('${x.obraId}', this.value)">
+                            ${statusOptions}
+                        </select>
+                    </div>
+                    ${actionButton}
+                </div>`;
+            });
+            
+            h += `<div class="kanban-column" style="min-width: 290px; width: 290px; background: rgba(255,255,255,0.6); border-top: 4px solid ${col.color}; border-radius: 8px;">
+                    <div class="kanban-header" style="border-bottom: 2px solid ${col.color}40; padding-bottom: 10px; margin-bottom: 15px;">
+                        <h3 style="font-size:14px; color:#444; margin: 0; font-weight:bold;">${col.title} <span style="color:#888; font-size:12px; font-weight:normal;">(${c.length})</span></h3>
+                    </div>
+                    <div class="kanban-cards">${ch}</div>
+                  </div>`;
+        });
+        
+        h += `</div></div>`; 
+    });
+    
+    document.getElementById('admin-kanban-container').innerHTML = h;
+}
+
+    // ==========================================
+// MANUAL OVERRIDE (DROPDOWN FIX)
+// ==========================================
+function updateAdminStatus(obraId, novoEstado) {
+    // 1. THE MAGIC: Move the card instantly on the screen without reloading!
+    if (typeof globalAdminData !== 'undefined') {
+        let card = globalAdminData.find(c => c.obraId === obraId);
+        if (card) {
+            card.estado = novoEstado; // Update local memory
+        }
+        if (typeof renderAdminKanban === 'function') {
+            renderAdminKanban(); // Instantly redraw the board
+        }
+    }
+
+    // 2. BACKEND SYNC: Send the new status to the database quietly
+    google.script.run
+    .withFailureHandler(function(err) {
+        alert("Erro ao sincronizar estado manual: " + err.message);
+    })
+    .forceAdminStatusSync(obraId, novoEstado);
+}
+
+function loadFaturasObra(obraId) {
+    document.getElementById('faturacao-list-container').innerHTML = "<div style='text-align: center; color: #888;'>A carregar histórico de faturas...</div>";
+    
+    google.script.run.withSuccessHandler(function(res) {
+        if(res.success) {
+            let html = "";
+            if(res.data.length === 0) {
+                html = "<p style='color:#888; text-align:center;'>Nenhuma fatura registada para esta obra.</p>";
+            } else {
+                html += "<table style='width:100%; border-collapse:collapse; text-align:left; font-size: 13px;'>";
+                html += "<tr style='background:#f4f7f6; border-bottom:2px solid #ddd;'>";
+                html += "<th style='padding:8px;'>ID Fatura</th>";
+                html += "<th style='padding:8px;'>Descrição</th>";
+                html += "<th style='padding:8px;'>Valor</th>";
+                html += "<th style='padding:8px;'>Vencimento</th>";
+                html += "<th style='padding:8px;'>Estado</th>";
+                html += "</tr>";
+                
+                res.data.forEach(f => {
+                    let statusColor = f.estado === 'Pago' ? '#28a745' : (f.estado === 'Vencido' ? '#dc3545' : '#ffc107');
+                    html += "<tr style='border-bottom:1px solid #eee;'>";
+                    html += "<td style='padding:8px;'>" + (f.idFatura || '-') + "</td>";
+                    html += "<td style='padding:8px;'>" + f.descricao + "</td>";
+                    html += "<td style='padding:8px; font-weight:bold;'>" + parseFloat(f.valor).toLocaleString('pt-PT', {minimumFractionDigits:2}) + " €</td>";
+                    html += "<td style='padding:8px;'>" + f.dataVencimento + "</td>";
+                    html += "<td style='padding:8px;'><span style='background:" + statusColor + "; color:white; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:bold;'>" + f.estado + "</span></td>";
+                    html += "</tr>";
+                });
+                html += "</table>";
+            }
+            document.getElementById('faturacao-list-container').innerHTML = html;
+        } else {
+            document.getElementById('faturacao-list-container').innerHTML = "<p style='color:red;'>Erro: " + res.message + "</p>";
+        }
+    }).getFaturasDaObra(obraId);
+}
+
+function openNovaFaturaForm(obraId) {
+    let html = `
+        <div style="background: #f8f9fa; padding: 15px; border-radius: 6px; border: 1px solid #ddd; margin-bottom: 15px;">
+            <h5 style="margin-top: 0; margin-bottom: 15px; color: #333; border-bottom: 1px solid #ccc; padding-bottom: 5px;">Nova Fatura</h5>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px;">
+                <div>
+                    <label style="font-size: 12px; font-weight: bold; color: #555;">ID Fatura (Opcional)</label>
+                    <input type="text" id="nova-fat-id" placeholder="Ex: FT 2024/15" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;">
+                </div>
+                <div>
+                    <label style="font-size: 12px; font-weight: bold; color: #555;">Descrição *</label>
+                    <input type="text" id="nova-fat-desc" placeholder="Ex: 50% Adjudicação" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;">
+                </div>
+                <div>
+                    <label style="font-size: 12px; font-weight: bold; color: #555;">Valor (€) *</label>
+                    <input type="number" id="nova-fat-valor" placeholder="Ex: 1500.00" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;">
+                </div>
+                <div>
+                    <label style="font-size: 12px; font-weight: bold; color: #555;">Data Vencimento *</label>
+                    <input type="date" id="nova-fat-venc" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;">
+                </div>
+                <div style="grid-column: span 2;">
+                    <label style="font-size: 12px; font-weight: bold; color: #555;">Estado</label>
+                    <select id="nova-fat-estado" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;">
+                        <option value="Aguardando Pagamento">Aguardando Pagamento</option>
+                        <option value="Pago">Pago</option>
+                        <option value="Vencido">Vencido</option>
+                    </select>
+                </div>
+            </div>
+            <div style="display: flex; gap: 10px; justify-content: flex-end;">
+                <button class="btn-secondary" onclick="loadFaturasObra('${obraId}')" style="padding: 8px 16px;">Cancelar</button>
+                <button class="btn-primary" onclick="guardarNovaFatura('${obraId}')" style="padding: 8px 16px; background: #28a745; border: none; color: white;">Guardar</button>
+            </div>
+        </div>
+    `;
+    // Replace the list with the form temporarily
+    document.getElementById('faturacao-list-container').innerHTML = html;
+}
+
+// ==========================================
+// GATEKEEPER: ENVIAR PARA PRODUÇÃO (OBRAS)
+// ==========================================
+function gatekeeperObras(obraId) {
+    const modal = document.getElementById('modal-confirmar-producao');
+    if(!modal) return;
+
+    // Force modal to the very front
+    document.body.appendChild(modal);
+    modal.style.zIndex = "999999";
+    modal.style.display = 'flex';
+
+    // Reset the button to its normal state
+    let btn = document.getElementById('btn-confirmar-producao-yes');
+    btn.innerHTML = `<span class="material-symbols-outlined" style="font-size: 18px;">send</span> Sim, Enviar Obra`;
+    btn.disabled = false;
+
+    // Action when user clicks "Sim, Enviar Obra"
+    btn.onclick = function() {
+        // Show loading spinner on button
+        this.innerHTML = `<span class="material-symbols-outlined spin" style="font-size: 18px;">autorenew</span> A transferir...`;
+        this.disabled = true;
+
+        // 1. Instantly move the card on the screen (No reload needed!)
+        if (typeof globalAdminData !== 'undefined') {
+            let card = globalAdminData.find(c => c.obraId === obraId);
+            if (card) {
+                card.estado = "Em preparação"; 
+            }
+            if (typeof renderAdminKanban === 'function') {
+                renderAdminKanban(); 
+            }
+        }
+
+        // 2. Talk to the backend quietly
+        google.script.run
+        .withFailureHandler(function(err) {
+            modal.style.display = 'none';
+            alert("Erro ao comunicar com o servidor: " + err.message);
+            window.location.reload();
+        })
+        .withSuccessHandler(function(res) {
+            modal.style.display = 'none'; // Close modal on success
+            if(!res.success) {
+                alert("Erro ao atualizar base de dados: " + res.message);
+                window.location.reload(); 
+            }
+        })
+        .serverGatekeeperObras(obraId);
+    };
+}
+
+window.toggleProcessoParticular = function() {
+    const isParticularCheckbox = document.getElementById('proj-is-particular');
+    if (!isParticularCheckbox) return;
+    
+    const isParticular = isParticularCheckbox.checked;
+    const b2bContainer = document.getElementById('proj-b2b-container');
+    const b2cContainer = document.getElementById('proj-b2c-container');
+
+    if (isParticular) {
+        // Hide standard B2B entities, show the B2C private contact field
+        if (b2bContainer) b2bContainer.style.display = 'none';
+        if (b2cContainer) b2cContainer.style.display = 'block';
+
+        // Clear standard fields so they don't accidentally save ghost data to the database
+        const b2bFields = [
+            'proj-promotor', 'proj-cont-promotor', 
+            'proj-arq', 'proj-cont-arq', 
+            'proj-eng', 'proj-cont-eng', 
+            'proj-fisc', 'proj-cont-fisc',
+            'proj-empresa', 'proj-dir', 'proj-enc'
+        ];
+        b2bFields.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        
+        // Uncheck and hide "Obra Adjudicada" fields to keep it clean
+        const isAdjudicada = document.getElementById('proj-is-adjudicada');
+        if (isAdjudicada) {
+            isAdjudicada.checked = false;
+            if (typeof toggleAdjudicadaFields === 'function') toggleAdjudicadaFields();
+        }
+        
+    } else {
+        // Revert to standard B2B view
+        if (b2bContainer) b2bContainer.style.display = 'block';
+        if (b2cContainer) b2cContainer.style.display = 'none';
+
+        // Clear the private client field
+        const particularField = document.getElementById('proj-cliente-particular');
+        if (particularField) particularField.value = '';
+    }
+};
+
+</script>

@@ -1,0 +1,305 @@
+<script>
+
+// =========================================================
+// ASSIDUIDADE (PONTO ELETRÓNICO) & KIOSK
+// =========================================================
+
+    let pontoGlobalObras = [];
+    let savedNome = localStorage.getItem("cc_nome") || "";
+    let savedPin = localStorage.getItem("cc_pin") || "";
+    let savedCat = localStorage.getItem("cc_cat") || "";
+    let pontoLoaded = false;
+
+function loadAssiduidadeInit() {
+    if (pontoLoaded) return;
+    
+    document.getElementById("loader").style.display = "flex";
+    document.getElementById("loader-text").innerText = "A carregar dados...";
+    
+    google.script.run
+    .withSuccessHandler(data => {
+        document.getElementById("loader").style.display = "none";
+        pontoGlobalObras = data.obras; 
+        
+        const loginSection = document.getElementById("ponto-login-section");
+        const welcomeSection = document.getElementById("ponto-welcome-section");
+
+        // Populate Obra Select
+        const obraSelect = document.getElementById("ponto-obra");
+        if (obraSelect) {
+            obraSelect.innerHTML = '<option value="">-- Selecione a Obra --</option>';
+            pontoGlobalObras.forEach(o => obraSelect.innerHTML += `<option value="${o}">${o}</option>`);
+        }
+
+        // Populate Colaborador Select
+        const colabSelect = document.getElementById("ponto-colaborador");
+        if (colabSelect) {
+            colabSelect.innerHTML = '<option value="">-- Selecione o seu Nome --</option>';
+            data.colaboradores.forEach(c => {
+                colabSelect.innerHTML += `<option value="${c.nome}" data-cat="${c.cat}">${c.nome} (${c.cat})</option>`;
+            });
+        }
+
+        // If already logged in via PIN
+        if (savedNome && savedPin) {
+            if (welcomeSection) welcomeSection.style.display = "block";
+            if (loginSection) loginSection.style.display = "none";
+            const greetingLabel = document.getElementById("ponto-user-greeting");
+            if (greetingLabel) greetingLabel.innerText = `Olá, ${savedNome}`;
+            checkPontoUserStatus(savedNome);
+        } else {
+            if (welcomeSection) welcomeSection.style.display = "none";
+            if (loginSection) loginSection.style.display = "block";
+            document.getElementById("ponto-punch-buttons").style.display = "flex";
+        }
+
+        // Override the Entrada button to use the Selfie flow
+        const btnIn = document.getElementById("ponto-btn-in");
+        if (btnIn) {
+            btnIn.innerHTML = `🟢 Entrada (Foto)`;
+            btnIn.onclick = function() { handlePunchClick('Entrada'); };
+        }
+
+        pontoLoaded = true;
+    })
+    .withFailureHandler(err => { 
+        document.getElementById("loader").style.display = "none"; 
+        if (typeof openModal === 'function') openModal("Erro de Servidor", err.message); 
+    })
+    .getPontoDropdownData();
+}
+
+function handlePunchClick(evento) {
+  let nome, pin, cat;
+  const obra = document.getElementById("ponto-obra").value;
+  const statusDiv = document.getElementById("ponto-status");
+
+  if (savedNome && savedPin) { nome = savedNome; pin = savedPin; cat = savedCat; } 
+  else {
+    const sel = document.getElementById("ponto-colaborador");
+    nome = sel.value; pin = document.getElementById("ponto-pin").value;
+    cat = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].getAttribute("data-cat") : "";
+  }
+
+  if (!nome || !pin || !obra) { statusDiv.style.color = "#dc3545"; statusDiv.innerText = "Erro: Preencha todos os dados."; return; }
+
+  if (evento === "Entrada") {
+      openSelfieScannerIn(nome, pin, cat, obra);
+      return;
+  }
+
+  if (evento === "Saída" && obra !== "Estaleiro / Sede" && (cat.includes("oficial") || cat.includes("encarregado"))) {
+     pendingPunch = { nome, pin, cat, obra, evento };
+     
+     document.getElementById("loader").style.display = "flex";
+     document.getElementById("loader-text").innerText = "A validar tarefas de hoje...";
+     
+     google.script.run.withSuccessHandler(res => {
+        document.getElementById("loader").style.display = "none";
+        if (!res.success && res.blocked) {
+            openModal("⛔ Acesso Negado", `<p style="color:#dc3545; font-weight:bold;">${res.message}</p>`);
+        } else if (res.success) {
+            pendingPunch.obraId = res.obraId;
+            pendingPunch.obraName = obra.split(" - ")[1];
+            document.getElementById('diario-obra-name').innerText = obra;
+            
+            let htmlAct = "";
+            res.atividades.forEach(a => {
+               htmlAct += `<div class="diario-ativ-row" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                             <span style="font-size:14px; font-weight:bold; color:#0056b3;">${a}</span>
+                             <div style="display:flex; align-items:center; gap:5px;">
+                               <input type="number" class="diario-ativ-perc" data-name="${a}" placeholder="%" min="0" max="100" style="width:70px; padding:6px; text-align:center; border:1px solid #ccc; border-radius:4px;">
+                               <span style="font-size:14px; color:#666;">% Concluída</span>
+                             </div>
+                           </div>`;
+            });
+            document.getElementById('diario-atividades-container').innerHTML = htmlAct;
+
+            diarioMaterialOptions = '<option value="">-- Selecione o Material --</option>';
+            res.materials.forEach(m => diarioMaterialOptions += `<option value="${m.id}|${m.name}">${m.name} (${m.unit})</option>`);
+            document.getElementById('diario-materiais-container').innerHTML = ""; 
+
+            document.getElementById('modal-diario-obra').style.display = 'flex';
+        } else {
+            openModal("Erro", res.message);
+        }
+     }).checkTasksAndGetDiarioData(nome, obra);
+     
+     return; 
+  }
+
+  executePunch(nome, pin, cat, obra, evento, "", ""); 
+}
+
+function openSelfieScannerIn(nome, pin, cat, obra) {
+    document.getElementById("loader").style.display = "flex";
+    document.getElementById("loader-text").innerText = "A carregar câmara e Inteligência Artificial...";
+
+    Promise.all([
+        loadScript("https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js")
+    ]).then(() => {
+        document.getElementById("loader-text").innerText = "A carregar modelos faciais...";
+        const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
+        return faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+    }).then(() => {
+        document.getElementById("loader").style.display = "none";
+        initCameraUI(nome, pin, cat, obra);
+    }).catch(err => {
+        document.getElementById("loader").style.display = "none";
+        openModal("Erro de Sistema", "Não foi possível carregar a câmara ou a IA. Verifique a internet.");
+        console.error(err);
+    });
+}
+
+let videoStream = null;
+
+function initCameraUI(nome, pin, cat, obra) {
+    closeKioskCamera();
+
+    let overlay = document.createElement('div');
+    overlay.id = "kiosk-camera-overlay";
+    overlay.style.cssText = "position:fixed; top:0; left:0; width:100vw; height:100vh; background:#000; z-index:999999; display:flex; flex-direction:column;";
+    
+    overlay.innerHTML = `
+        <div style="padding:20px; background:#222; color:#fff; text-align:center; position:relative; box-shadow: 0 4px 6px rgba(0,0,0,0.3);">
+            <h3 style="margin:0; color:#ffc107;">Entrada: ${nome}</h3>
+            <p style="margin:5px 0 0 0; font-size:14px; color:#aaa;">Posicione o rosto no centro e tire a foto</p>
+            <button onclick="closeKioskCamera()" style="position:absolute; right:15px; top:15px; background:#dc3545; color:white; border:none; padding:8px 15px; border-radius:5px; font-weight:bold; font-size:16px; cursor:pointer;">X</button>
+        </div>
+        <div style="flex:1; display:flex; justify-content:center; align-items:center; overflow:hidden; position:relative; background:#111;">
+            <video id="kiosk-video" autoplay playsinline style="width:100%; max-width:600px; height:auto; transform: scaleX(-1);"></video>
+        </div>
+        <div style="padding:20px; background:#222; text-align:center;">
+            <button id="btn-take-photo" style="background:#28a745; color:white; border:none; padding:15px 30px; border-radius:50px; font-size:18px; font-weight:bold; cursor:pointer; box-shadow: 0 4px 10px rgba(40,167,69,0.5); transition: 0.2s;">📸 CAPTURAR FOTO</button>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const video = document.getElementById('kiosk-video');
+    
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } })
+        .then(stream => {
+            videoStream = stream;
+            video.srcObject = stream;
+        })
+        .catch(err => {
+            closeKioskCamera();
+            openModal("Erro de Câmara", "Por favor, permita o acesso à câmara no seu navegador.");
+        });
+
+    document.getElementById('btn-take-photo').onclick = async () => {
+        const btn = document.getElementById('btn-take-photo');
+        btn.innerText = "A VALIDAR ROSTO... ⏳";
+        btn.disabled = true;
+        btn.style.background = "#ffc107";
+        btn.style.color = "#333";
+
+        const detection = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions());
+        
+        if (!detection) {
+            let errBeep = new Audio('https://www.soundjay.com/buttons/sounds/button-10.mp3');
+            errBeep.play().catch(e => console.log("Som bloqueado"));
+            
+            alert("⚠️ ROSTO NÃO DETETADO!\nPor favor, olhe diretamente para a câmara e certifique-se que há boa iluminação.");
+            btn.innerText = "📸 CAPTURAR FOTO";
+            btn.disabled = false;
+            btn.style.background = "#28a745";
+            btn.style.color = "white";
+            return;
+        }
+
+        let canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        let ctx = canvas.getContext('2d');
+        
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        let photoBase64 = canvas.toDataURL('image/jpeg', 0.7);
+
+        let beep = new Audio('https://www.soundjay.com/buttons/sounds/button-09.mp3');
+        beep.play().catch(e => console.log("Som bloqueado"));
+
+        closeKioskCamera();
+        showConfirmSnapshotModal(nome, pin, cat, obra, photoBase64);
+    };
+}
+
+function closeKioskCamera() {
+    if (videoStream) {
+        videoStream.getTracks().forEach(track => track.stop());
+        videoStream = null;
+    }
+    let overlay = document.getElementById("kiosk-camera-overlay");
+    if(overlay) overlay.remove();
+}
+
+function showConfirmSnapshotModal(nome, pin, cat, obra, photoBase64) {
+    let confirmOverlay = document.createElement('div');
+    confirmOverlay.id = "kiosk-confirm-overlay";
+    confirmOverlay.style.cssText = "position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.8); z-index:9999999; display:flex; justify-content:center; align-items:center;";
+    
+    confirmOverlay.innerHTML = `
+        <div style="background:#fff; padding:20px; border-radius:10px; text-align:center; max-width:90%; width:350px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+            <h3 style="margin-top:0; color:#333;">Confirmar Entrada</h3>
+            <p style="font-size:18px; font-weight:bold; color:#0d6efd; margin-bottom:10px;">${nome}</p>
+            <img src="${photoBase64}" style="width:100%; max-height:250px; object-fit:cover; border-radius:8px; border:2px solid #ccc; margin-bottom:20px;">
+            <div style="display:flex; gap:10px; justify-content:center;">
+                <button id="btn-cancel-scan" style="background:#6c757d; color:#fff; border:none; padding:12px 20px; border-radius:5px; font-weight:bold; width:50%; cursor:pointer;">Tirar Novamente</button>
+                <button id="btn-confirm-scan" style="background:#28a745; color:#fff; border:none; padding:12px 20px; border-radius:5px; font-weight:bold; width:50%; cursor:pointer;">Validar</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(confirmOverlay);
+
+    document.getElementById("btn-cancel-scan").onclick = function() {
+        confirmOverlay.remove();
+        initCameraUI(nome, pin, cat, obra); 
+    };
+
+    document.getElementById("btn-confirm-scan").onclick = function() {
+        confirmOverlay.remove();
+        executePunch(nome, pin, cat, obra, "Entrada", "", photoBase64);
+    };
+}
+
+function executePunch(nome, pin, cat, obra, evento, alocacaoStr, fotoBase64 = "") {
+  const statusDiv = document.getElementById("ponto-status");
+  document.getElementById("loader").style.display = "flex"; 
+  document.getElementById("loader-text").innerText = "A validar dados e GPS...";
+
+  const sendToServer = (lat, lng) => {
+    google.script.run.withSuccessHandler(res => {
+        document.getElementById("loader").style.display = "none";
+        statusDiv.style.color = (res.success === false || res.isFlagged) ? "#d9534f" : "#28a745"; 
+        statusDiv.innerText = res.message;
+        
+        if (res.success !== false) {
+          if (!savedNome) {
+            localStorage.setItem("cc_nome", nome); localStorage.setItem("cc_pin", pin); localStorage.setItem("cc_cat", cat);
+            savedNome = nome; savedPin = pin; savedCat = cat;
+            document.getElementById("ponto-welcome-section").style.display = "block"; document.getElementById("ponto-login-section").style.display = "none";
+            document.getElementById("ponto-user-greeting").innerText = `Olá, ${nome}`;
+          }
+          document.getElementById("ponto-btn-in").style.display = evento === "Saída" ? "block" : "none";
+          document.getElementById("ponto-btn-out").style.display = evento === "Entrada" ? "block" : "none";
+          const oSel = document.getElementById("ponto-obra");
+          if (evento === "Entrada") oSel.disabled = true; else { oSel.disabled = false; oSel.value = ""; }
+        }
+      }).withFailureHandler(err => { 
+        document.getElementById("loader").style.display = "none"; 
+        statusDiv.style.color = "#dc3545"; statusDiv.innerText = "Erro ao guardar: " + err.message; 
+      }).registerPunch({ nome: nome, pin: pin, obra: obra, evento: evento, lat: lat, lng: lng, alocacao: alocacaoStr, fotoBase64: fotoBase64 });
+  };
+
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      function(pos) { sendToServer(pos.coords.latitude, pos.coords.longitude); },
+      function(error) { console.warn("GPS Blocked."); sendToServer(0, 0); }, 
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  } else { sendToServer(0, 0); }
+}
+
+</script>

@@ -1,0 +1,97 @@
+﻿🗺️ CONCRETEcare ERP - Master Strategy & State Document
+📜 Core AI Protocol (DO NOT DEVIATE)
+1. Always discuss before writing code.
+2. Never assume, guess, or hallucinate. Look at attached docs or ask.
+3. Provide step-by-step instructions, one step per message. Wait for confirmation.
+4. Provide foolproof instructions (User does not write code).
+5. Always provide entire functions, never just blocks or snippets.
+6. Communicate strictly in English.
+7. Always check the JSON and Master DB map for exact mapping.
+8. Confirm replacements do not destroy existing functionality.
+9. Workflow: AI requests specific function name -> User pastes current code -> AI analyzes -> AI provides entire updated function.
+📍 Current Focus: Phase 1 & Phase 2 (Handoffs, Permissions, & Dashboard Filtering)
+🚀 THE COMPLETE ROADMAP
+Phase 1: Kanban Engine & Flow Optimization (Focus: Efficiency & Data Integrity)
+* ✅ System architecture audited and understood.
+* ✅ Roadmap agreed upon and documented.
+* ✅ Trace Kanban frontend logic (JS_CRM.html).
+* ✅ Audit backend state-saving function (6_Mod_Comercial.gs).
+* ✅ Implement LockService on pipeline moves to prevent race conditions.
+* ✅ Extract hardcoded emails and status strings into 0_Config.gs.
+* ✅ [REWRITTEN] Rebuild Master Pipelines: Enforce strict 6-Column Produção board and 12-Column Admin board with Visual Zones.
+* ✅ [REWRITTEN] Visual UI States: Convert "Garantia" and "Suspenso" from physical columns into visual badge overlays.
+* ✅ [NEW] "True Flow" Data Engine: Rewrite all backend gatekeeper functions to push native CSV strings, completely removing legacy UI mapping.
+* ✅ [NEW] Commercial Interceptor: Auto-route won proposals to "Fatura Inicial" vs "Adjudicadas" based on upfront payment contract terms.
+* ✅ [COMPLETED] Build the SLA Burn-Down Engine (Automated P1/P2/P3 macro timeframe splits and Green/Yellow/Red status mapping).
+* ✅ [COMPLETED] Build the Predictive Ripple Effect Engine for Production (Backend logic to flag future jobs if the active job is delayed).
+* ✅ [COMPLETED] Apply Predictive Warning Badges to the Production Kanban UI.
+* ✅ [NEW] Universal SPA UI Engine: Upgrade Kanban manual dropdowns and action buttons to instantly update the UI in local memory without requiring a hard page refresh, while syncing to the DB in the background.
+* ✅ [NEW] Invoice Generation Assistant: Built the dynamic Cashflow Splitter modal that merges Base Budget data with Commercial overrides to generate mathematically perfect unit prices for TOConline.
+* ✅ [NEW] Automated Production Handoff (gatekeeperObras): Built custom UI modals to transition cards from Financial to Operations ("Em preparação"), syncing both pipelines simultaneously.
+* ✅ [NEW] Geographical Auto-Assignment: Upgraded the Handoff trigger to read the job's Zona (Norte/Centro/Sul) and automatically assign the correct Encarregado in the database.
+* ⬜ Complete the flow from "Em preparação" ➔ "Planeado" ➔ "Em Execução".
+* ⬜ Complete the "Termo de Entrega" flow (Enviado ➔ Assinado).
+* ⬜ Complete the final handoff back to Financial ("Termo Assinado" ➔ "Faturar").
+Phase 2: Security, Speed, Stability & UX Upgrades (Focus: Roles & Bottlenecks)
+* ✅ [COMPLETED] Implement CacheService for static Master databases (Tools, Products, Activities) to cut load times.
+* ✅ [NEW] SPA Memory Router: Implement localStorage routing so the app remembers the user's active tab upon hard refresh.
+* ✅ [NEW] Cache Invalidation Engine: Build the Admin "Sincronizar" override to manually flush server RAM when databases change.
+* ⬜ [NEW] Global Permissions & Login Audit: Audit the 3-way Login module (Corporate Email, PIN, Client) to ensure the logged-in user's Zona and Role are saved securely in global memory.
+* ⬜ [NEW] Role-Based UI Blocking: Update UI rules so Encarregados are blocked from seeing the Comercial and Admin pipelines, but allowed in Orçamentação.
+* ⬜ [NEW] Financial Data Cloaking: Hide all Financial Data (€) from Encarregados globally (Quotes, Dashboards, BOMs).
+* ⬜ [NEW] Dashboard Filtering: Filter the Coordinator/Operations dashboard so the logged-in Encarregado only sees jobs matching their specific Zona.
+* ⬜ Refactor the heaviest read/write backend functions to use the Advanced Sheets API v4.
+* ⬜ Implement Pagination / Lazy Loading on the frontend (stop loading all historical records on boot).
+* ⬜ Implement Optimistic UI updates (instant visual feedback on clicks while server syncs in background).
+* ⬜ PWA / Offline Mode: Implement localStorage caching for the mobile field app so Checklists and Daily Logs save without internet and sync later.
+* ⬜ Refactor batch operations: rewrite loops that delete/write rows one-by-one to use bulk setValues().
+Phase 3: Financial Automation & Integration (Focus: Client UX & Accounting)
+* ✅ [NEW] Admin Proposal Builder: Add a mandatory UI step for the commercial team to select available payment terms (filtered by work type) when generating a quote.
+* ✅ [NEW] Document Engine Update: Map the selected payment terms to a new template tag (e.g., <<OPCOES_PAGAMENTO>>) to inject them directly into the Google Doc/PDF.
+* ⬜ [NEW] Magic Link Integration: Embed the portal access URL (?portal=) as a clickable button inside the automated proposal email AND directly inside the generated PDF.
+* ✅ [NEW] Dynamic Client Portal UI: Build the client page to dynamically load only the approved payment terms, collect "Diretor de Obra" Name/Email, mandate T&C acceptance, and capture a Digital Signature.
+* ⬜ [NEW] Automated Gravity Engine (Dual-DB): Process the signature, save the legally binding data to DB-Propostas_Valores, auto-calculate dataVencimento, and physically move the CRM Kanban card to the correct Admin zone.
+* ⬜ Map "Auto de Medição" and "Faturação" data columns.
+* ⬜ Build TOConline Webhook API integration in 2_Mod_Financeiro.gs.
+* ⬜ Automate trigger: Approved "Auto" automatically pushes JSON payload to TOConline for certified invoice generation.
+* ⬜ Connect Google Sheets directly to Looker Studio for live KPI/BI Dashboards.
+Phase 4: The SaaS Evolution (Focus: True Relational Database)
+* ⬜ Provision Google Cloud SQL (PostgreSQL).
+* ⬜ Map all current Google Sheets CSV structures to strict SQL schemas (Tables, Primary Keys, Foreign Keys).
+* ⬜ Rewrite Apps Script backend functions to use the Jdbc service to read/write to SQL.
+* ⬜ Final cutover: Decommission Google Sheets as the database engine.
+
+
+__________________________________________________
+
+🗺️ Master Task List: Vistorias Refactor
+Phase 1: Database & Backend Foundations
+* [ ] Task 1.1: Update DB-Checklist (Google Sheets) to include Work_Type and Alerta_Orcamento columns.
+* [ ] Task 1.2: Modify backend function getChecklistParaObra() in 3_Mod_Obras.gs to fetch questions dynamically based on Fase and Work Type.
+* [ ] Task 1.3: Modify backend function saveChecklistRespostas() in 3_Mod_Obras.gs to allow saving multiple rows (visits) for the same Process instead of overwriting.
+Phase 2: Frontend UI/UX Skeleton (HTML & CSS)
+* [ ] Task 2.1: Rewrite the ptab-vistorias HTML structure in Index_Transfer.html to create the Left Column (Timeline) and Right Column (Formulário, Galeria, Croquis).
+* [ ] Task 2.2: Add the necessary CSS classes to CSS_Global.html for the timeline, grid, and active-state styling.
+Phase 3: JavaScript Logic (The Engine)
+* [ ] Task 3.1: Write the logic to fetch and render the history of Vistorias in the Left Column timeline.
+* [ ] Task 3.2: Build the "+ Nova Vistoria" logic (prompting for Phase and Work Type).
+Phase 4: The 3 Workspaces (The Heavy Lifting)
+* [ ] Task 4.1: Formulário - Code the dynamic UI to generate standard inputs (Sim/Não dropdowns, Number fields, Text).
+* [ ] Task 4.2: Galeria - Code the masonry grid UI and full-screen lightbox for viewing photos.
+* [ ] Task 4.3: Croquis - Unify the canvas engines into a single Fabric.js instance with Pagination (Page 1, 2, 3...).
+Phase 5: The Quote Builder Bridge
+* [ ] Task 5.1: Update getQuoteDetails() / getCalculatorData() to fetch the Vistoria alerts.
+* [ ] Task 5.2: Add the "Commercial Insights/Alerts" UI badge to the Quote Builder interface.
+Roadmap: Unified Activity & BOM Builder
+* Step 1: HTML Restructuring (UI/Frontend)
+   * Goal: Remove the legacy inline form and the redundant "Preços Compostos (BOM)" tab. Create a modern, unified custom-modal (like the ones used elsewhere in the ERP) that contains the Activity details at the top and the dynamic BOM table at the bottom.
+   * Action: We will modify the Engineering section inside Index_Transfer.html.
+* Step 2: JavaScript UI Logic (Data Population)
+   * Goal: When you click "Edit" on an activity, the system needs to open the new modal, fill in the activity's name/worktype, and pull all existing recipe lines (materials, tools, labor) from the cache to populate the BOM table.
+   * Action: We will modify the rendering functions in the frontend JavaScript.
+* Step 3: JavaScript Math & Yield Engine (Live Calculations)
+   * Goal: Lock the cost fields (Custo Mat, Custo MO, Custo Eqp, Total) so they are read-only. Build a JS listener that watches the BOM table. Whenever you add a resource or change a quantity, it instantly recalculates the costs and the Yield (execution time per unit) and updates the locked fields.
+   * Action: We will add calculation functions to the frontend JavaScript.
+* Step 4: Backend Transactional Save (Google Apps Script)
+   * Goal: Currently, the system saves the Activity and the Recipe lines separately. We need to combine this. When you click "Guardar" on the new modal, it must send one massive payload. The backend will update DB_Atividades_Master and completely overwrite the specific activity's lines in DB_Recipes in one safe sweep.
+   * Action: We will create a new, unified save function in 5_Mod_Engenharia.gs.
