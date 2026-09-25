@@ -1384,8 +1384,15 @@ function checkPontoUserStatus(nome) {
       closeModal(); executePunch(pendingPunch.nome, pendingPunch.pin, pendingPunch.cat, pendingPunch.obra, "Saída", allocArray.join(" | "));
     }
 
-    function executePunch(nome, pin, cat, obra, evento, alocacaoStr) {
+    function executePunch(nome, pin, cat, obra, evento, alocacaoStr, fotoBase64 = "") {
       const statusDiv = document.getElementById("ponto-status");
+      const wdStatusDiv = document.getElementById("wd-ponto-status");
+      
+      const updateStatus = (color, text) => {
+          if (statusDiv) { statusDiv.style.color = color; statusDiv.innerText = text; }
+          if (wdStatusDiv) { wdStatusDiv.style.color = color; wdStatusDiv.innerText = text; }
+      };
+
       document.getElementById("loader").style.display = "flex"; 
       document.getElementById("loader-text").innerText = "A validar dados e GPS...";
 
@@ -1393,25 +1400,37 @@ function checkPontoUserStatus(nome) {
       const sendToServer = (lat, lng) => {
         google.script.run.withSuccessHandler(res => {
             document.getElementById("loader").style.display = "none";
-            statusDiv.style.color = (res.success === false || res.isFlagged) ? "#d9534f" : "#28a745"; 
-            statusDiv.innerText = res.message;
+            updateStatus((res.success === false || res.isFlagged) ? "#d9534f" : "#28a745", res.message);
             
             if (res.success !== false) {
               if (!savedNome) {
                 localStorage.setItem("cc_nome", nome); localStorage.setItem("cc_pin", pin); localStorage.setItem("cc_cat", cat);
                 savedNome = nome; savedPin = pin; savedCat = cat;
-                document.getElementById("ponto-welcome-section").style.display = "block"; document.getElementById("ponto-login-section").style.display = "none";
-                document.getElementById("ponto-user-greeting").innerText = `Olá, ${nome}`;
+                if(document.getElementById("ponto-welcome-section")) {
+                    document.getElementById("ponto-welcome-section").style.display = "block"; document.getElementById("ponto-login-section").style.display = "none";
+                    document.getElementById("ponto-user-greeting").innerText = `Olá, ${nome}`;
+                }
               }
-              document.getElementById("ponto-btn-in").style.display = evento === "Saída" ? "block" : "none";
-              document.getElementById("ponto-btn-out").style.display = evento === "Entrada" ? "block" : "none";
+              if(document.getElementById("ponto-btn-in")) document.getElementById("ponto-btn-in").style.display = evento === "Saída" ? "block" : "none";
+              if(document.getElementById("ponto-btn-out")) document.getElementById("ponto-btn-out").style.display = evento === "Entrada" ? "block" : "none";
+              
+              if(document.getElementById("wd-btn-in")) document.getElementById("wd-btn-in").style.display = evento === "Saída" ? "block" : "none";
+              if(document.getElementById("wd-btn-out")) document.getElementById("wd-btn-out").style.display = evento === "Entrada" ? "block" : "none";
+              
               const oSel = document.getElementById("ponto-obra");
-              if (evento === "Entrada") oSel.disabled = true; else { oSel.disabled = false; oSel.value = ""; }
+              const wdOSel = document.getElementById("wd-ponto-obra");
+              if (evento === "Entrada") {
+                  if (oSel) oSel.disabled = true;
+                  if (wdOSel) wdOSel.disabled = true;
+              } else { 
+                  if (oSel) { oSel.disabled = false; oSel.value = ""; }
+                  if (wdOSel) { wdOSel.disabled = false; wdOSel.value = ""; }
+              }
             }
           }).withFailureHandler(err => { 
             document.getElementById("loader").style.display = "none"; 
-            statusDiv.style.color = "#dc3545"; statusDiv.innerText = "Erro ao guardar: " + err.message; 
-          }).registerPunch({ nome: nome, pin: pin, obra: obra, evento: evento, lat: lat, lng: lng, alocacao: alocacaoStr });
+            updateStatus("#dc3545", "Erro ao guardar: " + err.message); 
+          }).registerPunch({ nome: nome, pin: pin, obra: obra, evento: evento, lat: lat, lng: lng, alocacao: alocacaoStr, fotoBase64: fotoBase64 });
       };
 
       // Try to get GPS. If it fails or is blocked by Google Sites, send (0,0) so the worker isn't blocked!

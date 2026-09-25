@@ -139,6 +139,7 @@
   if(targetId === 'obras') loadObrasDashboard();
   if(targetId === 'rh') loadHRDashboard();
   if(targetId === 'assiduidade') loadAssiduidadeInit();
+  if(targetId === 'worker-dashboard') loadWorkerDashboard();
   if(targetId === 'armazem') loadArmazem();
   if(targetId === 'inventario') loadInventario();
   if(targetId === 'orcamentos') loadOrcamentosInit();
@@ -158,12 +159,169 @@
           loadAdminDashboard();
       }
   }
-  
+
+  if(targetId === 'inventario-obra') loadInventoryForObra(true); // Always force sync on module load
   if(targetId === 'engenharia') loadEngenharia();
-  if(targetId === 'inventario-obra') loadInventarioObra();
   if(targetId === 'configuracoes') loadConfiguracoes();
   if(targetId === 'kpis-comerciais') loadComercialKPIs();
   if(targetId === 'admin-pipeline') loadAdminPipeline(); 
+}
+
+function switchWdTab(tabName, clickedBtn) {
+    // Hide all tabs
+    document.querySelectorAll('.wd-tab-content').forEach(tab => tab.style.display = 'none');
+    
+    // Show selected tab
+    document.getElementById('wd-tab-' + tabName).style.display = 'block';
+    
+    // Reset buttons
+    document.querySelectorAll('.wd-nav-btn').forEach(btn => {
+        btn.style.color = '#888';
+        btn.classList.remove('active');
+    });
+    
+    // Highlight clicked
+    if(clickedBtn) {
+        clickedBtn.style.color = '#0056b3';
+        clickedBtn.classList.add('active');
+    }
+}
+
+function loadWorkerDashboard() {
+    const nome = localStorage.getItem('cc_user_nome');
+    const role = localStorage.getItem('cc_colab_role') || "Colaborador";
+    const isLeader = localStorage.getItem('cc_is_leader') === "sim";
+    
+    if(document.getElementById('wd-greeting')) document.getElementById('wd-greeting').innerText = "Olá, " + (nome ? nome.split(" ")[0] : "Colaborador");
+    if(document.getElementById('wd-role-badge')) document.getElementById('wd-role-badge').innerText = role + (isLeader ? " (Team Leader)" : "");
+    
+    if(isLeader) {
+        document.getElementById('wd-nav-team').style.display = 'block';
+    } else {
+        document.getElementById('wd-nav-team').style.display = 'none';
+    }
+    
+    // Also load works for clock-in dropdown
+    google.script.run.withSuccessHandler(data => {
+        let sel = document.getElementById('wd-ponto-obra');
+        if (sel && data && data.obras) {
+            sel.innerHTML = '<option value="">-- Selecione a Obra / Sede --</option>';
+            sel.innerHTML += '<option value="Estaleiro / Sede">Estaleiro / Sede</option>';
+            data.obras.forEach(o => sel.innerHTML += `<option value="${o}">${o}</option>`);
+        }
+    }).getPontoDropdownData();
+
+    // Fetch the current clock status to update the UI
+    google.script.run.withSuccessHandler(res => {
+        const btnIn = document.getElementById('wd-btn-in');
+        const btnOut = document.getElementById('wd-btn-out');
+        const sel = document.getElementById('wd-ponto-obra');
+        const statusDiv = document.getElementById('wd-ponto-status');
+
+        if (res && res.status === "Entrada") {
+            if (btnIn) btnIn.style.display = 'none';
+            if (btnOut) btnOut.style.display = 'block';
+            if (sel) {
+                sel.value = res.obra || "";
+                sel.disabled = true;
+            }
+            if (statusDiv) {
+                statusDiv.style.color = '#28a745';
+                statusDiv.innerText = 'Ponto registado. Bom trabalho!';
+            }
+        } else {
+            if (btnIn) btnIn.style.display = 'block';
+            if (btnOut) btnOut.style.display = 'none';
+            if (sel) sel.disabled = false;
+            if (statusDiv) {
+                statusDiv.style.color = '#666';
+                statusDiv.innerText = 'Pronto para registar.';
+            }
+        }
+    }).getUserStatus(nome);
+
+    // Fetch Today's & Upcoming Missions
+    google.script.run.withSuccessHandler(res => {
+        const todayContainer = document.getElementById('wd-today-jobs');
+        const upcomingContainer = document.getElementById('wd-upcoming-jobs');
+        
+        if (res && res.success) {
+            // Render Today
+            if (res.todayJobs && res.todayJobs.length > 0) {
+                let html = '';
+                res.todayJobs.forEach(job => {
+                    html += `
+                    <div style="background: white; padding: 15px; border-radius: 12px; border-left: 5px solid #0056b3; box-shadow: 0 2px 5px rgba(0,0,0,0.05); margin-bottom: 10px;">
+                        <h4 style="margin: 0 0 5px 0; color: #333; font-size: 15px;">${job.projeto}</h4>
+                        <p style="margin: 0; color: #666; font-size: 13px;">🛠️ ${job.papel}</p>
+                    </div>`;
+                });
+                if (todayContainer) todayContainer.innerHTML = html;
+            } else {
+                if (todayContainer) todayContainer.innerHTML = `<div style="background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); text-align: center; color: #888;">Nenhuma missão atribuída para hoje.</div>`;
+            }
+
+            // Render Upcoming
+            if (res.upcomingJobs && res.upcomingJobs.length > 0) {
+                let html = '';
+                res.upcomingJobs.slice(0, 5).forEach(job => {
+                    let d = new Date(job.start);
+                    let dateStr = d.toLocaleDateString('pt-PT', { day: '2-digit', month: 'short' });
+                    html += `
+                    <div style="background: white; padding: 15px; border-radius: 12px; border-left: 5px solid #6c757d; box-shadow: 0 2px 5px rgba(0,0,0,0.05); margin-bottom: 10px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+                            <h4 style="margin: 0; color: #333; font-size: 15px;">${job.projeto}</h4>
+                            <span style="font-size: 12px; font-weight: bold; color: #0056b3; background: #e9ecef; padding: 2px 8px; border-radius: 10px;">${dateStr}</span>
+                        </div>
+                        <p style="margin: 0; color: #666; font-size: 13px;">🛠️ ${job.papel}</p>
+                    </div>`;
+                });
+                if (upcomingContainer) upcomingContainer.innerHTML = html;
+            } else {
+                if (upcomingContainer) upcomingContainer.innerHTML = `<div style="background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); text-align: center; color: #888;">Agenda futura vazia.</div>`;
+            }
+        } else {
+            console.error("Error fetching jobs: ", res ? res.message : "Unknown");
+        }
+    }).getWorkerDashboardJobs(nome);
+}
+
+function wdHandlePunch(evento) {
+    const nome = localStorage.getItem('cc_user_nome');
+    let pin = localStorage.getItem('cc_pin') || ""; 
+    const cat = localStorage.getItem('cc_colab_role');
+    const obra = document.getElementById('wd-ponto-obra').value;
+    
+    if (!obra) {
+        alert("Selecione a Obra onde se encontra.");
+        return;
+    }
+
+    const firePunch = (finalPin) => {
+        if (window.openSelfieScannerIn && evento === "Entrada") {
+            window.openSelfieScannerIn(nome, finalPin, cat, obra);
+        } else if (window.executePunch) {
+            window.executePunch(nome, finalPin, cat, obra, evento, "");
+        } else {
+            alert("Erro: Módulo de assiduidade não carregado.");
+        }
+    };
+
+    if (pin) {
+        firePunch(pin);
+    } else {
+        document.getElementById("loader").style.display = "flex";
+        document.getElementById("loader-text").innerText = "A autenticar...";
+        google.script.run.withSuccessHandler(fetchedPin => {
+            document.getElementById("loader").style.display = "none";
+            if (fetchedPin) {
+                localStorage.setItem('cc_pin', fetchedPin);
+                firePunch(fetchedPin);
+            } else {
+                alert("Erro: Não foi possível obter o PIN. Faça login novamente.");
+            }
+        }).getUserPinSeamless(nome);
+    }
 }
 
     // DO NOT DELETE THIS - It keeps your signature canvas working!
@@ -465,6 +623,7 @@ function openNewCustoIndiretoPrompt() {
   };
   
   google.script.run.withSuccessHandler(res => {
+    isGeneratingQuote = false;
     document.getElementById('loader').style.display = 'none';
     if (res.success) {
       if (typeof showCustomToast === 'function') showCustomToast(res.message, "success");
@@ -473,6 +632,7 @@ function openNewCustoIndiretoPrompt() {
       alert("Erro: " + res.message);
     }
   }).withFailureHandler(err => {
+    isGeneratingQuote = false;
     document.getElementById('loader').style.display = 'none';
     alert("Erro Servidor: " + err.message);
   }).saveCustoIndiretoMaster(payload);
@@ -6530,7 +6690,10 @@ function mudouClienteNovoOrcamento() {
   contactSel.innerHTML = html;
 }
 
+let isGeneratingQuote = false;
 function openOrcamentoBuilder() {
+  if (isGeneratingQuote) return;
+  isGeneratingQuote = true;
   const projectName = document.getElementById('proj-nome') ? document.getElementById('proj-nome').value : "Processo Desconhecido";
   const projectLoc = document.getElementById('proj-loc') ? document.getElementById('proj-loc').value : ""; 
   const projectDirector = document.getElementById('proj-dir') ? document.getElementById('proj-dir').value : "";
@@ -6568,7 +6731,13 @@ function openOrcamentoBuilder() {
     if (document.getElementById('orc-teo')) document.getElementById('orc-teo').value = "";
     if (document.getElementById('orc-tee')) document.getElementById('orc-tee').value = "15"; 
     if (document.getElementById('orc-fora-distrito')) document.getElementById('orc-fora-distrito').checked = false;
-    if (document.getElementById('orc-linhas-tbody')) document.getElementById('orc-linhas-tbody').innerHTML = "";
+    if (document.getElementById('orc-linhas-tbody')) {
+        document.getElementById('orc-linhas-tbody').innerHTML = "";
+    }
+    if (typeof atualizarPainelFinanceiroBOM === 'function') {
+        atualizarPainelFinanceiroBOM();
+    }
+    
     if (document.getElementById('orc-betonagens')) document.getElementById('orc-betonagens').value = "";
     
     const notesField = document.getElementById('orc-notas-cliente');
@@ -6744,23 +6913,6 @@ function renderCustosIndiretosBOM() {
     tbody.innerHTML = '';
     let custos = window.custosIndiretosBOMAtuais || [];
 
-    // --- 🚀 THE LEGACY BRIDGE ---
-    if (custos.length === 0 && window.currentOrcamentoData) {
-        const legacyLog = window.currentOrcamentoData.logistica;
-        const legacyShipment = window.currentOrcamentoData.shipmentCost;
-        
-        if ((legacyLog && legacyLog.equipa > 0) || legacyShipment > 0) {
-             custos.push({
-                 id: 'legacy',
-                 nome: 'Logística / Deslocações (Legacy)',
-                 unidade: 'Global',
-                 qtd: 1,
-                 preco: 3600.00, 
-                 tipo: 'Fixo'
-             });
-        }
-    }
-
     if (custos.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888; font-size:12px; padding:15px;">Nenhum custo indireto adicionado.</td></tr>';
         return;
@@ -6823,6 +6975,7 @@ function updateCustoIndiretoQtd(index, newQtd) {
         window.custosIndiretosBOMAtuais[index].qtd = parseFloat(newQtd) || 0;
         renderCustosIndiretosBOM();
         if (typeof calcularNovoOrcamento === 'function') calcularNovoOrcamento();
+        if (typeof updateLogisticsPanel === 'function') updateLogisticsPanel();
     }
 }
 
@@ -6832,6 +6985,7 @@ function removerCustoIndireto(index) {
         window.custosIndiretosBOMAtuais.splice(index, 1);
         renderCustosIndiretosBOM();
         if (typeof calcularNovoOrcamento === 'function') calcularNovoOrcamento();
+        if (typeof updateLogisticsPanel === 'function') updateLogisticsPanel();
     }
 }
 
@@ -6888,12 +7042,15 @@ function renderizarTabelaCustosIndiretosBOM() {
 
   let html = '';
   window.custosIndiretosBOMAtuais.forEach((c, idx) => {
-    let tot = c.qtd * c.precoUnit;
+    let p = c.precoUnit !== undefined ? c.precoUnit : (c.preco !== undefined ? c.preco : (c.custo || c.CustoUnitario || c.precoUn || 0));
+    let unitPrice = parseFloat(p) || 0;
+    let qty = parseFloat(c.qtd) || 0;
+    let tot = qty * unitPrice;
     html += `<tr>
-      <td style="padding:8px; font-weight:bold;">${c.nome}</td>
-      <td style="padding:8px;"><span style="background:#eee; padding:2px 6px; border-radius:4px; font-size:11px;">${c.unidade}</span></td>
-      <td style="padding:8px; text-align:center;">${c.qtd}</td>
-      <td style="padding:8px; text-align:right;">${c.precoUnit.toFixed(2)} €</td>
+      <td style="padding:8px; font-weight:bold;">${c.nome || c.Nome || "Custo Indireto"}</td>
+      <td style="padding:8px;"><span style="background:#eee; padding:2px 6px; border-radius:4px; font-size:11px;">${c.unidade || "-"}</span></td>
+      <td style="padding:8px; text-align:center;">${qty}</td>
+      <td style="padding:8px; text-align:right;">${unitPrice.toFixed(2)} €</td>
       <td style="padding:8px; text-align:right; font-weight:bold; color:#d35400;">${tot.toFixed(2)} €</td>
       <td style="padding:8px; text-align:center;"><button type="button" onclick="removerCustoIndiretoBOM(${idx})" style="background:none; border:none; color:#dc3545; cursor:pointer;">🗑️</button></td>
     </tr>`;
@@ -7217,17 +7374,44 @@ function autoAddSuggestedActivity(actId) {
 }
 
 function popularDropdownNovaAtividade(selectElem) {
+  if (!selectElem) return;
   const currentVal = selectElem.value;
   let html = '<option value="">-- Selecione Atividade --</option>';
   let hasActivities = false;
   
-  if (typeof engData !== 'undefined' && engData.atividades && engData.atividades.length > 0) {
+  let allActivities = [];
+  let seenKeys = new Set();
+
+  const addActivities = (list) => {
+    if (Array.isArray(list)) {
+      list.forEach(act => {
+        if (!act) return;
+        let c = String(act.cod || act.codigo || "").trim();
+        let n = String(act.nome || "").trim();
+        let key = c ? c.toLowerCase() : n.toLowerCase();
+        if (key && !seenKeys.has(key)) {
+          seenKeys.add(key);
+          allActivities.push(act);
+        }
+      });
+    }
+  };
+
+  if (typeof engData !== 'undefined' && engData && engData.atividades) {
+    addActivities(engData.atividades);
+  }
+  if (window.erpData && window.erpData.calc && window.erpData.calc.atividades) {
+    addActivities(window.erpData.calc.atividades);
+  }
+
+  if (allActivities.length > 0) {
     let groupedActivities = {};
     
-    engData.atividades.forEach(act => {
+    allActivities.forEach(act => {
       let t = String(act.wt || act.workType || "Outros").trim();
       let c = act.cod || act.codigo || "S/C";
-      let n = String(act.nome).trim();
+      let n = String(act.nome || "").trim();
+      if (!n) return;
       
       if (!groupedActivities[t]) {
           groupedActivities[t] = [];
@@ -7255,7 +7439,7 @@ function popularDropdownNovaAtividade(selectElem) {
 
 function mudouNovaAtividade(selectElem) {
   const trMain = selectElem.closest('tr');
-  const optionText = selectElem.options[selectElem.selectedIndex].text;
+  const optionText = selectElem.options && selectElem.selectedIndex >= 0 ? selectElem.options[selectElem.selectedIndex].text : selectElem.value;
   const nomeAtividade = selectElem.value;
   const groupId = trMain.dataset.groupId;
   const tbody = trMain.parentElement;
@@ -7264,8 +7448,11 @@ function mudouNovaAtividade(selectElem) {
   tbody.querySelectorAll(`.orc-dyn-item[data-group-id="${groupId}"]`).forEach(r => r.remove());
 
   const extractIdStrict = (str) => {
-      let match = String(str).match(/\d+/); 
-      return match ? match[0] : String(str).trim().toLowerCase(); 
+      if (!str) return "";
+      let s = String(str).trim();
+      let match = s.match(/^(\d+)\s*[-|]/) || s.match(/^\d+$/);
+      if (match) return match[1] || match[0];
+      return "";
   };
   
   let actIdExtracted = extractIdStrict(optionText);
@@ -7282,17 +7469,31 @@ function mudouNovaAtividade(selectElem) {
   const nomeAtividadeBusca = String(nomeAtividade).trim().toLowerCase();
   let unit = "";
 
-  if (typeof engData !== 'undefined' && engData.atividades) {
-     const act = engData.atividades.find(a => {
+  let calcSource = (typeof engData !== 'undefined' && engData && engData.atividades) 
+      ? engData 
+      : (window.erpData && window.erpData.calc && window.erpData.calc.atividades ? window.erpData.calc : null);
+
+  if (calcSource && calcSource.atividades) {
+     const act = calcSource.atividades.find(a => {
          let aId = extractIdStrict(String(a.cod || a.codigo || a['Activity ID']));
          return (actIdExtracted && aId === actIdExtracted) || String(a.nome || a['Activity Name'] || '').trim().toLowerCase() === nomeAtividadeBusca;
      });
      if (act) unit = act.unidade || act.unit || "";
   }
-  trMain.querySelector('.novo-orc-unit').value = unit;
+  const unitElem = trMain.querySelector('.novo-orc-unit');
+  if (unitElem) unitElem.value = unit;
 
-  let allReceitas = (typeof engData !== 'undefined' && engData.receitas) ? engData.receitas : (window.erpData && window.erpData.receitas ? window.erpData.receitas : []);
-  let allRecursos = (typeof engData !== 'undefined' && engData.recursos) ? engData.recursos : (window.erpData && window.erpData.recursos ? window.erpData.recursos : []);
+  let allReceitas = (typeof engData !== 'undefined' && engData && engData.receitas) 
+      ? engData.receitas 
+      : (window.erpData && window.erpData.calc && window.erpData.calc.receitas 
+          ? window.erpData.calc.receitas 
+          : (window.erpData && window.erpData.receitas ? window.erpData.receitas : []));
+
+  let allRecursos = (typeof engData !== 'undefined' && engData && engData.recursos) 
+      ? engData.recursos 
+      : (window.erpData && window.erpData.calc && window.erpData.calc.recursos 
+          ? window.erpData.calc.recursos 
+          : (window.erpData && window.erpData.recursos ? window.erpData.recursos : []));
 
   const parseNum = (val) => {
       if (!val && val !== 0) return 0;
@@ -7314,11 +7515,10 @@ function mudouNovaAtividade(selectElem) {
       let rActId = numMatch ? numMatch[0] : rawId;
       let rActName = String(r.actName || r['Activity Name'] || r.nome || r.atividade || '').trim().toLowerCase();
       
-      if (actIdExtracted && !isNaN(parseInt(actIdExtracted))) {
-          return rActId === actIdExtracted;
-      } else {
-          return rActName === pureName || rActName === nomeAtividadeBusca;
+      if (actIdExtracted && rActId === actIdExtracted) {
+          return true;
       }
+      return rActName === pureName || rActName === nomeAtividadeBusca;
   });
 
   let enhancedItems = matchedItems.map(item => {
@@ -7734,7 +7934,12 @@ function recalcularTotaisOrcamento() {
   
   let custoIndiretoAdicional = 0;
   if (window.custosIndiretosBOMAtuais && window.custosIndiretosBOMAtuais.length > 0) {
-      window.custosIndiretosBOMAtuais.forEach(ci => { custoIndiretoAdicional += (ci.qtd * ci.precoUnit); });
+      window.custosIndiretosBOMAtuais.forEach(ci => { 
+          let p = ci.precoUnit !== undefined ? ci.precoUnit : (ci.preco !== undefined ? ci.preco : (ci.custo || ci.CustoUnitario || ci.precoUn || 0));
+          let unitPrice = parseFloat(p) || 0;
+          let qty = parseFloat(ci.qtd) || 0;
+          custoIndiretoAdicional += (qty * unitPrice); 
+      });
   }
   
   // Total Obra Base (Direct + New Indirect)
@@ -8064,6 +8269,26 @@ function calcularNovoOrcamento() {
         let mainCustoBase = matCustoBase + moCustoBase + eqpCustoBase;
         let mainCustoTotal = matCustoTotal + moCustoTotal + eqpCustoTotal;
 
+        const dynItemsCount = document.querySelectorAll(`.orc-dyn-item[data-group-id="${groupId}"]`).length;
+        if (dynItemsCount === 0) {
+            const elCusto = trMain.querySelector('.novo-orc-custo');
+            const elPvp = trMain.querySelector('.novo-orc-pvp');
+            const savedCusto = elCusto ? (parseNum(elCusto.dataset.base) || parseNum(elCusto.value)) : 0;
+            const savedPvp = elPvp ? (parseNum(elPvp.dataset.base) || parseNum(elPvp.value)) : 0;
+
+            if (savedCusto > 0) {
+                mainCustoTotal = savedCusto;
+                mainCustoBase = savedCusto;
+                if (mainQtd > 0) {
+                    mainCustoUnit = savedCusto / mainQtd;
+                    mainCustoUnitBase = savedCusto / mainQtd;
+                }
+            }
+            if (savedPvp > 0) {
+                pvpTotalRow = savedPvp;
+            }
+        }
+
         let mainFercWeighted = mainCustoUnitBase > 0 ? (mainCustoUnit / mainCustoUnitBase) : 1;
         totalCustoObra += mainCustoTotal;
 
@@ -8280,7 +8505,10 @@ function updateLogisticsPanel() {
     let totalIndiretoAdicional = 0;
     if (window.custosIndiretosBOMAtuais && window.custosIndiretosBOMAtuais.length > 0) {
         window.custosIndiretosBOMAtuais.forEach(ci => { 
-            totalIndiretoAdicional += (parseFloat(ci.qtd) * parseFloat(ci.precoUnit)); 
+            let p = ci.precoUnit !== undefined ? ci.precoUnit : (ci.preco !== undefined ? ci.preco : (ci.custo || ci.CustoUnitario || ci.precoUn || 0));
+            let unitPrice = parseFloat(p) || 0;
+            let qty = parseFloat(ci.qtd) || 0;
+            totalIndiretoAdicional += (qty * unitPrice); 
         });
     }
 
@@ -8495,14 +8723,10 @@ function continueCarregarOrcamento(pcFull) {
           res.data.linhas.forEach(linha => {
             addOrcamentoLine();
             
-            const children = tbody.children;
-            const lastTrMain = children[children.length - 2]; 
+            const mainRows = tbody.querySelectorAll('.orc-main-row');
+            const lastTrMain = mainRows[mainRows.length - 1]; 
             
             if (!lastTrMain) return;
-
-            const groupId = lastTrMain.dataset.groupId || lastTrMain.getAttribute('data-group-id');
-            const lastTrMat = tbody.querySelector(`tr.orc-mat-row[data-group-id="${groupId}"]`); 
-            const lastTrMO = tbody.querySelector(`tr.orc-mo-row[data-group-id="${groupId}"]`);   
 
             const actSelect = lastTrMain.querySelector('.novo-orc-atividade');
 
@@ -8521,7 +8745,16 @@ function continueCarregarOrcamento(pcFull) {
                     actSelect.appendChild(newOpt);
                     actSelect.value = atividadeNome;
                 }
+
+                if (typeof mudouNovaAtividade === 'function') {
+                    mudouNovaAtividade(actSelect);
+                }
             }
+
+            const groupId = lastTrMain.dataset.groupId || lastTrMain.getAttribute('data-group-id');
+            const lastTrMat = tbody.querySelector(`tr.orc-mat-row[data-group-id="${groupId}"]`); 
+            const lastTrMO = tbody.querySelector(`tr.orc-mo-row[data-group-id="${groupId}"]`);   
+            const lastTrEqp = tbody.querySelector(`tr.orc-eqp-row[data-group-id="${groupId}"]`);
 
             const elElem = lastTrMain.querySelector('.novo-orc-elem'); 
             if(elElem && linha.elemento) elElem.value = String(linha.elemento).trim();
@@ -8543,6 +8776,10 @@ function continueCarregarOrcamento(pcFull) {
                 const moFercInput = lastTrMO.querySelector('.mo-ferc');
                 if (moFercInput) moFercInput.value = linha.moFerc !== undefined ? linha.moFerc : (linha.ferc || 1);
             }
+            if (lastTrEqp) {
+                const eqpFercInput = lastTrEqp.querySelector('.eqp-ferc');
+                if (eqpFercInput) eqpFercInput.value = linha.eqpFerc !== undefined ? linha.eqpFerc : (linha.ferc || 1);
+            }
 
             const elCusto = lastTrMain.querySelector('.novo-orc-custo');
             if(elCusto && linha.custo !== undefined) elCusto.value = parseFloat(linha.custo).toFixed(2);
@@ -8556,13 +8793,6 @@ function continueCarregarOrcamento(pcFull) {
         } else {
            addOrcamentoLine();
         }
-
-        const allActSelects = document.querySelectorAll('#orc-linhas-tbody .novo-orc-atividade');
-        allActSelects.forEach(select => {
-            if (select.value && typeof mudouNovaAtividade === 'function') {
-                mudouNovaAtividade(select);
-            }
-        });
 
         // 🚀 THE FIX: Load Custos Indiretos logic
         if (res.data.custosIndiretos && res.data.custosIndiretos.length > 0) {
@@ -8616,34 +8846,43 @@ function continueCarregarOrcamento(pcFull) {
           openModal("Erro", "Falha ao carregar motor de cálculo: " + err.message);
       }).getCalculatorData();
   } else {
+      engData = window.erpData.calc;
       executeQuoteLoad();
       carregarPropostasComerciais(); 
   }
 }
 
 function duplicarOrcamento(pcFull) {
-  document.getElementById('loader').style.display = 'flex';
-  document.getElementById('loader-text').innerText = "A ler dados originais e a gerar nova opção...";
+  if (!pcFull) return;
+
+  const loader = document.getElementById('loader');
+  const loaderText = document.getElementById('loader-text');
+  if(loader) loader.style.display = 'flex';
+  if(loaderText) loaderText.innerText = "A duplicar orçamento...";
 
   const executeDuplicateLoad = () => {
     google.script.run.withSuccessHandler(res => {
-      document.getElementById('loader').style.display = 'none';
-      if(res.success) {
+      if (loader) loader.style.display = 'none';
+      if (res && res.success) {
+        
         const oldData = res.data;
-
-        // 🚀 THE NEW LOGIC: Increment the Letter and Reset Version to 1 locally!
         let newPcNumber = pcFull;
-        let basePc = pcFull.split(" - ")[0]; 
-        let parts = basePc.split(".");
+        let basePcStr = pcFull.split(" - ")[0]; 
+        let parts = basePcStr.split(".");
         
         if (parts.length === 4) { 
             let currentLetter = parts[2];
             let nextLetter = String.fromCharCode(currentLetter.charCodeAt(0) + 1);
             parts[2] = nextLetter;
-            parts[3] = "1"; // 🚀 Reset version to 1 as requested!
+            parts[3] = "1";
             newPcNumber = parts.join(".");
+        } else if (pcFull.includes("-OPCAO-")) {
+            let p = pcFull.split("-OPCAO-");
+            let letter = p[1]; 
+            let nextLetter = String.fromCharCode(letter.charCodeAt(0) + 1);
+            newPcNumber = p[0] + "-OPCAO-" + nextLetter;
         } else {
-            newPcNumber = basePc + "-OPCAO-B"; 
+            newPcNumber = pcFull + "-OPCAO-B"; 
         }
 
         document.getElementById('orcamentos-lista-view').style.display = 'none';
@@ -8682,8 +8921,11 @@ function duplicarOrcamento(pcFull) {
         if (oldData.linhas && oldData.linhas.length > 0) {
           oldData.linhas.forEach(linha => {
             addOrcamentoLine();
-            const lastTr = tbody.lastElementChild;
-            const actSelect = lastTr.querySelector('.novo-orc-atividade');
+            const mainRows = tbody.querySelectorAll('.orc-main-row');
+            const lastTrMain = mainRows[mainRows.length - 1]; 
+            if (!lastTrMain) return;
+
+            const actSelect = lastTrMain.querySelector('.novo-orc-atividade');
 
             if(actSelect) {
                 let atividadeNome = String(linha.atividade || "").trim();
@@ -8699,23 +8941,40 @@ function duplicarOrcamento(pcFull) {
                     actSelect.appendChild(newOpt);
                     actSelect.value = atividadeNome;
                 }
+
+                if (typeof mudouNovaAtividade === 'function') {
+                    mudouNovaAtividade(actSelect);
+                }
             }
 
-            const elElem = lastTr.querySelector('.novo-orc-elem'); if(elElem && linha.elemento) elElem.value = String(linha.elemento).trim();
-            const elQtd = lastTr.querySelector('.novo-orc-qtd'); if(elQtd) elQtd.value = linha.qtd || 1;
-            const elFerc = lastTr.querySelector('.novo-orc-ferc'); if(elFerc) elFerc.value = linha.ferc || 1;
-            const elUnit = lastTr.querySelector('.novo-orc-unit'); if(elUnit && linha.unidade) elUnit.value = linha.unidade;
-            
-            const elDesc = lastTr.querySelector('.novo-orc-desc'); if(elDesc) elDesc.value = linha.desc || 0;
-            const elInc = lastTr.querySelector('.novo-orc-inc'); if(elInc) elInc.value = linha.inc || 0;
-            
-            // 🚀 THE RESTORE: Ensure the new Notes field is copied over!
-            const elNotas = lastTr.querySelector('.orc-notes'); if(elNotas) elNotas.value = linha.notas || "";
+            const groupId = lastTrMain.dataset.groupId || lastTrMain.getAttribute('data-group-id');
+            const lastTrMat = tbody.querySelector(`tr.orc-mat-row[data-group-id="${groupId}"]`); 
+            const lastTrMO = tbody.querySelector(`tr.orc-mo-row[data-group-id="${groupId}"]`);   
+            const lastTrEqp = tbody.querySelector(`tr.orc-eqp-row[data-group-id="${groupId}"]`);
 
-            const elCusto = lastTr.querySelector('.novo-orc-custo');
+            const elElem = lastTrMain.querySelector('.novo-orc-elem'); if(elElem && linha.elemento) elElem.value = String(linha.elemento).trim();
+            const elQtd = lastTrMain.querySelector('.novo-orc-qtd'); if(elQtd) elQtd.value = linha.qtd || 1;
+            const elUnit = lastTrMain.querySelector('.novo-orc-unit'); if(elUnit && linha.unidade) elUnit.value = linha.unidade;
+            
+            const elNotas = lastTrMain.querySelector('.orc-notes'); if(elNotas) elNotas.value = linha.notas || "";
+
+            if (lastTrMat) {
+                const matFercInput = lastTrMat.querySelector('.mat-ferc');
+                if (matFercInput) matFercInput.value = linha.matFerc !== undefined ? linha.matFerc : (linha.ferc || 1);
+            }
+            if (lastTrMO) {
+                const moFercInput = lastTrMO.querySelector('.mo-ferc');
+                if (moFercInput) moFercInput.value = linha.moFerc !== undefined ? linha.moFerc : (linha.ferc || 1);
+            }
+            if (lastTrEqp) {
+                const eqpFercInput = lastTrEqp.querySelector('.eqp-ferc');
+                if (eqpFercInput) eqpFercInput.value = linha.eqpFerc !== undefined ? linha.eqpFerc : (linha.ferc || 1);
+            }
+
+            const elCusto = lastTrMain.querySelector('.novo-orc-custo');
             if(elCusto && linha.custo !== undefined) elCusto.value = parseFloat(linha.custo).toFixed(2);
 
-            const elPvp = lastTr.querySelector('.novo-orc-pvp');
+            const elPvp = lastTrMain.querySelector('.novo-orc-pvp');
             if(elPvp && linha.pvp !== undefined) {
                elPvp.dataset.base = linha.pvp;
                elPvp.value = parseFloat(linha.pvp).toFixed(2);
@@ -8729,7 +8988,7 @@ function duplicarOrcamento(pcFull) {
             calcularNovoOrcamento();
             registarEstadoOriginalOrcamento(); 
             snapshotCurrentQuote();            
-        }, 300);
+        }, 500);
 
       } else {
         openModal("Erro", res.message);
@@ -8751,6 +9010,7 @@ function duplicarOrcamento(pcFull) {
           openModal("Erro", "Falha ao carregar motor de cálculo: " + err.message);
       }).getCalculatorData();
   } else {
+      engData = window.erpData.calc;
       executeDuplicateLoad();
   }
 }
@@ -9965,4 +10225,4 @@ function deleteEngenhariaItem(type, id, nome) {
     };
 }
 
-  </script>
+  </script> 

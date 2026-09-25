@@ -30508,12 +30508,15 @@ function renderizarTabelaCustosIndiretosBOM() {
 
   let html = '';
   window.custosIndiretosBOMAtuais.forEach((c, idx) => {
-    let tot = c.qtd * c.precoUnit;
+    let p = c.precoUnit !== undefined ? c.precoUnit : (c.preco !== undefined ? c.preco : (c.custo || c.CustoUnitario || c.precoUn || 0));
+    let unitPrice = parseFloat(p) || 0;
+    let qty = parseFloat(c.qtd) || 0;
+    let tot = qty * unitPrice;
     html += `<tr>
-      <td style="padding:8px; font-weight:bold;">${c.nome}</td>
-      <td style="padding:8px;"><span style="background:#eee; padding:2px 6px; border-radius:4px; font-size:11px;">${c.unidade}</span></td>
-      <td style="padding:8px; text-align:center;">${c.qtd}</td>
-      <td style="padding:8px; text-align:right;">${c.precoUnit.toFixed(2)} €</td>
+      <td style="padding:8px; font-weight:bold;">${c.nome || c.Nome || "Custo Indireto"}</td>
+      <td style="padding:8px;"><span style="background:#eee; padding:2px 6px; border-radius:4px; font-size:11px;">${c.unidade || "-"}</span></td>
+      <td style="padding:8px; text-align:center;">${qty}</td>
+      <td style="padding:8px; text-align:right;">${unitPrice.toFixed(2)} €</td>
       <td style="padding:8px; text-align:right; font-weight:bold; color:#d35400;">${tot.toFixed(2)} €</td>
       <td style="padding:8px; text-align:center;"><button type="button" onclick="removerCustoIndiretoBOM(${idx})" style="background:none; border:none; color:#dc3545; cursor:pointer;">🗑️</button></td>
     </tr>`;
@@ -30841,10 +30844,16 @@ function popularDropdownNovaAtividade(selectElem) {
   let html = '<option value="">-- Selecione Atividade --</option>';
   let hasActivities = false;
   
-  if (typeof engData !== 'undefined' && engData.atividades && engData.atividades.length > 0) {
+  let calcSource = (typeof engData !== 'undefined' && engData && engData.atividades) 
+      ? engData 
+      : (window.erpData && window.erpData.calc && window.erpData.calc.atividades 
+          ? window.erpData.calc 
+          : null);
+
+  if (calcSource && calcSource.atividades && calcSource.atividades.length > 0) {
     let groupedActivities = {};
     
-    engData.atividades.forEach(act => {
+    calcSource.atividades.forEach(act => {
       let t = String(act.wt || act.workType || "Outros").trim();
       let c = act.cod || act.codigo || "S/C";
       let n = String(act.nome).trim();
@@ -30875,23 +30884,34 @@ function popularDropdownNovaAtividade(selectElem) {
 
 function mudouNovaAtividade(selectElem) {
   const trMain = selectElem.closest('tr');
-  
-  // 🚀 THE FIX: Extract the ID from the VISIBLE TEXT, exactly like the backend does!
-  const optionText = selectElem.options[selectElem.selectedIndex].text;
+  const optionText = selectElem.options && selectElem.selectedIndex >= 0 ? selectElem.options[selectElem.selectedIndex].text : selectElem.value;
   const nomeAtividade = selectElem.value;
-  
   const groupId = trMain.dataset.groupId;
   const tbody = trMain.parentElement;
 
   tbody.querySelectorAll(`.orc-dyn-header[data-group-id="${groupId}"]`).forEach(r => r.remove());
   tbody.querySelectorAll(`.orc-dyn-item[data-group-id="${groupId}"]`).forEach(r => r.remove());
 
-  let unit = "";
-  // 🚀 Uses optionText so "443 - LM-1-L" securely becomes "443"
-  let actIdExtracted = optionText.includes('-') ? String(optionText.split('-')[0]).trim() : '';
-  const nomeAtividadeBusca = String(nomeAtividade).trim().toLowerCase();
+  const extractIdStrict = (str) => {
+      if (!str) return "";
+      let s = String(str).trim();
+      let match = s.match(/^(\d+)\s*[-|]/) || s.match(/^\d+$/);
+      if (match) return match[1] || match[0];
+      return "";
+  };
+  
+  let actIdExtracted = extractIdStrict(optionText);
+  
+  let pureName = optionText;
+  if (pureName.includes(" - ")) {
+      let parts = pureName.split(" - ");
+      parts.shift();
+      pureName = parts.join(" - ").trim().toLowerCase();
+  } else {
+      pureName = pureName.toLowerCase();
+  }
 
-  if (typeof engData !== 'undefined' && engData.atividades) {
+  const nomeAtividadeBusca = String(nomeAtividade).trim().toLowerCase();
      const act = engData.atividades.find(a => {
          let aId = String(a.cod || a.codigo || a['Activity ID']).trim();
          return (actIdExtracted && aId === actIdExtracted) || String(a.nome || a['Activity Name'] || '').trim().toLowerCase() === nomeAtividadeBusca;
@@ -31378,7 +31398,12 @@ function recalcularTotaisOrcamento() {
   
   let custoIndiretoAdicional = 0;
   if (window.custosIndiretosBOMAtuais && window.custosIndiretosBOMAtuais.length > 0) {
-      window.custosIndiretosBOMAtuais.forEach(ci => { custoIndiretoAdicional += (ci.qtd * ci.precoUnit); });
+      window.custosIndiretosBOMAtuais.forEach(ci => { 
+          let p = ci.precoUnit !== undefined ? ci.precoUnit : (ci.preco !== undefined ? ci.preco : (ci.custo || ci.CustoUnitario || ci.precoUn || 0));
+          let unitPrice = parseFloat(p) || 0;
+          let qty = parseFloat(ci.qtd) || 0;
+          custoIndiretoAdicional += (qty * unitPrice); 
+      });
   }
   
   // Total Obra Base (Direct + New Indirect)
@@ -31694,6 +31719,26 @@ function calcularNovoOrcamento() {
         let mainCustoBase = matCustoBase + moCustoBase + eqpCustoBase;
         let mainCustoTotal = matCustoTotal + moCustoTotal + eqpCustoTotal;
 
+        const dynItemsCount = document.querySelectorAll(`.orc-dyn-item[data-group-id="${groupId}"]`).length;
+        if (dynItemsCount === 0) {
+            const elCusto = trMain.querySelector('.novo-orc-custo');
+            const elPvp = trMain.querySelector('.novo-orc-pvp');
+            const savedCusto = elCusto ? (parseNum(elCusto.dataset.base) || parseNum(elCusto.value)) : 0;
+            const savedPvp = elPvp ? (parseNum(elPvp.dataset.base) || parseNum(elPvp.value)) : 0;
+
+            if (savedCusto > 0) {
+                mainCustoTotal = savedCusto;
+                mainCustoBase = savedCusto;
+                if (mainQtd > 0) {
+                    mainCustoUnit = savedCusto / mainQtd;
+                    mainCustoUnitBase = savedCusto / mainQtd;
+                }
+            }
+            if (savedPvp > 0) {
+                pvpTotalRow = savedPvp;
+            }
+        }
+
         let mainFercWeighted = mainCustoUnitBase > 0 ? (mainCustoUnit / mainCustoUnitBase) : 1;
         totalCustoObra += mainCustoTotal;
 
@@ -31908,7 +31953,10 @@ function updateLogisticsPanel() {
     let totalIndiretoAdicional = 0;
     if (window.custosIndiretosBOMAtuais && window.custosIndiretosBOMAtuais.length > 0) {
         window.custosIndiretosBOMAtuais.forEach(ci => { 
-            totalIndiretoAdicional += (parseFloat(ci.qtd) * parseFloat(ci.precoUnit)); 
+            let p = ci.precoUnit !== undefined ? ci.precoUnit : (ci.preco !== undefined ? ci.preco : (ci.custo || ci.CustoUnitario || ci.precoUn || 0));
+            let unitPrice = parseFloat(p) || 0;
+            let qty = parseFloat(ci.qtd) || 0;
+            totalIndiretoAdicional += (qty * unitPrice); 
         });
     }
 

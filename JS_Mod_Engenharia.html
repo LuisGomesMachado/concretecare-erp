@@ -74,8 +74,11 @@
     // ==========================================
 
     function renderEngAtiv() {
-    const s = document.getElementById('search-ativ').value.toLowerCase();
+    const searchInput = document.getElementById('search-ativ');
+    const s = searchInput ? searchInput.value.toLowerCase() : '';
     let h = '';
+
+    if (!engData || !engData.atividades) return;
 
     engData.atividades.forEach(a => {
         if(a.nome.toLowerCase().includes(s) || a.cod.toLowerCase().includes(s)) {
@@ -650,6 +653,7 @@ function executarDuplicacao(codBusca) {
             if (typeof showCustomToast === 'function') showCustomToast(r.message, "success");
             else alert(r.message);
             
+            if (window.erpData && window.erpData.calc) window.erpData.calc = null;
             if (typeof loadEngenharia === 'function') loadEngenharia(); 
         } else {
             if (typeof showCustomToast === 'function') showCustomToast("Erro: " + (r ? r.message : 'Desconhecido'), "error");
@@ -670,15 +674,18 @@ function executarDuplicacao(codBusca) {
     // ==========================================
 
     function renderEngRec() {
-    const s = document.getElementById('search-rec').value.toLowerCase();
+    const searchInput = document.getElementById('search-rec');
+    const s = searchInput ? searchInput.value.toLowerCase() : '';
     let h = '';
     
     const header = `<thead><tr><th>ID</th><th>Tipo</th><th>Recurso</th><th>Unid.</th><th>Preço</th><th>Stock Global</th><th style="text-align:right;">Ações</th></tr></thead>`;
 
+    if (!engData || !engData.recursos) return;
+
     engData.recursos.forEach(r => {
-        if(r.nome.toLowerCase().includes(s) || r.id.toLowerCase().includes(s)) {
+        if((r.nome || '').toLowerCase().includes(s) || (r.id || '').toLowerCase().includes(s)) {
             let stockStyle = r.stock <= 0 ? 'color: #dc3545; font-weight:bold;' : 'color: #28a745; font-weight:bold;';
-            let safeName = r.nome.replace(/'/g, "\\'");
+            let safeName = (r.nome || '').replace(/'/g, "\\'");
 
             h += `<tr>
                 <td><span style="color:#888; font-size:11px;">${r.id}</span></td>
@@ -696,11 +703,14 @@ function executarDuplicacao(codBusca) {
         }
     });
 
-    document.getElementById('table-eng-rec').parentElement.innerHTML = `
-        <table class="data-table">
-            ${header}
-            <tbody id="table-eng-rec">${h || '<tr><td colspan="7" style="text-align:center;">Nenhum recurso encontrado.</td></tr>'}</tbody>
-        </table>`;
+    const targetEl = document.getElementById('table-eng-rec');
+    if (targetEl && targetEl.parentElement) {
+        targetEl.parentElement.innerHTML = `
+            <table class="data-table">
+                ${header}
+                <tbody id="table-eng-rec">${h || '<tr><td colspan="7" style="text-align:center;">Nenhum recurso encontrado.</td></tr>'}</tbody>
+            </table>`;
+    }
 }
     
     function openEngRecForm(id = null) { 

@@ -135,6 +135,16 @@ function mudouClienteProposta() {
     if(cli && cli.condPagamento) {
         condDefault = cli.condPagamento;
     }
+    
+    // 🚀 THE FIX: Always fetch contacts if missing!
+    if (!window.erpData.contactos) {
+        google.script.run.withSuccessHandler(data => {
+            window.erpData.contactos = data;
+            mudouClienteProposta(); // Recursively call once fetched
+        }).getContactosData();
+        return; // Pause execution until data arrives
+    }
+
     if (window.erpData.contactos) {
         const matches = window.erpData.contactos.filter(c => c.empresa && String(c.empresa).trim().toLowerCase() === String(clienteNome).trim().toLowerCase());
         matches.forEach(c => html += `<option value="${c.nome}">${c.nome} (${c.cargo || 'S/ Cargo'})</option>`);
@@ -150,7 +160,10 @@ function mudouClienteProposta() {
 }
 
 
+let isGeneratingProposta = false;
 function abrirModalGerarProposta(orcIdToUse) {
+  if (isGeneratingProposta) return;
+  isGeneratingProposta = true;
   console.log("🟢 1. Botão clicado! Orçamento Alvo:", orcIdToUse);
   
   const orcId = orcIdToUse;
@@ -175,6 +188,7 @@ function abrirModalGerarProposta(orcIdToUse) {
       console.log("🟢 3. Resposta do servidor recebida (Stub):", stubRes);
       
       if(!stubRes || !stubRes.success) {
+          isGeneratingProposta = false;
           console.log("🔴 ERRO no Stub:", stubRes ? stubRes.message : "Resposta Vazia");
           if (loader) loader.style.display = 'none';
           return openModal("Erro", "Falha ao gerar número da proposta: " + (stubRes ? stubRes.message : ""));
@@ -342,61 +356,39 @@ function abrirModalGerarProposta(orcIdToUse) {
                     }
                     
                     if (loader) loader.style.display = 'none';
+                    isGeneratingProposta = false;
                     console.log("🟢 10. Processo concluído com transição de ecrã!");
 
                 }, 800); 
             }, 500); 
 
           } else {
+            isGeneratingProposta = false;
             console.log("🔴 ERRO na resposta do Orçamento:", res ? res.message : "Resposta Vazia");
             if (loader) loader.style.display = 'none';
             openModal("Erro", res ? res.message : "Erro desconhecido ao carregar.");
           }
         } catch(err) {
+          isGeneratingProposta = false;
           console.log("🔴 ERRO DE INTERFACE (Try/Catch):", err.message);
           if (loader) loader.style.display = 'none';
           openModal("Erro de Interface", err.message);
         }
       }).withFailureHandler(err => {
+        isGeneratingProposta = false;
         console.log("🔴 ERRO DE SERVIDOR (Orçamento):", err.message);
         if (loader) loader.style.display = 'none';
         openModal("Erro Servidor", err.message);
       }).carregarOrcamentoParaEdicao(orcId); 
       
   }).withFailureHandler(err => {
+      isGeneratingProposta = false;
       console.log("🔴 ERRO DE SERVIDOR (Stub):", err.message);
       if (loader) loader.style.display = 'none';
       openModal("Erro Servidor", err.message);
   }).generatePropostaStub(myEmail);
 }
 
-function mudouClienteProposta() {
-  const cliInput = document.getElementById('prop-cliente');
-  const clienteNome = cliInput ? cliInput.value : "";
-  const contactSel = document.getElementById('prop-contacto');
-  const condPagSel = document.getElementById('prop-cond-pagamento');
-  
-  let html = '<option value="">-- Selecione o Contacto --</option>';
-  let condDefault = "";
-
-  if (clienteNome && window.erpData && window.erpData.clientes) {
-    const cli = window.erpData.clientes.find(c => String(c.nome).trim().toLowerCase() === String(clienteNome).trim().toLowerCase());
-    if(cli && cli.condPagamento) {
-        condDefault = cli.condPagamento;
-    }
-    if (window.erpData.contactos) {
-        const matches = window.erpData.contactos.filter(c => c.empresa && String(c.empresa).trim().toLowerCase() === String(clienteNome).trim().toLowerCase());
-        matches.forEach(c => html += `<option value="${c.nome}">${c.nome} (${c.cargo || 'S/ Cargo'})</option>`);
-        if(matches.length === 0) html = '<option value="">Sem contactos registados...</option>';
-    }
-  }
-  
-  if (contactSel) contactSel.innerHTML = html;
-  
-  if (condPagSel && !condPagSel.value && condDefault) {
-      condPagSel.value = condDefault; 
-  }
-}
 
 function guardarProposta(statusFinal, callbackAfterSave = null) {
   let estadoReal = "Rascunho";
@@ -526,11 +518,13 @@ function guardarProposta(statusFinal, callbackAfterSave = null) {
   let logisticaHerdada = 0;
   if (window.custosIndiretosPropostaAtuais && window.custosIndiretosPropostaAtuais.length > 0) {
       window.custosIndiretosPropostaAtuais.forEach(ci => {
-          logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || 0));
+          let p = ci.precoUnit !== undefined ? ci.precoUnit : (ci.preco !== undefined ? ci.preco : (ci.custo || ci.CustoUnitario || ci.precoUn || 0));
+          logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(p || 0));
       });
   } else if (window.currentPropData && window.currentPropData.custosIndiretos && window.currentPropData.custosIndiretos.length > 0) {
       window.currentPropData.custosIndiretos.forEach(ci => {
-          logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || ci.CustoUnitario || 0));
+          let p = ci.precoUnit !== undefined ? ci.precoUnit : (ci.preco !== undefined ? ci.preco : (ci.custo || ci.CustoUnitario || ci.precoUn || 0));
+          logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(p || 0));
       });
   } else if (window.currentPropData && window.currentPropData.logistica && window.currentPropData.logistica.total !== undefined) {
       logisticaHerdada = parseFloat(window.currentPropData.logistica.total) || 0;
@@ -1136,12 +1130,14 @@ function calcularTotaisProposta() {
   if (window.custosIndiretosPropostaAtuais && window.custosIndiretosPropostaAtuais.length > 0) {
       // 1. Costs added manually inside the Proposal Builder taking precedence
       window.custosIndiretosPropostaAtuais.forEach(ci => { 
-          logisticaFinal += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || 0)); 
+          let p = ci.precoUnit !== undefined ? ci.precoUnit : (ci.preco !== undefined ? ci.preco : (ci.custo || ci.CustoUnitario || ci.precoUn || 0));
+          logisticaFinal += (parseFloat(ci.qtd || 0) * parseFloat(p || 0)); 
       });
   } else if (window.currentPropData && window.currentPropData.custosIndiretos && window.currentPropData.custosIndiretos.length > 0) {
       // 2. The exact Costs saved in the DB from the Quote Builder
       window.currentPropData.custosIndiretos.forEach(ci => { 
-          logisticaFinal += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || ci.CustoUnitario || 0)); 
+          let p = ci.precoUnit !== undefined ? ci.precoUnit : (ci.preco !== undefined ? ci.preco : (ci.custo || ci.CustoUnitario || ci.precoUn || 0));
+          logisticaFinal += (parseFloat(ci.qtd || 0) * parseFloat(p || 0)); 
       });
   } else if (window.currentPropData && window.currentPropData.logistica && window.currentPropData.logistica.total !== undefined) {
       // 3. Fallback to legacy logistics total if no manual costs exist
@@ -1376,12 +1372,14 @@ function atualizarPainelFinanceiroProposta() {
     if (window.custosIndiretosPropostaAtuais && window.custosIndiretosPropostaAtuais.length > 0) {
         // 1. Costs added manually inside the Proposal Builder taking precedence
         window.custosIndiretosPropostaAtuais.forEach(ci => {
-            logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || 0));
+            let p = ci.precoUnit !== undefined ? ci.precoUnit : (ci.preco !== undefined ? ci.preco : (ci.custo || ci.CustoUnitario || ci.precoUn || 0));
+            logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(p || 0));
         });
     } else if (window.currentPropData && window.currentPropData.custosIndiretos && window.currentPropData.custosIndiretos.length > 0) {
         // 2. The exact Costs saved in the DB from the Quote Builder
         window.currentPropData.custosIndiretos.forEach(ci => {
-            logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(ci.precoUnit || ci.CustoUnitario || 0));
+            let p = ci.precoUnit !== undefined ? ci.precoUnit : (ci.preco !== undefined ? ci.preco : (ci.custo || ci.CustoUnitario || ci.precoUn || 0));
+            logisticaHerdada += (parseFloat(ci.qtd || 0) * parseFloat(p || 0));
         });
     } else if (window.currentPropData && window.currentPropData.logistica && window.currentPropData.logistica.total !== undefined) {
         // 3. Fallback to legacy logistics total if no manual costs exist

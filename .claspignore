@@ -1,0 +1,5 @@
+**/.backup_9months/**
+**/.git/**
+**/*.txt
+**/*.pdf
+.claspignore
