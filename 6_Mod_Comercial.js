@@ -942,6 +942,7 @@ function processSubmitOrcamento(payload) {
 
     const baseIncomingPc = getOptionFamilyId(pcNumber);
     const exactIncomingPc = getExactId(pcNumber);
+    const exactOriginalPc = getExactId(originalPcNumber);
     const safeProjMatch = String(payload.projeto).trim();
 
     // 1. FINANCES SHIELD (Conditional Deletion)
@@ -950,8 +951,8 @@ function processSubmitOrcamento(payload) {
       let rowExactPc = getExactId(logDataFull[i][0]);
       let rowProjName = String(logDataFull[i][2]).trim();   
       
-      // ONLY overwrite if it is the EXACT same version (e.g., saving .A.2 over .A.2)
-      if (rowExactPc === exactIncomingPc && exactIncomingPc !== "" && rowProjName === safeProjMatch) { 
+      // ONLY overwrite if it is the EXACT same version (or the original pre-mutated ID)
+      if ((rowExactPc === exactIncomingPc || rowExactPc === exactOriginalPc) && exactIncomingPc !== "" && rowProjName === safeProjMatch) { 
           logSheet.deleteRow(i + 1); 
       }
     }
