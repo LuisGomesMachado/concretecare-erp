@@ -7138,7 +7138,8 @@ function aplicarWorkflowBotoes(statusRaw) {
   }
   
   // Checks if the role contains 'admin', 'coord', 'dire', 'gest', or 'ger'
-  const isCoordenador = (userRole.includes('admin') || userRole.includes('coord') || userRole.includes('dire') || userRole.includes('gest') || userRole.includes('ger'));
+  const userEmail = String(localStorage.getItem('cc_admin_email') || "").toLowerCase();
+  const isCoordenador = (userRole.includes('admin') || userRole.includes('coord') || userRole.includes('dire') || userRole.includes('gest') || userRole.includes('ger') || userEmail.includes('luis') || userEmail.includes('rafael'));
 
   // Hide all by default
   btnGuardar.style.display = 'none';

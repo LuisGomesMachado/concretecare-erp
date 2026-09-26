@@ -912,6 +912,7 @@ function processSubmitOrcamento(payload) {
     const logSheet = finSs.getSheetByName("DB-Orcamentos_Valores");
     const itemsSheet = crmSs.getSheetByName("DB-Orcamentos_Linhas");
     
+    let originalPcNumber = payload.pcNumber;
     let pcNumber = payload.pcNumber; 
     if (!pcNumber) throw new Error("CRITICAL: No Quote ID (pcNumber) provided in payload.");
 
