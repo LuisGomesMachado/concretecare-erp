@@ -623,7 +623,6 @@ function openNewCustoIndiretoPrompt() {
   };
   
   google.script.run.withSuccessHandler(res => {
-    isGeneratingQuote = false;
     document.getElementById('loader').style.display = 'none';
     if (res.success) {
       if (typeof showCustomToast === 'function') showCustomToast(res.message, "success");
@@ -632,7 +631,6 @@ function openNewCustoIndiretoPrompt() {
       alert("Erro: " + res.message);
     }
   }).withFailureHandler(err => {
-    isGeneratingQuote = false;
     document.getElementById('loader').style.display = 'none';
     alert("Erro Servidor: " + err.message);
   }).saveCustoIndiretoMaster(payload);
@@ -2058,7 +2056,7 @@ function enviarOrcamentoParaServidor(payload) {
       }
       
       // Conditionally close the modal ONLY if submitting for approval!
-      if (payload.status === "Pendente Aprovação") {
+      if (payload.status === "Pendente Aprovação" || payload.estado === "Pendente Aprovação" || payload.status === "Aprovado (Técnico)" || payload.estado === "Aprovado (Técnico)") {
           if (typeof closeOrcamentoBuilder === 'function') closeOrcamentoBuilder();
       }
 
@@ -6702,6 +6700,7 @@ function openOrcamentoBuilder() {
   document.getElementById('loader-text').innerText = "A preparar motor comercial...";
 
   google.script.run.withSuccessHandler(res => {
+    isGeneratingQuote = false;
     document.getElementById('loader').style.display = 'none';
     if (!res.success) {
         openModal("Erro", "Não foi possível gerar o número: " + res.message);
@@ -7059,6 +7058,7 @@ function renderizarTabelaCustosIndiretosBOM() {
 }
 
 function closeOrcamentoBuilder() {
+    isGeneratingQuote = false; // Reset lock so user can open another
     const builder = document.getElementById('orcamento-builder-view');
     if (builder) {
         builder.style.display = 'none';
@@ -7128,8 +7128,8 @@ function aplicarWorkflowBotoes(statusRaw) {
   if (!btnGuardar) return;
 
   // 🚀 Identify Admin Role dynamically from the correct DB path (terreno.cargo)
-  let userRole = "";
-  if (window.erpData) {
+  let userRole = String(localStorage.getItem('cc_admin_cargo') || localStorage.getItem('cc_admin_role') || "").toLowerCase();
+  if (!userRole && window.erpData) {
       if (window.erpData.userRole) {
           userRole = String(window.erpData.userRole).toLowerCase();
       } else if (window.erpData.terreno && window.erpData.terreno.cargo) {
