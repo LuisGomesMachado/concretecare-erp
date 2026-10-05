@@ -453,7 +453,7 @@ function gerarPropostaAutoPDF(payload) {
     for (let i = 1; i < obrasData.length; i++) {
         if (String(obrasData[i][0]).toLowerCase().includes(cleanObraId) ||
             String(obrasData[i][5]).toLowerCase().includes(cleanObraId)) {
-            obrasSheet.getRange(i + 1, 20).setValue("Proposta Auto"); 
+            obrasSheet.getRange(i + 1, 21).setValue("Proposta Auto"); 
             break;
         }
     }
@@ -483,7 +483,7 @@ function gatekeeperFaturar(obraId) {
     for (let i = 1; i < data.length; i++) {
       if (String(data[i][5]).trim() === obraId || String(data[i][0]).trim() === obraId) {
         // 🚀 TRUE FLOW: Writes exact CSV string for Zone 3 Faturação
-        sheet.getRange(i + 1, 20).setValue("Faturas por Emitir");
+        sheet.getRange(i + 1, 21).setValue("Faturas por Emitir");
         return { success: true, message: "Movido para Faturas por Emitir com sucesso!" };
       }
     }
@@ -571,10 +571,10 @@ function confirmarPagamentoProducao(obraId, isFinished) {
         
         if (isFinished === true || isFinished === "true") {
             // 🚀 TRUE FLOW: Job is done, invoice is paid. Mark as "Pago" (Drops off the active board)
-            sheet.getRange(targetRow, 20).setValue("Pago");
+            sheet.getRange(targetRow, 21).setValue("Pago");
         } else {
             // 🚀 TRUE FLOW: Initial invoice paid. Green light for operations.
-            sheet.getRange(targetRow, 20).setValue("Enviado a Produção"); 
+            sheet.getRange(targetRow, 21).setValue("Enviado a Produção"); 
             
             // Only run the Data Bridge if it's a NEW job (0%)
             let progresso = String(data[i][18]).trim();

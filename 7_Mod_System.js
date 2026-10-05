@@ -1835,3 +1835,85 @@ function deleteChecklistBackend(pergunta) {
     return { success: false, message: e.message };
   }
 }
+function forceFix26593_DB() {
+  const targetStatus = "Adjudicadas";
+  const searchId = "26593";
+  let logs = [];
+  
+  try {
+    const ssProp = SpreadsheetApp.openById("1T9Kmx3PiZ347-2VEwqIQSOTFjK_zGJFMtq8L6hwbic4");
+    const sheetVal = ssProp.getSheetByName("DB-Propostas_Valores");
+    const dataVal = sheetVal.getDataRange().getValues();
+    const cEst = dataVal[0].findIndex(h => String(h).trim().toLowerCase().includes('estado')) > -1 ? dataVal[0].findIndex(h => String(h).trim().toLowerCase().includes('estado')) : 4;
+    for (let i = dataVal.length - 1; i > 0; i--) {
+        let rowId = String(dataVal[i][0]).trim().toLowerCase();
+        if (rowId.includes(searchId)) {
+            if (String(dataVal[i][cEst]).trim() !== targetStatus) {
+                sheetVal.getRange(i + 1, cEst + 1).setValue(targetStatus); 
+                logs.push("Fixed Prop row " + (i+1));
+            }
+        }
+    }
+  } catch(e) { logs.push("Err prop: " + e.message); }
+
+  try {
+    const pipeSs = SpreadsheetApp.openById("1RbftbVmRwKrdFTKULPPnalWZKymPhmuJxSS5y43m7f0");
+    const pipeSheet = pipeSs.getSheetByName("Pipeline");
+    const pipeData = pipeSheet.getDataRange().getValues();
+    for(let i = pipeData.length - 1; i >= 1; i--) {
+        let rowPc = String(pipeData[i][1]).trim().toLowerCase();
+        let rowObra = String(pipeData[i][5]).trim().toLowerCase();
+        if (rowPc.includes(searchId) || rowObra.includes(searchId)) {
+            if (String(pipeData[i][0]).trim() !== targetStatus) {
+                pipeSheet.getRange(i + 1, 1).setValue(targetStatus); 
+                logs.push("Fixed Pipe row " + (i+1));
+            }
+        }
+    }
+  } catch(e) { logs.push("Err pipe: " + e.message); }
+
+  try {
+    const ssObras = SpreadsheetApp.openById("186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
+    const sheetObras = ssObras.getSheetByName("DB-Obras");
+    const obrasData = sheetObras.getDataRange().getValues();
+    for(let i = 1; i < obrasData.length; i++) {
+        let rowId = String(obrasData[i][0]).trim().toLowerCase();
+        let rowPc = String(obrasData[i][4]).trim().toLowerCase();
+        let rowObraId = String(obrasData[i][5]).trim().toLowerCase();
+        if(rowPc.includes(searchId) || rowObraId.includes(searchId) || rowId.includes(searchId)) {
+            if (String(obrasData[i][20]).trim() !== targetStatus) {
+                sheetObras.getRange(i+1, 21).setValue(targetStatus); 
+                logs.push("Fixed Obras row " + (i+1));
+            }
+        }
+    }
+  } catch(e) { logs.push("Err obras: " + e.message); }
+
+  return logs.join(", ");
+}
+
+function forceFix26593_V2() {
+  const targetStatus = "Adjudicadas";
+  const searchId = "26593";
+  let logs = [];
+  
+  // Obras DB Only check
+  try {
+    const ssObras = SpreadsheetApp.openById("186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
+    const sheetObras = ssObras.getSheetByName("DB-Obras");
+    const obrasData = sheetObras.getDataRange().getValues();
+    for(let i = 1; i < obrasData.length; i++) {
+        let rowId = String(obrasData[i][0]).trim().toLowerCase();
+        let rowPc = String(obrasData[i][4]).trim().toLowerCase();
+        let rowObraId = String(obrasData[i][5]).trim().toLowerCase();
+        let projectName = String(obrasData[i][2]).trim().toLowerCase(); // Antoine
+        
+        if(rowPc.includes(searchId) || rowObraId.includes(searchId) || rowId.includes(searchId) || projectName.includes("antoin")) {
+            sheetObras.getRange(i+1, 21).setValue(targetStatus); 
+            logs.push("Fixed Obras row " + (i+1));
+        }
+    }
+  } catch(e) { logs.push("Err obras: " + e.message); }
+
+  return logs.join(", ");
+}

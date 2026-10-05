@@ -1684,7 +1684,8 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
             columns: [
                 { id: "Faturas por Emitir", title: "10. Faturas p/ Emitir", color: "#007bff" },
                 { id: "Faturas Enviadas", title: "11. Faturas Enviadas", color: "#28a745" },
-                { id: "Faturas Vencidas", title: "12. Faturas Vencidas", color: "#dc3545" }
+                { id: "Faturas Vencidas", title: "12. Faturas Vencidas", color: "#dc3545" },
+                { id: "Terminadas", title: "13. Terminadas / Concluídas", color: "#343a40" }
             ]
         }
     ];
@@ -1706,14 +1707,24 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                 let rawEst = String(x.estado).trim();
                 let mappedEst = rawEst;
                 if (rawEst === "Auto Inicial") mappedEst = "Adjudicadas";
+                if (rawEst.toLowerCase() === "adjudicadas" || rawEst.toLowerCase() === "adjudicada") mappedEst = "Adjudicadas";
                 if (rawEst === "Admin - Termo de entrega") mappedEst = "Auto por Enviar";
                 if (rawEst === "Auto Cliente") mappedEst = "Auto por Aprovar";
                 if (rawEst === "Faturado - Aguarda Pagamento") mappedEst = "Faturas Enviadas";
                 if (rawEst === "Faturado - Vencido") mappedEst = "Faturas Vencidas";
                 if (rawEst.toLowerCase() === "em preparação" || rawEst.toLowerCase() === "em preparacao") mappedEst = "Enviado a Produção";
+                if (rawEst.toLowerCase() === "terminada" || rawEst.toLowerCase() === "concluída" || rawEst.toLowerCase() === "concluida" || rawEst.toLowerCase() === "pago" || rawEst.toLowerCase() === "autos e entregas") mappedEst = "Terminadas";
                 return mappedEst === col.id;
             });
 
+            c.sort((a, b) => {
+                let aConc = String(a.estado).toLowerCase().includes("conclu") || String(a.estado).toLowerCase().includes("pago");
+                let bConc = String(b.estado).toLowerCase().includes("conclu") || String(b.estado).toLowerCase().includes("pago");
+                if (aConc && !bConc) return 1;
+                if (!aConc && bConc) return -1;
+                return 0;
+            });
+            
             let ch = '';
             
             c.forEach(x => {
@@ -1735,7 +1746,7 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                         actionButton = `
                         <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
                             <div style="font-size:10px; color:#15803d; font-weight:bold; text-align:center; padding-bottom:4px;">🟢 Cliente Isento de Adiantamento</div>
-                            <button onclick="try{event.stopPropagation();}catch(e){}; gatekeeperObras('${x.obraId}')" style="width:100%; background:#fd7e14; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; gatekeeperObras('${x.obraId}')" style="width:100%; background:#fd7e14; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                                 🏗️ Aprovar ➔ Enviar P/ Produção
                             </button>
                         </div>`;
@@ -1745,7 +1756,7 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                         actionButton = `
                         <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
                             <div style="font-size:10px; color:#0056b3; font-weight:bold; text-align:center; padding-bottom:4px;">🔵 O Cliente enviará o Auto</div>
-                            <button onclick="try{event.stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                                 🧾 Emitir Fatura
                             </button>
                         </div>`;
@@ -1755,7 +1766,7 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                         actionButton = `
                         <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
                             <div style="font-size:10px; color:#0056b3; font-weight:bold; text-align:center; padding-bottom:4px;">🔵 Faturação Direta Selecionada</div>
-                            <button onclick="try{event.stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                                 🧾 Emitir Fatura
                             </button>
                         </div>`;
@@ -1764,15 +1775,15 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                         // Standard Fallback (Manual Adjudication without Portal)
                         actionButton = `
                         <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
-                            <button onclick="try{event.stopPropagation();}catch(e){}; sendPortalLinkDraft('${x.obraId}', '${x.projeto}')" style="width:100%; background:#17a2b8; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; sendPortalLinkDraft('${x.obraId}', '${x.projeto}')" style="width:100%; background:#17a2b8; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                                 📧 Pedir Confirmação ao Cliente
                             </button>
                             
-                            <button onclick="try{event.stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                                 2️⃣ Saltar Auto ➔ Faturar
                             </button>
                             
-                            <button onclick="try{event.stopPropagation();}catch(e){}; gatekeeperObras('${x.obraId}')" style="width:100%; background:#fd7e14; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; gatekeeperObras('${x.obraId}')" style="width:100%; background:#fd7e14; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                                 3️⃣ Saltar Pag. ➔ Obras
                             </button>
                         </div>`;
@@ -1781,7 +1792,7 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                 } else if (col.id === "Proposta Auto") {
                     actionButton = `
                     <div style="margin-top: 10px;">
-                        <button onclick="try{event.stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#0d6efd; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; openEmitirFaturaModal('${x.obraId}')" style="width:100%; background:#0d6efd; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                             🧾 Emitir Fatura
                         </button>
                     </div>`;
@@ -1789,7 +1800,7 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                 } else if (col.id === "Fatura Inicial") {
                     actionButton = `
                     <div style="margin-top: 10px;">
-                        <button onclick="try{event.stopPropagation();}catch(e){}; gatekeeperObras('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; gatekeeperObras('${x.obraId}')" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                             ✅ Pago ➔ Enviar Produção
                         </button>
                     </div>`;
@@ -1797,7 +1808,7 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                 } else if (col.id === "Enviado a Produção") {
                     actionButton = `
                     <div style="margin-top: 10px;">
-                        <button onclick="try{event.stopPropagation();}catch(e){}; openPreparacaoWizard('${x.obraId}')" style="width:100%; background:#fd7e14; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; openPreparacaoWizard('${x.obraId}')" style="width:100%; background:#fd7e14; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                             🏗️ Preparar Planeamento
                         </button>
                     </div>`;
@@ -1805,7 +1816,7 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                 } else if (col.id === "Auto por Enviar") {
                     actionButton = `
                     <div style="margin-top: 10px;">
-                        <button onclick="try{event.stopPropagation();}catch(e){}; openPA_Modal('${x.obraId}')" style="width:100%; background:#17a2b8; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; openPA_Modal('${x.obraId}')" style="width:100%; background:#17a2b8; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                             📝 Gerar Auto de Medição
                         </button>
                     </div>`;
@@ -1813,13 +1824,21 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                 } else if (col.id === "Faturas Enviadas" || col.id === "Faturas Vencidas") {
                     actionButton = `
                     <div style="margin-top: 10px;">
-                        <button onclick="try{event.stopPropagation();}catch(e){}; confirmarPagamentoProducao('${x.obraId}', true)" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; confirmarPagamentoProducaoFrontend('${x.obraId}', true)" style="width:100%; background:#28a745; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                             💰 Pago (Terminar Processo)
                         </button>
                     </div>`;
                 }
 
                 let cardStyles = `border-left-color:${col.color}; border-left-width: 6px; padding: 12px; margin-bottom: 10px; background: white;`;
+                let isConcluida = String(x.estado).toLowerCase().includes("conclu") || String(x.estado).toLowerCase().includes("pago");
+                let badgeHtml = "";
+                if (isConcluida) {
+                    cardStyles += ` opacity: 0.6; filter: grayscale(100%); background-color: #f1f1f1;`;
+                    badgeHtml = `<span style="background:#343a40; color:white; padding:3px 6px; border-radius:4px; font-size:10px; font-weight:bold; margin-right:5px;">🏁 CONCLUÍDA</span>`;
+                } else if (String(x.estado).toLowerCase().includes("terminada")) {
+                    badgeHtml = `<span style="background:#6c757d; color:white; padding:3px 6px; border-radius:4px; font-size:10px; font-weight:bold; margin-right:5px;">✅ TERMINADA</span>`;
+                }
                 if (col.id === "Faturas Vencidas") {
                     cardStyles += ` border: 2px solid #dc3545; box-shadow: 0 0 8px rgba(220,53,69,0.3);`;
                 }
@@ -1827,8 +1846,8 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                 ch += `
                 <div class="k-card" style="${cardStyles}">
                     <div style="display:flex; justify-content:space-between; margin-bottom:8px; align-items:center;">
-                        <span class="k-badge cold" style="font-size:11px; background:#eef2f5; color:#0056b3; border:1px solid #b8daff;">${x.obraId}</span>
-                        <span class="material-symbols-outlined action-icon" style="font-size:18px; color:#888; cursor:pointer;" onclick="try{event.stopPropagation();}catch(e){}; openObraDetails('${x.obraId}')" title="Ver Histórico da Obra">history</span>
+                        <span class="k-badge cold" style="font-size:11px; background:#eef2f5; color:#0056b3; border:1px solid #b8daff; margin-right: 5px;">${x.obraId}</span>${badgeHtml}
+                        <span class="material-symbols-outlined action-icon" style="font-size:18px; color:#888; cursor:pointer;" onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; openObraDetails('${x.obraId}')" title="Ver Histórico da Obra">history</span>
                     </div>
                     <div class="k-card-title" style="font-size:14px; color:#333;">${x.cliente}</div>
                     <div class="k-card-sub" style="font-weight:bold; font-size:15px; color:#0056b3;">${x.projeto}</div>
@@ -2053,4 +2072,25 @@ window.toggleProcessoParticular = function() {
     }
 };
 
+</script>
+<script>
+function confirmarPagamentoProducaoFrontend(obraId, isFinished) {
+    if(!confirm("Confirmar pagamento e concluir processo?")) return;
+    document.getElementById('loader').style.display = 'flex';
+    google.script.run.withSuccessHandler(res => {
+        document.getElementById('loader').style.display = 'none';
+        if(res.success) {
+            if(typeof openModal === 'function') openModal("Sucesso", "Processo marcado como pago e concluído.");
+            else alert("Processo marcado como pago e concluído.");
+            if(typeof loadAdminPipeline === 'function') loadAdminPipeline();
+        } else {
+            if(typeof openModal === 'function') openModal("Erro", res.message);
+            else alert("Erro: " + res.message);
+        }
+    }).withFailureHandler(err => {
+        document.getElementById('loader').style.display = 'none';
+        if(typeof openModal === 'function') openModal("Erro", err.message);
+        else alert("Erro: " + err.message);
+    }).confirmarPagamentoProducao(obraId, isFinished);
+}
 </script>

@@ -3,3 +3,4 @@
 **/*.txt
 **/*.pdf
 .claspignore
+clean_*.js

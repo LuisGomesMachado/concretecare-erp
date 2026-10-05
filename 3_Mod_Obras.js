@@ -50,7 +50,7 @@ function getObrasDashboardData() {
 
     // --- PASS 1: PARSE DATA AND CALCULATE DELAYS ---
     for (let i = 1; i < data.length; i++) {
-      let id = String(data[i][5]).trim(); // Column F = Obra No (index 5)
+      let id = String(data[i][5]).trim() || String(data[i][0]).trim(); // Check F, fallback to A
       
       if (id) {
         // 🚀 BULLETPROOF PERCENTAGE PARSER (Preserved)
@@ -353,6 +353,12 @@ function getObraTimeline(obraId) {
           let area = String(regData[i][6]).trim();
           let perc = parseFloat(regData[i][12]) || 0;
           let notas = String(regData[i][15]).trim();
+          let qtdProduzida = String(regData[i][16] || "").trim();
+          let materiais = String(regData[i][17] || "").trim();
+          
+          if (materiais && materiais !== "") {
+              notas += (notas ? "\n" : "") + "🛠️ Materiais: " + materiais;
+          }
           let key = `${ativ} - ${area}`;
           let volPoured = 0; 
           
@@ -385,6 +391,7 @@ function getObraTimeline(obraId) {
             horaOut: formatTime(regData[i][9]),
             tro: parseFloat(regData[i][10]) || 0,
             estado: String(regData[i][11]).trim(),
+            qtdProduzida: qtdProduzida,
             perc: perc,
             volPoured: volPoured, 
             fotoAntes: getDirectUrl(String(regData[i][13]).trim()),
@@ -505,6 +512,63 @@ function getObraTimeline(obraId) {
        };
     });
 
+    
+    // --- 6.5 NEW: Fetch DB-Alocacoes (Team Allocation) ---
+    try {
+        const alocacoesSS = SpreadsheetApp.openById("186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E"); 
+        const alocacoesSheet = alocacoesSS.getSheetByName("DB-Alocacoes");
+        if (alocacoesSheet && alocacoesSheet.getLastRow() > 1) {
+            const aData = alocacoesSheet.getDataRange().getValues();
+            // We group allocations by timestamp so a team of 4 appears as 1 event
+            let groupedAlocacoes = {};
+            for (let i = 1; i < aData.length; i++) {
+                if (String(aData[i][0]).trim() === String(obraId).trim()) {
+                    let rawDate = aData[i][6]; // Timestamp created
+                    let timestamp = rawDate instanceof Date ? rawDate.getTime() : new Date(rawDate).getTime();
+                    if (isNaN(timestamp) || timestamp === 0) timestamp = new Date(aData[i][4]).getTime(); // fallback to start date
+                    if (isNaN(timestamp)) timestamp = 1;
+                    
+                    let workerName = String(aData[i][2]).trim();
+                    let role = String(aData[i][3]).trim();
+                    let dIni = formatDateOnly(aData[i][4]);
+                    let dFim = formatDateOnly(aData[i][5]);
+                    
+                    if (!groupedAlocacoes[timestamp]) {
+                        groupedAlocacoes[timestamp] = {
+                            dateStr: formatDateOnly(rawDate),
+                            workers: [],
+                            desc: `Período: ${dIni} a ${dFim}`
+                        };
+                    }
+                    groupedAlocacoes[timestamp].workers.push(`${workerName} (${role})`);
+                }
+            }
+            
+            for (let ts in groupedAlocacoes) {
+                let g = groupedAlocacoes[ts];
+                let workersList = g.workers.join(" • ");
+                logs.push({
+                    rowId: "aloc-" + ts,
+                    timestamp: parseInt(ts),
+                    data: g.dateStr,
+                    nome: "Coordenação",
+                    cargo: "Office",
+                    area: "Operações",
+                    atividade: "Equipa Destacada",
+                    horaIn: "",
+                    horaOut: "",
+                    tro: 0,
+                    estado: "Alocação", // Special state for timeline
+                    perc: 0,
+                    volPoured: 0,
+                    fotoAntes: "",
+                    fotoDepois: "",
+                    notas: `<b>Equipa:</b> ${workersList}<br>${g.desc}`
+                });
+            }
+        }
+    } catch(e) { console.warn("Aviso DB-Alocacoes: " + e.message); }
+
     // --- 7. Master Chronological Sort! (Newest events at the top) ---
     logs.sort((a, b) => b.timestamp - a.timestamp);
 
@@ -623,8 +687,20 @@ function saveManualObraLegacy(payload) {
       return { success: true, message: "Nova Obra manual criada com sucesso!" };
     }
   } catch(e) {
-    return { success: false, message: e.message };
-  }
+        return { 
+            success: true, 
+            microTasks: [{
+               atividade: "ERROR CAUGHT",
+               area: "Msg: " + e.message,
+               obraId: "ERROR",
+               nomeObra: "ERROR",
+               morada: e.stack,
+               localidade: ""
+            }], 
+            todayJobs: [], 
+            isLeader: false 
+        };
+    }
 }
 
 // =========================================================
@@ -727,7 +803,7 @@ function submitDiarioObra(payload) {
      const obrasData = obrasSheet.getDataRange().getValues();
      for (let i = 1; i < obrasData.length; i++) {
         if (String(obrasData[i][5]).trim() === payload.obraId) { 
-            obrasSheet.getRange(i + 1, 19).setValue(finalJobProgress.toFixed(0) + "%"); // Update the giant TV progress bar!
+            obrasSheet.getRange(i + 1, 20).setValue(finalJobProgress / 100); // Update the giant TV progress bar!
             break;
         }
      }
@@ -1290,8 +1366,20 @@ function processClientDelayEmail(obraId, userEmail) {
 
     return { success: true };
   } catch(e) {
-    return { success: false, message: e.message };
-  }
+        return { 
+            success: true, 
+            microTasks: [{
+               atividade: "ERROR CAUGHT",
+               area: "Msg: " + e.message,
+               obraId: "ERROR",
+               nomeObra: "ERROR",
+               morada: e.stack,
+               localidade: ""
+            }], 
+            todayJobs: [], 
+            isLeader: false 
+        };
+    }
 }
 
 // --- APP DE TERRENO: FOTOS & TRACKING ---
@@ -1374,7 +1462,7 @@ function startTaskRow(data) {
             
             // If the job hasn't started yet (checking both new and legacy statuses), the Terreno App forces it to start!
             if (currentState === "Por Planear" || currentState === "Planeadas" || currentState === "Planeamento" || currentState === "Suspensas" || currentState === "Suspensa") {
-                obrasSheet.getRange(i + 1, 20).setValue("Em Curso"); // Move the card to Em Curso!
+                obrasSheet.getRange(i + 1, 21).setValue("Em Curso"); // Fixed: Move the card to Em Curso in Col 21 (Estado ERP)! // Move the card to Em Curso!
                 obrasSheet.getRange(i + 1, 12).setValue("Em Curso"); // Update SISO/sub-status
             }
             break;
@@ -2108,7 +2196,7 @@ function atualizarEstadoObraBackend(obraId, novoEstado) {
     }
 
     // 3. Save the Final Status
-    sheet.getRange(rowIndex, 20).setValue(novoEstado);
+    sheet.getRange(rowIndex, 21).setValue(novoEstado); // Col 21 is Estado ERP
     
     // Attempt to clear cache if it exists
     try { CacheService.getScriptCache().remove("obras_data"); } catch(e){}
@@ -2168,7 +2256,7 @@ function dailyAutosCheck() {
         let equipaStr = String(obrasData[i][12]).trim(); // Encarregado Col 13
 
         // A. Move to Autos e Entregas
-        obrasSheet.getRange(i + 1, 20).setValue("Autos e Entregas");
+        obrasSheet.getRange(i + 1, 21).setValue("Autos e Entregas");
 
         // B. Find the Encarregado's Email
         let encarregadoFirstName = equipaStr.split('/')[0].trim();
@@ -2558,7 +2646,7 @@ function verificarFaturasVencidas() {
           
           if (obrasVencidas.includes(currentObraNo)) {
             // Update Estado in Column T (Index 19 -> Column 20)
-            sheetObras.getRange(j + 1, 20).setValue("Faturado - Vencido");
+            sheetObras.getRange(j + 1, 21).setValue("Faturado - Vencido");
           }
         }
       }
@@ -2571,7 +2659,7 @@ function verificarFaturasVencidas() {
   }
 }
 
-function saveFechoObra(obraId, items) {
+function saveFechoObra(obraId, items, finalState = "Concluída") {
     try {
         const crmDbId = "186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E"; 
         const ss = SpreadsheetApp.openById(crmDbId);
@@ -2586,11 +2674,12 @@ function saveFechoObra(obraId, items) {
         let coreId = cleanId;
         if (cleanId.includes(".")) coreId = cleanId.split(".")[0].trim();
         
-        // 🚀 THE ULTIMATE MATCHER: Searches the entire row text at once!
+        // 🚀 THE SAFE MATCHER: Only check Column A and F!
         for (let i = 1; i < obrasData.length; i++) {
-            let fullRowText = obrasData[i].join(" | ").toLowerCase();
+            let colA = String(obrasData[i][0]).trim().toLowerCase();
+            let colF = String(obrasData[i][5]).trim().toLowerCase();
             
-            if (fullRowText.includes(coreId) || fullRowText.includes(cleanId)) {
+            if (colA === coreId || colA === cleanId || colF === coreId || colF === cleanId) {
                 foundObraRow = i + 1;
                 officialObraNo = String(obrasData[i][5]).trim() || String(obrasData[i][4]).trim() || String(obrasData[i][0]).trim();
                 break;
@@ -2641,13 +2730,13 @@ function saveFechoObra(obraId, items) {
             itensSheet.getRange(itensSheet.getLastRow() + 1, 1, rowsToAppend.length, rowsToAppend[0].length).setValues(rowsToAppend);
         }
 
-        obrasSheet.getRange(foundObraRow, 20).setValue("Autos e Entregas");
-        obrasSheet.getRange(foundObraRow, 19).setValue(100);
+        obrasSheet.getRange(foundObraRow, 21).setValue(finalState); // Column 21 is Estado ERP
+        obrasSheet.getRange(foundObraRow, 20).setValue(1); // Set 100% in Col 20 (Col T)
 
         return { success: true, message: "Quantidades guardadas e estado atualizado com sucesso." };
 
     } catch (error) {
-        return { success: false, message: "Erro no backend: " + error.toString() };
+        return { success: false, message: "Erro no backend: " + error.toString() + " | Stack: " + error.stack };
     }
 }
 
@@ -3067,7 +3156,7 @@ function getWorkerAllocations() {
     const obrasSheet = ss.getSheetByName("DB-Obras");
     const colabSheet = ss.getSheetByName("DB-Colaboradores");
 
-    if (!alocacoesSheet) throw new Error("Aba DB-Alocacoes não encontrada.");
+    // Removed mandatory DB-Alocacoes check
 
     let workerData = {};
 
@@ -3090,15 +3179,22 @@ function getWorkerAllocations() {
       const oData = obrasSheet.getDataRange().getValues();
       for (let i = 1; i < oData.length; i++) {
         let oId = String(oData[i][0]).trim();     
-        let oName = String(oData[i][3]).trim();   
+        let oId2 = String(oData[i][5] || "").trim();
+        let oName = String(oData[i][3]).trim();
+        let morada = String(oData[i][6] || "").trim(); // Address might be in col 6
+        let localidade = String(oData[i][7] || "").trim(); 
         if (oId !== "") {
-          obrasDict[oId] = oName;
+          obrasDict[oId] = { nome: oName, morada: morada, localidade: localidade };
+        }
+        if (oId2 !== "") {
+          obrasDict[oId2] = { nome: oName, morada: morada, localidade: localidade };
         }
       }
     }
 
     // 3. READ MACRO SCHEDULE (DB-Alocacoes)
-    const aData = alocacoesSheet.getDataRange().getValues();
+    if (alocacoesSheet) {
+      const aData = alocacoesSheet.getDataRange().getValues();
     for (let i = 1; i < aData.length; i++) {
       let obraId = String(aData[i][1]).trim();
       let colabId = String(aData[i][2]).trim();
@@ -3116,12 +3212,15 @@ function getWorkerAllocations() {
         }
         workerData[colabId].macro_jobs.push({
           obraId: obraId,
-          projeto: obrasDict[obraId] || obraId,
+          projeto: (obrasDict[obraId] ? obrasDict[obraId].nome : obraId),
+          morada: (obrasDict[obraId] ? obrasDict[obraId].morada : ""),
+          localidade: (obrasDict[obraId] ? obrasDict[obraId].localidade : ""),
           papel: papel,
           job_start: startStr,
           job_end: endStr
         });
       }
+    }
     }
 
     // 4. READ MICRO SCHEDULE (DB-Zonas_Obra)
@@ -3147,10 +3246,14 @@ function getWorkerAllocations() {
           }
           workerData[targetId].micro_tasks.push({
             obraId: obraId,
+            nomeObra: (obrasDict[obraId] ? obrasDict[obraId].nome : obraId),
+            morada: (obrasDict[obraId] ? obrasDict[obraId].morada : ""),
+            localidade: (obrasDict[obraId] ? obrasDict[obraId].localidade : ""),
             atividade: atividade,
             area: area,
             task_start: startStr,
-            task_end: endStr
+            task_end: endStr,
+            fotoAntes: false // Requires a separate lookup if needed, but keeping false prevents errors
           });
         }
       }
@@ -3214,14 +3317,14 @@ function salvarDiarioESaidaKiosk(payload) {
       "",                 // 9. Hora IN
       horaStr,            // 10. Hora OUT
       "",                 // 11. TRO
-      "Concluída",        // 12. Estado
+      payload.quantidade && payload.quantidade.includes("Curso") ? "Em Curso" : "Concluída", // 12. Estado
       "",                 // 13. % Concluída (Replaced by Quantidade)
       "",                 // 14. Foto Antes
       fotoUrl,            // 15. Foto Depois
-      "",                 // 16. Notas
-      payload.quantidade, // 17. Quantidade Produzida (New Column 1)
-      payload.materiais,  // 18. Materiais Consumidos (New Column 2)
-      payload.encarregado // 19. Encarregado Validador (New Column 3)
+      payload.notas || "",// 16. Notas (Justificação do atraso)
+      payload.quantidade, // 17. Quantidade Produzida (e.g. Concluída ou Em Curso (X%))
+      payload.materiais,  // 18. Materiais Consumidos
+      payload.encarregado // 19. Encarregado Validador
     ]);
 
     // 4. Save Clock-Out to DB-Registos (Assiduidade)
@@ -3479,7 +3582,8 @@ function getTeamDashboardData(obraId) {
                 un: String(zonasData[i][5]).trim(),
                 oficial: String(zonasData[i][6]).trim(),
                 start: zonasData[i][7] ? Utilities.formatDate(new Date(zonasData[i][7]), "Europe/Lisbon", "dd/MM/yyyy") : "",
-                end: zonasData[i][8] ? Utilities.formatDate(new Date(zonasData[i][8]), "Europe/Lisbon", "dd/MM/yyyy") : ""
+                end: zonasData[i][8] ? Utilities.formatDate(new Date(zonasData[i][8]), "Europe/Lisbon", "dd/MM/yyyy") : "",
+                temFotoInicial: (zonasData[i][9] && String(zonasData[i][9]).length > 10) ? true : false
             });
         }
     }
@@ -3553,4 +3657,102 @@ function sendWhatsAppMessage(phoneNumber, workerName, projectName, tasksString) 
   } catch (e) {
     console.error("Erro ao enviar WhatsApp: " + e.message);
   }
+}
+
+function getWorkerDashboardJobs(workerNameOrId) {
+    // Gets both Macro Jobs and Micro Tasks for the worker dashboard
+    try {
+        const workerDataResult = getWorkerAllocations();
+        if (!workerDataResult.success) {
+            return { 
+                success: true, 
+                microTasks: [{
+                   atividade: "ERROR IN ALLOCATIONS",
+                   area: "Msg: " + workerDataResult.message,
+                   obraId: "ERROR",
+                   nomeObra: "ERROR",
+                   morada: "getWorkerAllocations failed",
+                   localidade: ""
+                }], 
+                todayJobs: [], 
+                isLeader: false 
+            };
+        }
+        
+        const workerData = workerDataResult.data;
+        let microTasks = [];
+        let todayJobs = [];
+        let isLeader = false;
+        
+        // Find by exact name OR ID
+        let targetId = workerNameOrId;
+        const colabSheet = SpreadsheetApp.openById("186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E").getSheetByName("DB-Colaboradores");
+        let allWorkers = [];
+        
+        if (colabSheet) {
+            const cData = colabSheet.getDataRange().getValues();
+            for (let i = 1; i < cData.length; i++) {
+                let cId = String(cData[i][0]).trim();
+                let cName = String(cData[i][1]).trim();
+                allWorkers.push({ id: cId, name: cName });
+                
+                // If it's an exact match or first name match (e.g. "Luis" matches "Luis Gomes")
+                if (cName === workerNameOrId || cName.split(' ')[0] === workerNameOrId) {
+                    targetId = cId;
+                }
+            }
+        }
+        
+        // Let's aggregate tasks from ANY key that could possibly refer to this worker!
+        // E.g. "COLAB-001", "Luis Gomes Machado", or "Luis"
+        let matchedKeys = [targetId, workerNameOrId];
+        
+        // If we found a full name match, also include the full name as a key just in case
+        allWorkers.forEach(w => {
+            if (w.id === targetId || w.name.split(' ')[0] === workerNameOrId) {
+                matchedKeys.push(w.name);
+                matchedKeys.push(w.name.split(' ')[0]);
+            }
+        });
+        
+        // Remove duplicates
+        matchedKeys = [...new Set(matchedKeys)];
+        
+        
+        let availableKeys = Object.keys(workerData);
+        
+        matchedKeys.forEach(key => {
+            let foundData = workerData[key];
+            if (foundData) {
+                if (foundData.micro_tasks) microTasks = microTasks.concat(foundData.micro_tasks);
+                if (foundData.macro_jobs) todayJobs = todayJobs.concat(foundData.macro_jobs);
+            }
+        });
+        
+        // Debugging info
+        if (microTasks.length === 0 && todayJobs.length === 0) {
+           microTasks.push({
+               atividade: "DEBUG: " + workerNameOrId,
+               area: "Keys: " + availableKeys.join(", ").substring(0, 100),
+               obraId: "DEBUG",
+               nomeObra: "DEBUG",
+               morada: "Debug Info",
+               localidade: ""
+           });
+        }
+
+        
+        if (todayJobs.length > 0) {
+            isLeader = true;
+        }
+        
+        return {
+            success: true,
+            microTasks: microTasks,
+            todayJobs: todayJobs,
+            isLeader: isLeader
+        };
+    } catch(e) {
+        return { success: false, message: e.message };
+    }
 }

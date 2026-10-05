@@ -1230,7 +1230,7 @@ function loadVistoriaForm(fase, workType, savedAnswers = null) {
                     if (isReadOnly) {
                         inputHtml = `<div style="${baseStyle} color: #555; font-size: 13px;">📷 Anexos fotográficos na Galeria</div>`;
                     } else {
-                        inputHtml = `<input type="file" accept="image/*" class="vistoria-chk-input" data-pergunta="${item.pergunta}" style="${baseStyle}" ${disabledProp}>`;
+                        inputHtml = `<input type="file" accept="image/jpeg, image/png, image/jpg" class="vistoria-chk-input" data-pergunta="${item.pergunta}" style="${baseStyle}" ${disabledProp}>`;
                     }
                 } 
                 // 6️⃣ TEXTO LIVRE (Fallback)

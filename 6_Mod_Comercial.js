@@ -1208,9 +1208,38 @@ function getPipelineData() {
       "Em Aprovação Interna", "Aprovados"
     ];
     
+    // 🚀 THE CROSS-REFERENCE SHIELD: Find all Obras that are in production
+    const ssObras = SpreadsheetApp.openById("186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
+    const sheetObras = ssObras.getSheetByName("DB-Obras");
+    const dataObras = sheetObras.getDataRange().getValues();
+    
+    let activeInProductionSet = new Set(); // Stores PC refs that are truly in production (not just adjudicadas)
+    let concluidasSet = new Set(); // Stores PC refs that are strictly Concluída/Terminada
+    
+    for(let k=1; k<dataObras.length; k++) {
+        let opc = String(dataObras[k][4]).trim();
+        let oproj = String(dataObras[k][2]).trim().toLowerCase();
+        let oest = String(dataObras[k][20]).trim().toLowerCase();
+        
+        let inProd = false;
+        if (oest && oest !== "adjudicadas" && oest !== "adjudicada" && oest !== "auto inicial") {
+            inProd = true;
+        }
+        
+        if (inProd) {
+            if(opc) activeInProductionSet.add(opc);
+            if(oproj) activeInProductionSet.add(oproj);
+        }
+        
+        if(oest.includes("conclu") || oest.includes("terminada")) {
+            if(opc) concluidasSet.add(opc);
+            if(oproj) concluidasSet.add(oproj);
+        }
+    }
+
     const allowedComercial = [
       "A aguardar proposta", "Em Estudo Comercial", "Enviadas", 
-      "Eminentes", "Adjudicadas", "Rejeitadas"
+      "Eminentes", "Adjudicadas", "Rejeitadas", "Ganha", "Terminada", "Concluída", "Auto Inicial", "Em Preparação", "Em Execução"
     ];
 
     // 1. FETCH COMMERCIAL CARDS (From Pipeline Sheet)
@@ -1218,7 +1247,11 @@ function getPipelineData() {
       let r = data[i];
       let pc = String(r[4] || "").trim();
       let projetoName = String(r[5] || "").trim();
-      let rawEstado = String(r[8] || "").trim(); 
+      let rawEstado = String(r[8] || "").trim();
+      let pcKey = pc;
+      let isConcluida = concluidasSet.has(pcKey) || concluidasSet.has(projetoName.toLowerCase());
+      let inProduction = activeInProductionSet.has(pcKey) || activeInProductionSet.has(projetoName.toLowerCase());
+       
       
       // 🚀 THE FIX: Read the Parent PRJ- ID from Column V (Index 21)
       let idProjeto = r.length > 21 ? String(r[21] || "").trim() : "";
@@ -1231,7 +1264,7 @@ function getPipelineData() {
             activeProjects.add(projetoName.toLowerCase());
         }
 
-        if (allowedComercial.includes(rawEstado) || allowedOrcamentacao.includes(rawEstado)) {
+        if (allowedComercial.includes(rawEstado) || allowedOrcamentacao.includes(rawEstado) || rawEstado === "Faturas por Emitir") {
           let safeDate = "";
           if (r[14]) {
             try {
@@ -1464,7 +1497,7 @@ function updatePipelineCard(payload) {
 }
 
 
-function processAdjudicationFromApp(sheet, row, targetPc) {
+function processAdjudicationFromApp(sheet, row, targetPc, dStart, dEnd) {
   const lock = LockService.getScriptLock();
   
   try {
@@ -1528,29 +1561,29 @@ function processAdjudicationFromApp(sheet, row, targetPc) {
     // 🚀 THE FIX: Exactly 24 elements mapped to the 24 DB-Obras headers!
     obrasSheet.appendRow([
       uniqueId,               // 1: ID_Obra
-      "",                     // 2: priority
-      clientName,             // 3: Cliente
-      projectName,            // 4: Nome do Projeto
-      pcFullString,           // 5: PC Referência
-      obraNo,                 // 6: Obra No
-      zona,                   // 7: Zona
-      "",                     // 8: Distrito (Empty, was pushing Localidade here by mistake!)
-      clientLocalidade,       // 9: Localidade
-      dateFormatted,          // 10: Data Adjudicação
-      "Aguardando Preparação",// 11: Estado Logística
-      "Pendente Assignação",  // 12: Estado Planeamento
-      "Pend. Empresa",        // 13: Estado SISO
-      "",                     // 14: Encarregado
-      "",                     // 15: Oficial
-      "",                     // 16: Prev Inicio
-      "",                     // 17: Data Inicio
-      "",                     // 18: Prev Conclusão
-      "",                     // 19: Data Conclusão
-      "0%",                   // 20: % Progresso
-      initialKanbanStatus,    // 21: Estado Financeiro Kanban
-      "",                     // 22: GPS Obra
-      "Nova Adjudicação",     // 23: Observações
-      ""                      // 24: Link Termo Entrega
+      "Público",              // 2: Visibilidade
+      projectName,            // 3: Projeto
+      clientName,             // 4: Cliente
+      targetPc,               // 5: Ref_Proposta
+      clientLocalidade,       // 6: Localidade
+      "",                     // 7: Área
+      "",                     // 8: Latitude
+      "",                     // 9: Longitude
+      "",                     // 10: Raio
+      "Normal",               // 11: Tipo_Trabalho
+      "Planeamento",          // 12: Fase_Obra
+      "",                     // 13: Encarregado
+      "",                     // 14: Equipa
+      dStart ? dStart : "",   // 15: Prev_Inicio
+      "",                     // 16: Hora_Inicio
+      dEnd ? dEnd : "",       // 17: Prev_Fim
+      "",                     // 18: Hora_Fim
+      "",                     // 19: Notas_Gerais
+      now,                    // 20: Timestamp
+      "Planeado",             // 21: Estado_Backend
+      "Desconhecido",         // 22: Coord_Obra
+      "",                     // 23: Coord_Prj
+      ""                      // 24: Extra
     ]);
 
     // CREATE DB-LOCATIONS INVENTORY WAREHOUSE
@@ -5573,7 +5606,7 @@ function getPropostaDetailsForPortal(pcId) {
   }
 }
 
-function processClientAdjudication(pcId, pTerms, bFlow) {
+function processClientAdjudication(pcId, pTerms, bFlow, dStart, dEnd) {
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(15000);
@@ -5633,7 +5666,7 @@ function processClientAdjudication(pcId, pTerms, bFlow) {
         SpreadsheetApp.flush(); 
         
         if (typeof processAdjudicationFromApp === 'function') {
-            processAdjudicationFromApp(pipeSheet, targetRow, searchId);
+            processAdjudicationFromApp(pipeSheet, targetRow, searchId, dStart, dEnd);
         }
     }
 

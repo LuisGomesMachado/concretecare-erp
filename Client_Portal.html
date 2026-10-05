@@ -127,7 +127,20 @@
           <div id="dynamic-payment-terms"></div>
           <br>
 
-          <div class="section-title"><span class="material-symbols-outlined">receipt_long</span> 2. Procedimento de Faturação Inicial</div>
+          
+          <div class="section-title"><span class="material-symbols-outlined">calendar_month</span> 2. Datas Solicitadas de Intervenção</div>
+          <div style="display: flex; gap: 20px; background: white; padding: 20px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 25px;">
+              <div style="flex: 1;">
+                  <label style="font-weight: bold; color: #475569; font-size: 14px; margin-bottom: 5px; display: block;">Data de Início Prevista</label>
+                  <input type="date" id="portal-data-inicio" onchange="checkFormCompletion()" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: inherit;">
+              </div>
+              <div style="flex: 1;">
+                  <label style="font-weight: bold; color: #475569; font-size: 14px; margin-bottom: 5px; display: block;">Data de Fim Prevista</label>
+                  <input type="date" id="portal-data-fim" onchange="checkFormCompletion()" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: inherit;">
+              </div>
+          </div>
+
+          <div class="section-title"><span class="material-symbols-outlined">receipt_long</span> 3. Procedimento de Faturação Inicial</div>
           
           <label class="terms-box" onclick="selectRadioGroup(this, 'billing_flow')">
             <input type="radio" name="billing_flow" value="fatura_direta">
@@ -278,12 +291,17 @@
     function checkFormCompletion() {
       const pTerms = document.querySelector('input[name="payment_terms"]:checked');
       const bFlow = document.querySelector('input[name="billing_flow"]:checked');
-      document.getElementById('btn-submit').disabled = !(pTerms && bFlow);
+      const dStart = document.getElementById('portal-data-inicio').value;
+      const dEnd = document.getElementById('portal-data-fim').value;
+      
+      document.getElementById('btn-submit').disabled = !(pTerms && bFlow && dStart && dEnd);
     }
 
     function submitAdjudicacao() {
       const pTerms = document.querySelector('input[name="payment_terms"]:checked').value;
       const bFlow = document.querySelector('input[name="billing_flow"]:checked').value;
+      const dStart = document.getElementById('portal-data-inicio').value;
+      const dEnd = document.getElementById('portal-data-fim').value;
 
       const btn = document.getElementById('btn-submit');
       btn.innerHTML = `<div style="display:inline-block; width: 16px; height: 16px; border: 3px solid rgba(255,255,255,0.3); border-top: 3px solid white; border-radius: 50%; animation: spin 1s linear infinite; vertical-align: text-bottom; margin-right: 8px;"></div> A Processar...`;
@@ -309,7 +327,7 @@
         alert("Erro de Servidor: " + err.message);
         btn.innerText = "Confirmar Dados de Faturação";
         btn.disabled = false;
-      }).processClientAdjudication(propostaId, pTerms, bFlow); 
+      }).processClientAdjudication(propostaId, pTerms, bFlow, dStart, dEnd); 
     }
   </script>
 </body>

@@ -44,23 +44,28 @@ window.addItemRow = function() {
     let options = '<option value="">-- Escreva para Pesquisar... --</option>' + productsHTML + toolsHTML + othersHTML; 
     
     tr.innerHTML = `
-        <td><select class="item-select" style="width:100%; padding:8px;" onchange="
-            const id = this.value; 
-            const it = typeof globalItems !== 'undefined' ? globalItems.find(x => x.id === id) : null; 
-            const row = this.closest('tr'); 
-            if(it) { 
-                row.querySelector('.item-un').value = it.un || it.unit || ''; 
-                row.querySelector('.item-qty').focus(); 
-            } else { 
-                row.querySelector('.item-un').value = ''; 
-            }
-        ">${options}</select></td>
+        <td><select class="item-select" style="width:100%; padding:8px;" onchange="handleArmazemItemSelectChange(this)">${options}</select></td>
         <td><input type="number" class="item-qty" style="width:100%; padding:8px; text-align:center;" min="0.01" step="0.01"></td>
         <td><input type="text" class="item-un" style="width:100%; padding:8px; background:#e9ecef; text-align:center;" readonly></td>
         <td style="text-align:center;"><button type="button" class="btn-primary" style="background:#dc3545; padding:5px 10px;" onclick="this.closest('tr').remove()">X</button></td>
     `; 
     
     tbody.appendChild(tr); 
+};
+
+window.handleArmazemItemSelectChange = function(selectEl) {
+    const id = selectEl.value;
+    const it = typeof globalItems !== 'undefined' ? globalItems.find(x => x.id === id) : null;
+    const row = selectEl.closest('tr');
+    if (!row) return;
+    const unEl = row.querySelector('.item-un');
+    const qtyEl = row.querySelector('.item-qty');
+    if (it) {
+        if (unEl) unEl.value = it.un || it.unit || '';
+        if (qtyEl) qtyEl.focus();
+    } else {
+        if (unEl) unEl.value = '';
+    }
 };
 // --- END GUIA FIX ---
 

@@ -4062,7 +4062,10 @@ function switchPipelineTab(tab) {
                 dataContacto: card.dataContacto,
                 dataModificacao: card.dataModificacao,
                 urgente: card.urgente === true || String(card.urgente).toLowerCase() === "true", // 🚀 NEW
-                suspenso: card.suspenso === true || String(card.suspenso).toLowerCase() === "true", // 🚀 NEW
+                suspenso: card.suspenso === true || String(card.suspenso).toLowerCase() === "true",
+                isConcluida: card.isConcluida,
+                inProduction: card.inProduction,
+                pc: card.pc,
                 biddingEntities: [entityCard] // Start the stack
             };
             groupedData.push(projectMap[groupKey]);
@@ -4079,6 +4082,9 @@ function switchPipelineTab(tab) {
             // 🚀 NEW: If any child bid is urgent/suspended, the Master Card inherits it
             if (card.urgente === true || String(card.urgente).toLowerCase() === "true") projectMap[groupKey].urgente = true;
             if (card.suspenso === true || String(card.suspenso).toLowerCase() === "true") projectMap[groupKey].suspenso = true;
+            if (card.isConcluida) projectMap[groupKey].isConcluida = true;
+            if (card.inProduction) projectMap[groupKey].inProduction = true;
+            if (card.pc) projectMap[groupKey].pc = card.pc;
         }
     });
 
@@ -4161,6 +4167,13 @@ function renderKanbanBoard(highlightPC = null) {
                return est === "Aprovados";
            }
            
+           if (col.id === "Adjudicadas" && activePipelineTab === 'comercial') {
+               // Normal cleanup
+               if (x.isConcluida) return false;
+               if (x.inProduction) return false;
+               
+               return est === "Adjudicadas" || est === "Ganha" || est === "Auto Inicial" || est === "Em Execução" || est === "Faturas por Emitir";
+           }
            if (col.id === "A aguardar proposta" && activePipelineTab === 'comercial') {
                return est === "A aguardar proposta" || est === "Aprovados";
            }
@@ -9045,19 +9058,6 @@ function aprovarEnviarOrcamento() {
 }
 
 function executarAprovacaoOrcamento(pcNumber) {
-  // 🚀 THE FIX: Brute-force the loader to the absolute front of the screen
-  const loader = document.getElementById('loader');
-  if (loader) {
-      document.body.appendChild(loader); // Rips it out and puts it at the end of the body
-      loader.style.setProperty('z-index', '2147483647', 'important');
-      loader.style.display = 'flex';
-  }
-  
-  const loaderText = document.getElementById('loader-text');
-  if (loaderText) {
-      loaderText.innerText = "A trancar orçamento técnico...";
-  }
-
   let finalPcNumber = pcNumber;
   const clientElem = document.getElementById('novo-orc-cliente');
   const clienteSelecionado = (clientElem && clientElem.value) ? clientElem.value : "Cliente Desconhecido";
@@ -9083,6 +9083,19 @@ function executarAprovacaoOrcamento(pcNumber) {
   payload.pcNumber = finalPcNumber; 
 
   tratarMismatchEContinuar(payload, () => {
+      // 🚀 THE FIX: Brute-force the loader to the absolute front of the screen
+      const loader = document.getElementById('loader');
+      if (loader) {
+          document.body.appendChild(loader); // Rips it out and puts it at the end of the body
+          loader.style.setProperty('z-index', '2147483647', 'important');
+          loader.style.display = 'flex';
+      }
+      
+      const loaderText = document.getElementById('loader-text');
+      if (loaderText) {
+          loaderText.innerText = "A trancar orçamento técnico...";
+      }
+
       google.script.run.withSuccessHandler(resSave => {
         if (loader) loader.style.display = 'none';
         if (resSave.success) {

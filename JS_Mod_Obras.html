@@ -3,7 +3,10 @@
 // =========================================================
     // TERRENO (MOBILE APP TRACKING)
     // =========================================================
-        estadoTerreno = JSON.parse(localStorage.getItem('cc_terreno_state')) || null; 
+        var estadoTerreno = null;
+try {
+  estadoTerreno = JSON.parse(localStorage.getItem('cc_terreno_state'));
+} catch(e) {} 
     var terrenoTimerInterval = null;
 
 
@@ -47,7 +50,7 @@ function renderTeamDashboard(data) {
     if (tabHoje) tabHoje.style.display = 'none';
     if (tabProx) tabProx.style.display = 'none';
     
-    if (title) title.innerText = "Ordem de Serviço: " + data.obra.nome;
+    if (title) title.innerHTML = `<button onclick="navigateTo('dashboard')" style="background:none; border:none; color:#0056b3; font-size:16px; cursor:pointer; padding:0; margin-right:10px;"><span class="material-symbols-outlined" style="vertical-align:middle;">arrow_back</span> Voltar</button> Ordem de Serviço: ` + data.obra.nome;
     
     // Calculate Status Badge
     let statusColor = "#28a745";
@@ -62,27 +65,34 @@ function renderTeamDashboard(data) {
         </div>
     `;
 
-    let html = `
-        <div style="background:#fff; padding:20px; border-radius:8px; border:1px solid #ddd; margin-bottom:20px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-            <h4 style="margin-top:0; color:#0056b3; border-bottom:2px solid #eee; padding-bottom:10px;">
-                <span class="material-symbols-outlined" style="vertical-align:middle;">groups</span> Equipa Presente Hoje
-            </h4>
-            <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom: 5px;">
-    `;
+    const isLeader = localStorage.getItem('cc_is_leader') === "sim";
+    const myName = localStorage.getItem('cc_user_nome') || "";
 
-    if (data.team.length === 0) {
-        html += `<span style="color:#dc3545; font-size:13px; font-weight:bold;">Nenhum colaborador registou entrada nesta obra hoje.</span>`;
-    } else {
-        data.team.forEach(worker => {
-            html += `<span style="background:#eef5f9; color:#0056b3; padding:6px 12px; border-radius:20px; font-size:13px; font-weight:bold; border:1px solid #b8daff;">👷 ${worker}</span>`;
-        });
+    let html = ``;
+
+    if (isLeader) {
+        html += `
+            <div style="background:#fff; padding:20px; border-radius:8px; border:1px solid #ddd; margin-bottom:20px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+                <h4 style="margin-top:0; color:#0056b3; border-bottom:2px solid #eee; padding-bottom:10px;">
+                    <span class="material-symbols-outlined" style="vertical-align:middle;">groups</span> Equipa Presente Hoje
+                </h4>
+                <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom: 5px;">
+        `;
+
+        if (data.team.length === 0) {
+            html += `<span style="color:#dc3545; font-size:13px; font-weight:bold;">Nenhum colaborador registou entrada nesta obra hoje.</span>`;
+        } else {
+            data.team.forEach(worker => {
+                html += `<span style="background:#eef5f9; color:#0056b3; padding:6px 12px; border-radius:20px; font-size:13px; font-weight:bold; border:1px solid #b8daff;">👷 ${worker}</span>`;
+            });
+        }
+        html += `</div></div>`;
     }
-    html += `</div></div>`;
 
     html += `
         <div style="background:#fff; padding:20px; border-radius:8px; border:1px solid #ddd; margin-bottom:20px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
             <h4 style="margin-top:0; color:#fd7e14; border-bottom:2px solid #eee; padding-bottom:10px;">
-                <span class="material-symbols-outlined" style="vertical-align:middle;">assignment</span> Tarefas e Objetivos
+                <span class="material-symbols-outlined" style="vertical-align:middle;">assignment</span> ${isLeader ? 'Tarefas da Equipa' : 'Minhas Tarefas'}
             </h4>
     `;
 
@@ -97,7 +107,12 @@ function renderTeamDashboard(data) {
             tasksByWorker[w].push(t);
         });
 
+        let hasVisibleTasks = false;
+
         Object.keys(tasksByWorker).forEach(worker => {
+            if (!isLeader && worker !== myName && worker !== "Equipa Geral") return;
+            hasVisibleTasks = true;
+
             let isPresent = data.team.includes(worker) || worker === "Equipa Geral";
             let opacity = isPresent ? "1" : "0.6";
             let badge = isPresent ? "" : `<span style="color:#dc3545; font-size:11px; margin-left:10px;">(Ausente)</span>`;
@@ -117,14 +132,24 @@ function renderTeamDashboard(data) {
                             <strong style="color:#0056b3; font-size:14px;">${t.atividade}</strong><br>
                             <span style="color:#666; font-size:12px;">📍 ${t.area} | 🎯 Objetivo: <b style="color:#28a745;">${t.qty} ${t.un}</b></span>
                         </div>
-                        <button class="btn-primary" style="background:#28a745; padding:8px 15px; font-size:12px;" onclick="prepareToStartTaskTeam('${t.atividade}', '${t.area}', '${worker}')">
-                            ▶ Iniciar
-                        </button>
-                    </div>
                 `;
+                
+                if (isLeader && !t.temFotoInicial) {
+                    html += `
+                        <button class="btn-primary" style="background:#17a2b8; padding:8px 12px; font-size:12px;" onclick="takeInitialPhoto('${t.atividade}', '${t.area}')">
+                            📸 Tirar Foto Antes
+                        </button>
+                    `;
+                }
+                
+                html += `</div>`;
             });
             html += `</div></div>`;
         });
+
+        if (!hasVisibleTasks) {
+            html += `<p style="color:#888; font-size:13px;">Não tem nenhuma tarefa específica atribuída a si nesta obra.</p>`;
+        }
     }
     html += `</div>`;
 
@@ -132,30 +157,29 @@ function renderTeamDashboard(data) {
     html += `
         <div style="background:#fff; padding:25px 20px; border-radius:8px; border:1px solid #ddd; text-align:center; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
             <span class="material-symbols-outlined" style="font-size:48px; color:#6f42c1;">fact_check</span>
-            <h3 style="margin:10px 0; color:#333;">Fim do Dia (Diário de Obra)</h3>
-            <p style="color:#666; font-size:14px; margin-bottom:20px;">Registe a produção individual de cada membro da sua equipa, anote os materiais gastos, capture a foto final e valide a Saída.</p>
+            <h3 style="margin:10px 0; color:#333;">${isLeader ? 'Verificação Fim do Dia' : 'Registo Fim do Dia'}</h3>
+            <p style="color:#666; font-size:14px; margin-bottom:20px;">${isLeader ? 'Valide o trabalho da sua equipa e anote os materiais.' : 'Registe o seu trabalho e a quantidade produzida.'}</p>
             <button onclick="openDiarioDeObraKiosk()" style="background:#6f42c1; color:#fff; border:none; padding:15px; border-radius:5px; font-weight:bold; font-size:16px; width:100%; cursor:pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: 0.2s;">
-                📝 INICIAR DIÁRIO E SAÍDAS
+                📝 REGISTAR E DAR SAÍDA
             </button>
         </div>
     `;
 
     if (containerHoje) containerHoje.innerHTML = html;
 }
-
 // 🚀 NEW: Replaces prepareToStartTask to handle the Team Dashboard flow
 function prepareToStartTaskTeam(atividade, area, worker) {
     pendingStartTask = {
         obraId: window.currentTerrenoObraId,
         obraNome: window.currentTerrenoObraName,
         atividade: atividade,
-        zona: area,
+        area: area,
         nome: worker === "Equipa Geral" ? (localStorage.getItem('cc_user_nome') || "Equipa") : worker,
         estado: "Por Iniciar"
     };
     selectedFotoFile = null; 
     
-    let modalHtml = "<div style='text-align:center;'><h3 style='color:#0056b3; margin-top:0;'>Iniciar: " + atividade + "</h3><p style='color:#666; font-size:14px;'>Tire uma foto do estado inicial (Antes) da área <b>" + area + "</b>.</p><input type='file' id='input-camera' accept='image/*' capture='environment' style='display:none;' onchange='handleFotoSelection(this)'><input type='file' id='input-gallery' accept='image/*' style='display:none;' onchange='handleFotoSelection(this)'><div style='display: flex; gap: 10px; margin: 15px 0;'><button class='btn-primary' style='flex: 1; padding: 12px; font-size: 14px; background: #17a2b8;' onclick='document.getElementById(\"input-camera\").click()'>📸 Tirar Foto</button><button class='btn-secondary' style='flex: 1; padding: 12px; font-size: 14px; border: 2px solid #17a2b8; color: #17a2b8;' onclick='document.getElementById(\"input-gallery\").click()'>🖼️ Galeria</button></div><div id='foto-preview-container' style='display:none; margin-bottom: 15px; background: #f8f9fa; padding: 10px; border-radius: 8px;'><span style='font-size:12px; color:#28a745; font-weight:bold;'>✅ Foto registada:</span><br><img id='foto-preview-img' style='max-height: 120px; border-radius: 4px; border: 1px solid #ccc; margin-top: 5px;'></div><button class='btn-primary' style='background:#ffc107; color:#333; width:100%; padding:15px; font-size:16px; font-weight:bold;' onclick='executeStartTask()'>Começar a Trabalhar ⏱️</button></div>";
+    let modalHtml = "<div style='text-align:center;'><h3 style='color:#0056b3; margin-top:0;'>Iniciar: " + atividade + "</h3><p style='color:#666; font-size:14px;'>Tire uma foto do estado inicial (Antes) da área <b>" + area + "</b>.</p><input type='file' id='input-camera' accept='image/jpeg, image/png, image/jpg' capture='environment' style='display:none;' onchange='handleFotoSelection(this)'><input type='file' id='input-gallery' accept='image/jpeg, image/png, image/jpg' style='display:none;' onchange='handleFotoSelection(this)'><div style='display: flex; gap: 10px; margin: 15px 0;'><button class='btn-primary' style='flex: 1; padding: 12px; font-size: 14px; background: #17a2b8;' onclick='document.getElementById(\"input-camera\").click()'>📸 Tirar Foto</button><button class='btn-secondary' style='flex: 1; padding: 12px; font-size: 14px; border: 2px solid #17a2b8; color: #17a2b8;' onclick='document.getElementById(\"input-gallery\").click()'>🖼️ Galeria</button></div><div id='foto-preview-container' style='display:none; margin-bottom: 15px; background: #f8f9fa; padding: 10px; border-radius: 8px;'><span style='font-size:12px; color:#28a745; font-weight:bold;'>✅ Foto registada:</span><br><img id='foto-preview-img' style='max-height: 120px; border-radius: 4px; border: 1px solid #ccc; margin-top: 5px;'></div><button class='btn-primary' style='background:#ffc107; color:#333; width:100%; padding:15px; font-size:16px; font-weight:bold;' onclick='executeStartTask()'>Começar a Trabalhar ⏱️</button></div>";
 
     openModal("📸 Registo Obrigatório", modalHtml);
 }
@@ -207,6 +231,61 @@ function openDiarioDeObraKiosk() {
     }).getPontoDropdownData();
 }
 
+function takeInitialPhoto(atividade, area) {
+    pendingStartTask = {
+        obraId: window.currentTerrenoObraId,
+        obraName: window.currentTerrenoObraName,
+        atividade: atividade,
+        area: area,
+        nome: localStorage.getItem('cc_user_nome') || "Equipa",
+        cargo: "Encarregado",
+        fotoAntes: ""
+    };
+    
+    let modalHtml = "<div style='text-align:center;'><h3 style='color:#0056b3; margin-top:0;'>Foto Inicial: " + atividade + "</h3><p style='color:#666; font-size:14px;'>Tire uma foto do estado inicial (Antes) da área <b>" + area + "</b>.</p><input type='file' id='input-camera' accept='image/jpeg, image/png, image/jpg' capture='environment' style='display:none;' onchange='handleFotoSelection(this)'><input type='file' id='input-gallery' accept='image/jpeg, image/png, image/jpg' style='display:none;' onchange='handleFotoSelection(this)'><div style='display: flex; gap: 10px; margin: 15px 0;'><button class='btn-primary' style='flex: 1; padding: 12px; font-size: 14px; background: #17a2b8;' onclick='document.getElementById(\"input-camera\").click()'>📸 Tirar Foto</button><button class='btn-secondary' style='flex: 1; padding: 12px; font-size: 14px; border: 2px solid #17a2b8; color: #17a2b8;' onclick='document.getElementById(\"input-gallery\").click()'>🖼️ Galeria</button></div><div id='foto-preview-container' style='display:none; margin-bottom: 15px; background: #f8f9fa; padding: 10px; border-radius: 8px;'><span style='font-size:12px; color:#28a745; font-weight:bold;'>✅ Foto registada:</span><br><img id='foto-preview-img' style='max-height: 120px; border-radius: 4px; border: 1px solid #ccc; margin-top: 5px;'></div><button class='btn-primary' style='background:#ffc107; color:#333; width:100%; padding:15px; font-size:16px; font-weight:bold;' onclick='submitInitialPhoto()'>Guardar Foto Inicial ✅</button></div>";
+    openModal("📸 Foto de Início", modalHtml);
+}
+
+function submitInitialPhoto() {
+    if(!selectedFotoFile) return alert("Por favor, tire ou selecione uma foto.");
+    document.getElementById('loader').style.display = 'flex';
+    document.getElementById('loader-text').innerText = "A guardar foto inicial...";
+    
+    let reader = new FileReader();
+    reader.onload = function(e) {
+        pendingStartTask.fotoAntes = e.target.result;
+        google.script.run.withSuccessHandler(r => {
+            document.getElementById('loader').style.display = 'none';
+            if(r.success) {
+                openModal("Sucesso", "Foto inicial registada com sucesso!");
+                loadTerreno(); // Reload the dashboard to refresh tasks
+            } else {
+                openModal("Erro", r.message);
+            }
+        }).withFailureHandler(err => {
+            document.getElementById('loader').style.display = 'none';
+            openModal("Erro", err.message);
+        }).startTaskRow(pendingStartTask);
+    };
+    reader.readAsDataURL(selectedFotoFile);
+}
+
+function updateDiarioFields() {
+    let concluido = document.getElementById('diario-concluido').value;
+    let descGroup = document.getElementById('diario-percent-group');
+    let percInput = document.getElementById('diario-percent');
+    let justGroup = document.getElementById('diario-justificacao-group');
+    let justInput = document.getElementById('diario-justificacao');
+    
+    if (concluido === "Não") {
+        descGroup.style.display = "block";
+        justGroup.style.display = "block";
+    } else {
+        descGroup.style.display = "none";
+        justGroup.style.display = "none";
+    }
+}
+
 function buildDiarioModal(activeObra, colabOptions) {
     // Prevent stacking multiple modals if the user clicks twice quickly
     let existingOverlay = document.getElementById('kiosk-diario-overlay');
@@ -219,28 +298,78 @@ function buildDiarioModal(activeObra, colabOptions) {
     
     let obraShort = activeObra.includes(' - ') ? activeObra.split(' - ')[0] : activeObra;
 
+    
+    const isLeader = localStorage.getItem('cc_is_leader') === "sim";
+    const myName = localStorage.getItem('cc_user_nome') || "";
+    
+    let colabField = `
+        <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">1. Colaborador a Registar (Saída):</label>
+        <select id="diario-colab" style="width:100%; padding:12px; margin-bottom:15px; border:1px solid #ccc; border-radius:5px; font-size:15px; background:#fff; outline:none;">
+            ${colabOptions}
+        </select>`;
+    
+    if (!isLeader) {
+        colabField = `<input type="hidden" id="diario-colab" value="${myName}">
+                      <p style="font-size:14px; font-weight:bold; color:#0056b3; background:#eef5f9; padding:10px; border-radius:5px; margin-bottom:15px;">Colaborador: ${myName}</p>`;
+    }
+
+    
+    let taskOptions = '<option value="">-- Selecione a Atividade --</option>';
+    if (window.erpData && window.erpData.teamDashboard && window.erpData.teamDashboard.tasks) {
+        window.erpData.teamDashboard.tasks.forEach(t => {
+            if (!isLeader) {
+                if (t.oficial !== myName && t.oficial !== "Equipa Geral" && t.oficial !== "") return;
+            }
+            taskOptions += `<option value="${t.atividade} (${t.area})">${t.atividade} - ${t.area}</option>`;
+        });
+    }
+
+    let atividadeField = `
+        <select id="diario-atividade" style="width:100%; padding:12px; margin-bottom:15px; border:1px solid #ccc; border-radius:5px; font-size:15px; background:#fff; outline:none;">
+            ${taskOptions}
+        </select>
+    `;
+
     overlay.innerHTML = `
         <div style="background:#fff; width:100%; max-width:500px; border-radius:10px; padding:20px; position:relative; margin-top:20px;">
             <button onclick="document.getElementById('kiosk-diario-overlay').remove()" style="position:absolute; right:15px; top:15px; background:none; border:none; font-size:28px; font-weight:bold; color:#888; cursor:pointer;">&times;</button>
             <h3 style="margin-top:0; color:#333; border-bottom:2px solid #fd7e14; padding-bottom:10px;">Registo de Produção</h3>
             <p style="font-size:13px; color:#666; margin-bottom:20px;">Obra: <strong style="color:#0056b3;">${obraShort}</strong></p>
 
-            <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">1. Colaborador a Registar (Saída):</label>
-            <select id="diario-colab" style="width:100%; padding:12px; margin-bottom:15px; border:1px solid #ccc; border-radius:5px; font-size:15px; background:#fff; outline:none;">
-                ${colabOptions}
+            ${colabField}
+
+            <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">${isLeader ? '2' : '1'}. Atividade / Tarefa:</label>
+            ${atividadeField}
+
+            <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">${isLeader ? '3' : '2'}. Tarefa Concluída?</label>
+            <select id="diario-concluido" onchange="updateDiarioFields()" style="width:100%; padding:12px; margin-bottom:15px; border:1px solid #ccc; border-radius:5px; font-size:15px; background:#fff; outline:none;">
+                <option value="Sim">Sim, Concluída a 100%</option>
+                <option value="Não">Não, ficou a meio</option>
             </select>
 
-            <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">2. Atividade / Tarefa:</label>
-            <input type="text" id="diario-atividade" placeholder="Ex: Reboco Parede Norte" style="width:100%; padding:12px; margin-bottom:15px; border:1px solid #ccc; border-radius:5px; font-size:15px; box-sizing:border-box; outline:none;">
+            <div id="diario-percent-group" style="display:none;">
+                <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">Percentagem de Conclusão (aprox):</label>
+                <select id="diario-percent" style="width:100%; padding:12px; margin-bottom:15px; border:1px solid #ccc; border-radius:5px; font-size:15px; background:#fff; outline:none;">
+                    <option value="10%">10%</option>
+                    <option value="25%">25%</option>
+                    <option value="50%">50%</option>
+                    <option value="75%">75%</option>
+                    <option value="90%">90%</option>
+                </select>
+            </div>
 
-            <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">3. Quantidade Produzida (com Unidade):</label>
-            <input type="text" id="diario-quantidade" placeholder="Ex: 25 m2" style="width:100%; padding:12px; margin-bottom:15px; border:1px solid #ccc; border-radius:5px; font-size:15px; box-sizing:border-box; outline:none;">
+            <div id="diario-justificacao-group" style="display:none;">
+                <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">Justificação / Motivo do Atraso:</label>
+                <textarea id="diario-justificacao" rows="2" placeholder="Faltou material, problema técnico, etc." style="width:100%; padding:12px; margin-bottom:15px; border:1px solid #ccc; border-radius:5px; font-size:14px; resize:vertical; box-sizing:border-box; outline:none;"></textarea>
+            </div>
 
-            <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">4. Materiais Consumidos:</label>
-            <textarea id="diario-materiais" rows="3" placeholder="Ex: 10 sacos de argamassa, 2 de cimento..." style="width:100%; padding:12px; margin-bottom:15px; border:1px solid #ccc; border-radius:5px; font-size:14px; resize:vertical; box-sizing:border-box; outline:none;"></textarea>
+            <div style="${isLeader ? 'display:block;' : 'display:none;'}">
+                <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">Materiais Consumidos:</label>
+                <textarea id="diario-materiais" rows="2" placeholder="Opcional. Ex: 10 sacos de cimento" style="width:100%; padding:12px; margin-bottom:15px; border:1px solid #ccc; border-radius:5px; font-size:14px; resize:vertical; box-sizing:border-box; outline:none;"></textarea>
+            </div>
 
-            <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">5. Foto Depois (Progresso):</label>
-            <input type="file" id="diario-foto" accept="image/*" capture="environment" style="width:100%; padding:10px; margin-bottom:25px; background:#f8f9fa; border:1px dashed #ccc; border-radius:5px; box-sizing:border-box; outline:none;">
+            <label style="font-weight:bold; font-size:14px; display:block; margin-bottom:5px; color:#444;">Foto Final / Progresso (Obrigatório se não concluída):</label>
+            <input type="file" id="diario-foto" accept="image/jpeg, image/png, image/jpg" capture="environment" style="width:100%; padding:10px; margin-bottom:25px; background:#f8f9fa; border:1px dashed #ccc; border-radius:5px; box-sizing:border-box; outline:none;">
 
             <button id="btn-submit-diario" onclick="submeterDiarioKiosk()" style="background:#28a745; color:#fff; border:none; padding:15px; border-radius:5px; font-weight:bold; font-size:16px; width:100%; cursor:pointer; transition: 0.3s; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
                 GRAVAR PRODUÇÃO E DAR SAÍDA
@@ -257,20 +386,38 @@ function buildDiarioModal(activeObra, colabOptions) {
 function submeterDiarioKiosk() {
     const colabEl = document.getElementById("diario-colab");
     const atividadeEl = document.getElementById("diario-atividade");
-    const quantidadeEl = document.getElementById("diario-quantidade");
+    const concluidoEl = document.getElementById("diario-concluido");
+    const percentEl = document.getElementById("diario-percent");
+    const justificacaoEl = document.getElementById("diario-justificacao");
     const materiaisEl = document.getElementById("diario-materiais");
     const fotoInput = document.getElementById("diario-foto");
     const btn = document.getElementById("btn-submit-diario");
 
+    const isLeader = localStorage.getItem('cc_is_leader') === "sim";
+
     let colab = colabEl ? colabEl.value : "";
     let atividade = atividadeEl ? atividadeEl.value.trim() : "";
-    let quantidade = quantidadeEl ? quantidadeEl.value.trim() : "";
+    let concluido = concluidoEl ? concluidoEl.value : "Sim";
+    let percentagem = concluido === "Sim" ? "100%" : (percentEl ? percentEl.value : "");
+    let justificacao = concluido === "Sim" ? "" : (justificacaoEl ? justificacaoEl.value.trim() : "");
     let materiais = materiaisEl ? materiaisEl.value.trim() : "";
 
-    if (!colab || !atividade || !quantidade) {
-        if (typeof openModal === 'function') openModal("Campos Obrigatórios", "Por favor, preencha o Colaborador, Atividade e Quantidade Produzida.");
-        else alert("Campos Obrigatórios: Por favor, preencha o Colaborador, Atividade e Quantidade Produzida.");
+    if (!colab || !atividade) {
+        if (typeof openModal === 'function') openModal("Campos Obrigatórios", "Por favor, preencha o Colaborador e a Atividade.");
+        else alert("Campos Obrigatórios: Por favor, preencha o Colaborador e a Atividade.");
         return;
+    }
+    
+    if (concluido === "Não" && (!fotoInput || !fotoInput.files || fotoInput.files.length === 0)) {
+        if (typeof openModal === 'function') openModal("Foto Obrigatória", "Como a tarefa não foi concluída, é obrigatório anexar uma foto do progresso atual.");
+        else alert("Como a tarefa não foi concluída, é obrigatório anexar uma foto do progresso atual.");
+        return;
+    }
+
+    if (concluido === "Não" && justificacao.length < 5) {
+         if (typeof openModal === 'function') openModal("Justificação Obrigatória", "Explique brevemente porque a tarefa não foi concluída (Falta de material, tempo, etc).");
+         else alert("Explique brevemente porque a tarefa não foi concluída.");
+         return;
     }
 
     if (btn) {
@@ -281,13 +428,17 @@ function submeterDiarioKiosk() {
 
     let encarregado = localStorage.getItem('cc_user_nome') || "Kiosk Genérico";
     let obra = window.currentTerrenoObraName || "";
+    
+    let dbStatus = concluido === "Sim" ? "Concluída" : ("Em Curso (" + percentagem + ")");
+    let notasFinais = justificacao ? ("Justificação Atraso: " + justificacao) : "";
 
     let payload = {
         colab: colab,
         obra: obra,
         atividade: atividade,
-        quantidade: quantidade,
+        quantidade: dbStatus, // Re-used to store State/Quantity info
         materiais: materiais,
+        notas: notasFinais,
         encarregado: encarregado,
         fotoBase64: ""
     };
@@ -303,7 +454,7 @@ function submeterDiarioKiosk() {
             if (btn) { 
                 btn.innerText = "GRAVAR PRODUÇÃO E DAR SAÍDA"; 
                 btn.disabled = false; 
-                btn.style.background = "#28a745"; 
+                btn.style.background = "#28a745";
             }
         };
         reader.readAsDataURL(fotoInput.files[0]);
@@ -355,7 +506,7 @@ function sendDiarioToBackend(payload, btnElement) {
         let btnWord = (pendingStartTask.estado === "Suspensa" || pendingStartTask.estado === "Em Curso") ? "Continuar a Trabalhar" : "Começar a Trabalhar";
         let estadoDaObra = actionWord === "Retomar" ? "atual" : "inicial (Antes)";
 
-        let modalHtml = "<div style='text-align:center;'><h3 style='color:#0056b3; margin-top:0;'>" + actionWord + ": " + pendingStartTask.atividade + "</h3><p style='color:#666; font-size:14px;'>Tire uma foto do estado " + estadoDaObra + " da área <b>" + pendingStartTask.zona + "</b>.</p><input type='file' id='input-camera' accept='image/*' capture='environment' style='display:none;' onchange='handleFotoSelection(this)'><input type='file' id='input-gallery' accept='image/*' style='display:none;' onchange='handleFotoSelection(this)'><div style='display: flex; gap: 10px; margin: 15px 0;'><button class='btn-primary' style='flex: 1; padding: 12px; font-size: 14px; background: #17a2b8;' onclick='document.getElementById(\"input-camera\").click()'>📸 Tirar Foto</button><button class='btn-secondary' style='flex: 1; padding: 12px; font-size: 14px; border: 2px solid #17a2b8; color: #17a2b8;' onclick='document.getElementById(\"input-gallery\").click()'>🖼️ Galeria</button></div><div id='foto-preview-container' style='display:none; margin-bottom: 15px; background: #f8f9fa; padding: 10px; border-radius: 8px;'><span style='font-size:12px; color:#28a745; font-weight:bold;'>✅ Foto registada:</span><br><img id='foto-preview-img' style='max-height: 120px; border-radius: 4px; border: 1px solid #ccc; margin-top: 5px;'></div><button class='btn-primary' style='background:#ffc107; color:#333; width:100%; padding:15px; font-size:16px; font-weight:bold;' onclick='executeStartTask()'>" + btnWord + " ⏱️</button></div>";
+        let modalHtml = "<div style='text-align:center;'><h3 style='color:#0056b3; margin-top:0;'>" + actionWord + ": " + pendingStartTask.atividade + "</h3><p style='color:#666; font-size:14px;'>Tire uma foto do estado " + estadoDaObra + " da área <b>" + pendingStartTask.zona + "</b>.</p><input type='file' id='input-camera' accept='image/jpeg, image/png, image/jpg' capture='environment' style='display:none;' onchange='handleFotoSelection(this)'><input type='file' id='input-gallery' accept='image/jpeg, image/png, image/jpg' style='display:none;' onchange='handleFotoSelection(this)'><div style='display: flex; gap: 10px; margin: 15px 0;'><button class='btn-primary' style='flex: 1; padding: 12px; font-size: 14px; background: #17a2b8;' onclick='document.getElementById(\"input-camera\").click()'>📸 Tirar Foto</button><button class='btn-secondary' style='flex: 1; padding: 12px; font-size: 14px; border: 2px solid #17a2b8; color: #17a2b8;' onclick='document.getElementById(\"input-gallery\").click()'>🖼️ Galeria</button></div><div id='foto-preview-container' style='display:none; margin-bottom: 15px; background: #f8f9fa; padding: 10px; border-radius: 8px;'><span style='font-size:12px; color:#28a745; font-weight:bold;'>✅ Foto registada:</span><br><img id='foto-preview-img' style='max-height: 120px; border-radius: 4px; border: 1px solid #ccc; margin-top: 5px;'></div><button class='btn-primary' style='background:#ffc107; color:#333; width:100%; padding:15px; font-size:16px; font-weight:bold;' onclick='executeStartTask()'>" + btnWord + " ⏱️</button></div>";
 
         openModal("📸 Registo Obrigatório", modalHtml);
     }
@@ -505,8 +656,8 @@ function sendDiarioToBackend(payload, btnElement) {
                 '</select>' +
 
                 '<label style="font-size:14px; font-weight:bold; display:block;">Foto do Estado Atual (Obrigatória):</label>' +
-                '<input type="file" id="finish-input-camera" accept="image/*" capture="environment" style="display:none;" onchange="handleFinishFotoSelection(this)">' +
-                '<input type="file" id="finish-input-gallery" accept="image/*" style="display:none;" onchange="handleFinishFotoSelection(this)">' +
+                '<input type="file" id="finish-input-camera" accept="image/jpeg, image/png, image/jpg" capture="environment" style="display:none;" onchange="handleFinishFotoSelection(this)">' +
+                '<input type="file" id="finish-input-gallery" accept="image/jpeg, image/png, image/jpg" style="display:none;" onchange="handleFinishFotoSelection(this)">' +
                 '<div style="display: flex; gap: 10px; margin: 10px 0;">' +
                     '<button class="btn-primary" style="flex: 1; padding: 10px; font-size: 14px; background: #17a2b8;" onclick="document.getElementById(' + "'finish-input-camera'" + ').click()">📸 Tirar Foto</button>' +
                     '<button class="btn-secondary" style="flex: 1; padding: 10px; font-size: 14px; border: 2px solid #17a2b8; color: #17a2b8;" onclick="document.getElementById(' + "'finish-input-gallery'" + ').click()">🖼️ Galeria</button>' +
@@ -534,8 +685,8 @@ function sendDiarioToBackend(payload, btnElement) {
                 '<label style="font-size:14px; font-weight:bold; margin-top:10px; display:block;">Notas (Opcional):</label>' +
                 '<input type="text" id="terr-suspend-notas" placeholder="Ocorrências finais..." style="width:100%; padding:10px; border-radius:4px; border:1px solid #ccc; margin-bottom:15px; box-sizing:border-box;">' +
                 '<label style="font-size:14px; font-weight:bold; display:block;">Foto do Trabalho Concluído (Obrigatória):</label>' +
-                '<input type="file" id="finish-input-camera" accept="image/*" capture="environment" style="display:none;" onchange="handleFinishFotoSelection(this)">' +
-                '<input type="file" id="finish-input-gallery" accept="image/*" style="display:none;" onchange="handleFinishFotoSelection(this)">' +
+                '<input type="file" id="finish-input-camera" accept="image/jpeg, image/png, image/jpg" capture="environment" style="display:none;" onchange="handleFinishFotoSelection(this)">' +
+                '<input type="file" id="finish-input-gallery" accept="image/jpeg, image/png, image/jpg" style="display:none;" onchange="handleFinishFotoSelection(this)">' +
                 '<div style="display: flex; gap: 10px; margin: 10px 0;">' +
                     '<button class="btn-primary" style="flex: 1; padding: 10px; font-size: 14px; background: #17a2b8;" onclick="document.getElementById(' + "'finish-input-camera'" + ').click()">📸 Tirar Foto</button>' +
                     '<button class="btn-secondary" style="flex: 1; padding: 10px; font-size: 14px; border: 2px solid #17a2b8; color: #17a2b8;" onclick="document.getElementById(' + "'finish-input-gallery'" + ').click()">🖼️ Galeria</button>' +
@@ -1012,8 +1163,8 @@ function sendDiarioToBackend(payload, btnElement) {
                 "<label style='font-size:14px; font-weight:bold; display:block;'>Notas (Opcional):</label>" +
                 "<input type='text' id='atc-suspend-notas' placeholder='Ocorrências finais...' style='width:100%; padding:10px; border-radius:4px; border:1px solid #ccc; margin-bottom:15px; box-sizing:border-box;'>" +
                 "<label style='font-size:14px; font-weight:bold; display:block;'>Foto do Trabalho (Obrigatória):</label>" +
-                "<input type='file' id='finish-input-camera' accept='image/*' capture='environment' style='display:none;' onchange='handleFinishFotoSelection(this)'>" +
-                "<input type='file' id='finish-input-gallery' accept='image/*' style='display:none;' onchange='handleFinishFotoSelection(this)'>" +
+                "<input type='file' id='finish-input-camera' accept='image/jpeg, image/png, image/jpg' capture='environment' style='display:none;' onchange='handleFinishFotoSelection(this)'>" +
+                "<input type='file' id='finish-input-gallery' accept='image/jpeg, image/png, image/jpg' style='display:none;' onchange='handleFinishFotoSelection(this)'>" +
                 "<div style='display: flex; gap: 10px; margin: 10px 0;'>" +
                     "<button class='btn-primary' style='flex: 1; padding: 10px; font-size: 14px; background: #17a2b8;' onclick='document.getElementById(\"finish-input-camera\").click()'>📸 Tirar Foto</button>" +
                     "<button class='btn-secondary' style='flex: 1; padding: 10px; font-size: 14px; border: 2px solid #17a2b8; color: #17a2b8;' onclick='document.getElementById(\"finish-input-gallery\").click()'>🖼️ Galeria</button>" +
@@ -1212,7 +1363,7 @@ function checkPontoUserStatus(nome) {
         .getUserStatus(nome);
     }
 
-    function logoutPontoUser() {
+    function oldLogoutPontoUser() {
       localStorage.removeItem("cc_nome"); localStorage.removeItem("cc_pin"); localStorage.removeItem("cc_cat");
       savedNome = ""; savedPin = ""; savedCat = "";
       document.getElementById("ponto-welcome-section").style.display = "none";
@@ -1536,6 +1687,9 @@ function checkPontoUserStatus(nome) {
     
     // --- 1. Memory Checker for Obras ---
     function loadObrasDashboard(forceRefresh = false) {
+    // removed alert
+    console.log('loadObrasDashboard Fired! forceRefresh=', forceRefresh);
+    console.log('loadObrasDashboard Fired! forceRefresh=', forceRefresh);
     if (forceRefresh) globalObrasData = []; 
 
     if (globalObrasData && globalObrasData.length > 0) {
@@ -1553,15 +1707,17 @@ function checkPontoUserStatus(nome) {
             globalObrasData = res.data;
             renderObrasKanban();
         } else {
-            document.getElementById('obras-kanban-container').innerHTML = `<h3 style="color:red; text-align:center; padding:40px; width:100%;">Erro: ${res ? res.message : "Sem dados do servidor."}</h3>`;
+            console.error('getObrasDashboardData returned error:', res);
+            document.getElementById('obras-kanban-container').innerHTML = `<h3 style="color:red; text-align:center; padding:40px; width:100%;">Erro: ${res ? res.message : "Sem dados do servidor."} <br><small>${res.stack || ""}</small></h3>`;
         }
     }).withFailureHandler(err => {
         document.getElementById('loader').style.display = 'none';
-        document.getElementById('obras-kanban-container').innerHTML = `<h3 style="color:red; text-align:center; padding:40px; width:100%;">Erro de Servidor: ${err.message}</h3>`;
+        document.getElementById('obras-kanban-container').innerHTML = `<h3 style="color:red; text-align:center; padding:40px; width:100%;">Erro de Servidor: ${err.message || JSON.stringify(err)}</h3>`;
     }).getObrasDashboardData();
 }
 
-    function renderObrasKanban(highlightPC = null) { 
+    function renderObrasKanban(highlightPC = null) {
+    console.log('renderObrasKanban Fired! Data length=', globalObrasData ? globalObrasData.length : 0); 
     if (typeof activePipelineTab !== 'undefined' && window.lastPipelineTab !== activePipelineTab) {
         window.kanbanColumnLimits = {};
         window.lastPipelineTab = activePipelineTab;
@@ -1577,7 +1733,8 @@ function checkPontoUserStatus(nome) {
         { id: "Em Execução", title: "3. Em Execução", color: "#0d6efd" },
         { id: "Termo Entrega p/ Executar", title: "4. Termo p/ Executar", color: "#fd7e14" },
         { id: "Termo Entrega Enviado", title: "5. Termo Enviado", color: "#6f42c1" },
-        { id: "Termo entrega Assinado", title: "6. Termo Assinado", color: "#28a745" }
+        { id: "Termo entrega Assinado", title: "6. Termo Assinado", color: "#28a745" },
+        { id: "Terminadas", title: "7. Terminadas / Concluídas", color: "#343a40" }
     ];
 
     let h = ''; 
@@ -1589,13 +1746,15 @@ function checkPontoUserStatus(nome) {
     displayColumns.forEach(displayCol => { 
         let c = globalObrasData.filter(x => {
             let rawEstado = String(x.estado).trim().toLowerCase();
-            let mappedColumn = "Em Execução"; 
+            let mappedColumn = "Em Execução";
+            if (rawEstado === "adjudicadas" || rawEstado === "adjudicada") mappedColumn = "Planeado"; // Make it visible somewhere if stuck 
             
             if (rawEstado.includes("preparação") || rawEstado.includes("planear")) mappedColumn = "Em preparação";
             else if (rawEstado.includes("planeado") || rawEstado.includes("planeamento")) mappedColumn = "Planeado";
             else if (rawEstado.includes("p/ executar") || rawEstado === "autos e entregas") mappedColumn = "Termo Entrega p/ Executar";
             else if (rawEstado.includes("enviado")) mappedColumn = "Termo Entrega Enviado";
             else if (rawEstado.includes("assinado")) mappedColumn = "Termo entrega Assinado";
+            else if (rawEstado.includes("terminada") || rawEstado.includes("concluída") || rawEstado.includes("concluida") || rawEstado.includes("pago") || rawEstado.includes("autos e entregas")) mappedColumn = "Terminadas";
             
             let matchStatus = (mappedColumn === displayCol.id);
             
@@ -1609,7 +1768,16 @@ function checkPontoUserStatus(nome) {
         }); 
         
         let ch = ''; 
-        let limit = window.kanbanColumnLimits[displayCol.title] || KANBAN_DEFAULT_LIMIT;
+        if (typeof window.kanbanColumnLimits === 'undefined') window.kanbanColumnLimits = {};
+        let limit = window.kanbanColumnLimits[displayCol.title] || (typeof KANBAN_DEFAULT_LIMIT !== 'undefined' ? KANBAN_DEFAULT_LIMIT : 20);
+        c.sort((a, b) => {
+            let aConc = String(a.estado).toLowerCase().includes("conclu") || String(a.estado).toLowerCase().includes("pago");
+            let bConc = String(b.estado).toLowerCase().includes("conclu") || String(b.estado).toLowerCase().includes("pago");
+            if (aConc && !bConc) return 1;
+            if (!aConc && bConc) return -1;
+            return 0;
+        });
+        
         let visibleCards = c.slice(0, limit);
         
         visibleCards.forEach(x => {
@@ -1620,6 +1788,7 @@ function checkPontoUserStatus(nome) {
             // Visual Badges
             let isGarantia = rawEstado.includes("garantia") || x.garantia === true;
             let isSuspenso = rawEstado.includes("suspens") || x.suspenso === true;
+            let isConcluida = rawEstado.includes("concluída") || rawEstado.includes("concluida") || rawEstado.includes("pago");
             
             let badgeHtml = "";
             let cardStyle = `border-left-color:${displayCol.color}; padding: 12px; margin-bottom: 10px; background-color: #fff; position: relative;`;
@@ -1627,6 +1796,13 @@ function checkPontoUserStatus(nome) {
             if (isSuspenso) {
                 badgeHtml += `<span style="background:#6c757d; color:white; padding:3px 6px; border-radius:4px; font-size:10px; font-weight:bold; margin-right:5px;">⏸️ SUSPENSO</span>`;
                 cardStyle += ` opacity: 0.7; filter: grayscale(60%); background-color: #f8f9fa;`;
+            }
+            if (rawEstado.includes("terminada")) {
+                badgeHtml += `<span style="background:#6c757d; color:white; padding:3px 6px; border-radius:4px; font-size:10px; font-weight:bold; margin-right:5px;">✅ TERMINADA</span>`;
+            }
+            if (isConcluida) {
+                badgeHtml += `<span style="background:#343a40; color:white; padding:3px 6px; border-radius:4px; font-size:10px; font-weight:bold; margin-right:5px;">🏁 CONCLUÍDA</span>`;
+                cardStyle += ` opacity: 0.6; filter: grayscale(100%); background-color: #f1f1f1;`;
             }
             if (isGarantia) {
                 badgeHtml += `<span style="background:#17a2b8; color:white; padding:3px 6px; border-radius:4px; font-size:10px; font-weight:bold; margin-right:5px;">🛡️ GARANTIA</span>`;
@@ -1670,7 +1846,7 @@ function checkPontoUserStatus(nome) {
                         ${badgeHtml}
                     </div>
                     <div>
-                        <span class="material-symbols-outlined action-icon" style="font-size:16px; color:#888; cursor:pointer;" onclick="try{event.stopPropagation();}catch(e){}; editarObra('${x.obraId}')" title="Editar Detalhes">edit</span>
+                        <span class="material-symbols-outlined action-icon" style="font-size:16px; color:#888; cursor:pointer;" onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; editarObra('${x.obraId}')" title="Editar Detalhes">edit</span>
                     </div>
                 </div>
                 <div class="k-card-title" style="font-size:13px; color:#333; font-weight:normal; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${x.cliente}">${x.cliente}</div>
@@ -1751,7 +1927,7 @@ function checkPontoUserStatus(nome) {
              let remaining = c.length - limit;
              ch += `
              <div style="text-align:center; margin-top:10px;">
-                 <button onclick="try{event.stopPropagation();}catch(e){}; loadMoreCardsKanban('${displayCol.title}')" style="background:#eef2f5; border:1px dashed #b8daff; padding:8px 12px; border-radius:6px; font-size:12px; cursor:pointer; color:#0056b3; width:100%; font-weight:bold; transition: 0.2s;" onmouseover="this.style.background='#e2e6ea'" onmouseout="this.style.background='#eef2f5'">
+                 <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; loadMoreCardsKanban('${displayCol.title}')" style="background:#eef2f5; border:1px dashed #b8daff; padding:8px 12px; border-radius:6px; font-size:12px; cursor:pointer; color:#0056b3; width:100%; font-weight:bold; transition: 0.2s;" onmouseover="this.style.background='#e2e6ea'" onmouseout="this.style.background='#eef2f5'">
                      Carregar mais (${remaining} ocultos)
                  </button>
              </div>`;
@@ -1934,14 +2110,14 @@ function saveObraManual() {
     const obraId = currentEditingObra ? currentEditingObra.obraId : document.getElementById('obra-man-id').value;
 
     // 🚀 NEW INTERCEPTOR: If the job is being closed, force the Quantities Reconciliation!
-    if (estado === "Concluída" || estado === "Terminada") {
+    if (estado === "Terminada") {
         if (!obraId) return openModal("Aviso", "Apenas obras já registadas podem ser concluídas com revisão de quantidades.");
         
         // 🚀 THE FIX: Close the modal properly using the WindowManager
         if (typeof WindowManager !== 'undefined') WindowManager.close('nested-modal');
         
         // Open the Reconciliation Modal
-        abrirModalFechoObra(obraId);
+        abrirModalFechoObra(obraId, estado);
         return; // 🛑 STOPS THE NORMAL SAVE
     }
 
@@ -2037,7 +2213,8 @@ function openNovaObraManual() {
 
 
 // 🚀 NEW: Function to open the Fecho Modal and fetch data
-function abrirModalFechoObra(obraId) {
+function abrirModalFechoObra(obraId, finalState = 'Concluída') {
+    document.getElementById('fecho-obra-id').value = obraId + "|" + finalState;
     document.getElementById('fecho-obra-id').value = obraId;
     document.getElementById('modal-fecho-obra').style.display = 'flex';
     document.getElementById('fecho-items-tbody').innerHTML = '<tr><td colspan="4" style="text-align:center; color:#888;">A carregar quantidades do contrato...</td></tr>';
@@ -2070,7 +2247,7 @@ function abrirModalFechoObra(obraId) {
                 });
             }
             // Store the length so the save function knows how many rows to read
-            html += `<input type="hidden" id="fecho-total-rows" value="${res.items.length}">`;
+            html += `<tr style="display:none;"><td colspan="4"><input type="hidden" id="fecho-total-rows" value="${res.items.length}"></td></tr>`;
             document.getElementById('fecho-items-tbody').innerHTML = html;
         } else {
             document.getElementById('fecho-items-tbody').innerHTML = `<tr><td colspan="4" style="text-align:center; color:#dc3545;">Erro: ${res.message}</td></tr>`;
@@ -2080,7 +2257,10 @@ function abrirModalFechoObra(obraId) {
 
 // 🚀 NEW: Temporary placeholder for the submit button (we will build the backend next)
 function submitFechoObra() {
-    const obraId = document.getElementById('fecho-obra-id').value;
+    const fechoValue = document.getElementById('fecho-obra-id').value;
+    const splitVal = fechoValue.split("|");
+    const obraId = splitVal[0];
+    const finalState = splitVal[1] || 'Concluída';
     const rowCountInput = document.getElementById('fecho-total-rows');
     
     if (!rowCountInput) {
@@ -2121,7 +2301,7 @@ function submitFechoObra() {
         document.getElementById('modal-fecho-obra').style.display = 'none';
         alert("ERRO DE LIGAÇÃO: " + err.message); // Bulletproof alert
         openModal("Erro", err.message);
-    }).saveFechoObra(obraId, items);
+    }).saveFechoObra(obraId, items, finalState);
 }
 
     // 🚀 NEW FUNCTION: Submits the evaluations to the database
@@ -2418,6 +2598,7 @@ function openPreparacaoWizard(obraId) {
             d.savedTeam = draftRes.savedTeam || [];
             d.savedChecklist = draftRes.savedChecklist || {};
             d.savedInicio = draftRes.savedInicio || "";
+            d.existingTasks = draftRes.existingTasks || [];
             d.savedFim = draftRes.savedFim || "";
 
             // Load relational team into global memory
@@ -2440,18 +2621,20 @@ function openPreparacaoWizard(obraId) {
 
             let localHtml = `<div style="margin-bottom: 8px;"><strong>Morada/Zona:</strong> ${d.localidade || 'Não especificada'}</div>`;
             if (d.lat && d.lng) {
-                let mapEmbedUrl = `https://maps.google.com/maps?q=$${d.lat},${d.lng}&hl=pt-PT&z=15&output=embed`;
+                let mapEmbedUrl = "https://" + "maps.google.com/maps?q=" + encodeURIComponent(d.lat + "," + d.lng) + "&hl=pt-PT&z=15&output=embed";
+                let mapDirUrl = "https://" + "maps.google.com/maps?q=" + encodeURIComponent(d.lat + "," + d.lng);
                 localHtml += `
                 <div style="margin-top: 10px; border-radius: 6px; overflow: hidden; border: 1px solid #ccc; box-shadow: inset 0 0 5px rgba(0,0,0,0.1);">
                     <iframe width="100%" height="150" frameborder="0" scrolling="no" marginheight="0" marginwidth="0" src="${mapEmbedUrl}"></iframe>
                 </div>
                 <div style="margin-top: 5px; text-align: right;">
-                    <a href="https://maps.google.com/maps?q=$${d.lat},${d.lng}" target="_blank" style="color:#0056b3; text-decoration:none; font-weight:bold; font-size: 11px;">
+                    <a href="${mapDirUrl}" target="_blank" style="color:#0056b3; text-decoration:none; font-weight:bold; font-size: 11px;">
                         <span class="material-symbols-outlined" style="font-size:12px; vertical-align:middle;">directions_car</span> Obter Direções
                     </a>
                 </div>`;
             } else if (d.localidade) {
-                localHtml += `<div style="margin-top: 5px;"><a href="https://maps.google.com/maps?q=$${encodeURIComponent(d.localidade)}" target="_blank" style="color:#0056b3; text-decoration:none; font-weight:bold; font-size: 12px;"><span class="material-symbols-outlined" style="font-size:14px; vertical-align:middle;">map</span> Abrir no Google Maps</a></div>`;
+                let mapLocUrl = "https://" + "maps.google.com/maps?q=" + encodeURIComponent(d.localidade);
+                localHtml += `<div style="margin-top: 5px;"><a href="${mapLocUrl}" target="_blank" style="color:#0056b3; text-decoration:none; font-weight:bold; font-size: 12px;"><span class="material-symbols-outlined" style="font-size:14px; vertical-align:middle;">map</span> Abrir no Google Maps</a></div>`;
             }
             document.getElementById('prep-local-html').innerHTML = localHtml;
 
@@ -2572,12 +2755,31 @@ function finalizePrepRendering(d) {
                 let cleanName = rawName.replace(/<[^>]*>?/gm, '').trim(); 
                 let baseTaskName = rawName.split('<span')[0].trim(); 
                 
+                // 🚀 FIX: Map saved existing tasks back into the UI
+                let savedSubTasks = [];
+                if (d.existingTasks && d.existingTasks.length > 0) {
+                    let matches = d.existingTasks.filter(et => et.atividade === cleanName);
+                    if (matches.length > 0) {
+                        matches.forEach(m => {
+                            savedSubTasks.push({
+                                area: m.area, qty: m.qty, oficial: m.oficial, 
+                                start: m.start, end: m.end, croquis: m.croquis || ""
+                            });
+                        });
+                    }
+                }
+                
+                // Fallback to default if no saved tasks exist for this activity
+                if (savedSubTasks.length === 0) {
+                    savedSubTasks.push({ area: 'Zona Única', qty: parseFloat(act.qtd) || 0, oficial: '', start: '', end: '', croquis: '' });
+                }
+                
                 coordPlanningData.push({
                     nome: cleanName,
                     baseNameForRecipe: baseTaskName,
                     total: parseFloat(act.qtd) || 0,
                     un: act.un || "un",
-                    subTasks: [{ area: 'Zona Única', qty: parseFloat(act.qtd) || 0, oficial: '', start: '', end: '', croquis: '' }]
+                    subTasks: savedSubTasks
                 });
             });
         } else {
@@ -2589,6 +2791,11 @@ function finalizePrepRendering(d) {
 
         renderERPDashboard();
         renderCoordActivities();
+        
+        // 🚀 FIX: Render the visual team roster UI so previously saved members appear when the modal is opened!
+        if (typeof renderTeamRoster === 'function') {
+            renderTeamRoster();
+        }
     } catch(err) {
         console.error("Crash prevented in finalizePrepRendering:", err);
         renderCoordActivities(); 
@@ -3363,6 +3570,11 @@ function commitWorkerToTeam() {
     if (typeof renderTeamRoster === 'function') {
         renderTeamRoster();
     }
+    
+    // 🚀 FIX: Update the Activity Distributor to include the new team member in the dropdowns!
+    if (typeof renderCoordActivities === 'function') {
+        renderCoordActivities();
+    }
 }
 
 function addCoordSubTask(pIdx) {
@@ -3612,6 +3824,8 @@ function openVistoriaCroquis() {
                     /* Semantic colors for specific ERP events */
                     .step.status-blue .step-icon { background: #0d6efd; color: white; box-shadow: 0 0 0 2px #0d6efd; }
                     .step.status-orange .step-icon { background: #fd7e14; color: white; box-shadow: 0 0 0 2px #fd7e14; }
+                    .step.status-purple .step-icon { background: #6f42c1; color: white; box-shadow: 0 0 0 2px #6f42c1; }
+                    .step.status-dark .step-icon { background: #343a40; color: white; box-shadow: 0 0 0 2px #343a40; }
                     .step.status-teal .step-icon { background: #20c997; color: white; box-shadow: 0 0 0 2px #20c997; }
                     .step.status-red .step-icon { background: #dc3545; color: white; box-shadow: 0 0 0 2px #dc3545; }
                     
@@ -3652,6 +3866,8 @@ function openVistoriaCroquis() {
                         else if (item.estado === "Betonagem") { nodeColorClass = "status-teal"; iconName = "local_shipping"; }
                         else if (item.estado === "Suspensa") { nodeColorClass = "status-red"; iconName = "warning"; }
                         else if (item.estado === "Em Curso") { nodeColorClass = "status-blue"; iconName = "construction"; isCompleted = false; }
+                        else if (item.estado === "Alocação") { nodeColorClass = "status-purple"; iconName = "groups"; isCompleted = true; }
+                        else if (item.estado === "Concluída") { nodeColorClass = "completed"; iconName = "task_alt"; isCompleted = true; }
 
                         let hasNotesOrPhotos = (item.notas || item.fotoAntes || item.fotoDepois) ? "true" : "false";
                         let volBadge = item.volPoured > 0 ? `<span style='background:#17a2b8; color:white; padding:3px 8px; border-radius:12px; font-weight:bold; font-size:11px; margin-left:8px;'>+${item.volPoured}m³</span>` : "";
@@ -3659,12 +3875,12 @@ function openVistoriaCroquis() {
                         let fotosHtml = "";
                         if (item.fotoAntes || item.fotoDepois) {
                             fotosHtml = "<div style='display:flex; gap:10px; margin-top:10px;'>";
-                            if (item.fotoAntes) fotosHtml += `<a href='${item.fotoAntes}' target='_blank'><img src='${item.fotoAntes}' style='height:80px; border-radius:6px; border:1px solid #ccc; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: transform 0.2s;' onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'"></a>`;
-                            if (item.fotoDepois) fotosHtml += `<a href='${item.fotoDepois}' target='_blank'><img src='${item.fotoDepois}' style='height:80px; border-radius:6px; border:1px solid #ccc; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: transform 0.2s;' onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'"></a>`;
+                            if (item.fotoAntes) fotosHtml += `<img src='${item.fotoAntes}' onclick='openLightbox("${item.fotoAntes}")' style='height:80px; cursor:pointer;  border-radius:6px; border:1px solid #ccc; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: transform 0.2s;' onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">`;
+                            if (item.fotoDepois) fotosHtml += `<img src='${item.fotoDepois}' onclick='openLightbox("${item.fotoDepois}")' style='height:80px; cursor:pointer;  border-radius:6px; border:1px solid #ccc; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: transform 0.2s;' onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">`;
                             fotosHtml += "</div>";
                         }
                         
-                        let isSystemEvent = ["Milestone", "Logística", "Betonagem"].includes(item.estado);
+                        let isSystemEvent = ["Milestone", "Logística", "Betonagem", "Alocação"].includes(item.estado);
                         let editBtn = (isManager && !isSystemEvent) ? `<button onclick='editLog("${item.rowId}", "${item.atividade}", "${item.perc}", "${item.tro}", "${item.estado}")' style='position: absolute; right: 0; top: 0; background: #f8f9fa; border: 1px solid #ddd; border-radius: 4px; color: #555; cursor: pointer; font-size: 14px; padding: 4px 8px; transition: 0.2s;' onmouseover="this.style.background='#e9ecef'" onmouseout="this.style.background='#f8f9fa'" title='Editar'>✏️ Editar</button>` : "";
                         let betoBtn = (item.estado === "Betonagem") ? `<button onclick="abrirPassaporteBetonagem('${item.rowId}', '${obraId}')" style="margin-top: 10px; width: 100%; max-width: 200px; background: #20c997; color: white; border: none; border-radius: 6px; padding: 8px; font-size: 12px; font-weight: bold; cursor: pointer; transition: 0.2s;" onmouseover="this.style.background='#1aa179'" onmouseout="this.style.background='#20c997'"><span class="material-symbols-outlined" style="font-size: 14px; vertical-align: middle; margin-right: 5px;">assignment</span> Ver Passaporte</button>` : "";
 
@@ -3921,7 +4137,14 @@ function loadTerreno() {
         
         // 🚀 KIOSK ROUTING: Get the Obra selected in the Assiduidade tab
         const obraSelect = document.getElementById("ponto-obra");
-        let activeObra = obraSelect ? obraSelect.value : "";
+        const wdObraSelect = document.getElementById("wd-ponto-obra");
+        let activeObra = obraSelect && obraSelect.value ? obraSelect.value : "";
+        if (!activeObra && wdObraSelect && wdObraSelect.value) {
+            activeObra = wdObraSelect.value;
+        }
+        if (!activeObra && window._currentClockedObra) {
+            activeObra = window._currentClockedObra;
+        }
         
         if (!activeObra || activeObra === "Estaleiro / Sede") {
             document.getElementById('terreno-setup').style.display = 'block';
@@ -4151,4 +4374,28 @@ function openFullscreenBuilder() {
     builder.style.overflowY = 'auto'; 
 }
 
+</script> 
+ 
+
+<script>
+// ==========================================
+// 🚀 LIGHTBOX FUNCTION (IMAGE VIEWER)
+// ==========================================
+function openLightbox(url) {
+    let lb = document.getElementById("erp-global-lightbox");
+    if (!lb) {
+        lb = document.createElement("div");
+        lb.id = "erp-global-lightbox";
+        lb.onclick = function() { this.style.display = 'none'; };
+        lb.style.cssText = "display:none; position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.9); z-index:9999999; justify-content:center; align-items:center; cursor:zoom-out;";
+        
+        lb.innerHTML = `
+            <img id="erp-global-lightbox-img" src="" style="max-width:90%; max-height:90%; border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,0.5);">
+            <button style="position:absolute; top:20px; right:30px; background:none; border:none; color:white; font-size:40px; cursor:pointer;">&times;</button>
+        `;
+        document.body.appendChild(lb);
+    }
+    document.getElementById("erp-global-lightbox-img").src = url;
+    lb.style.display = "flex";
+}
 </script>
