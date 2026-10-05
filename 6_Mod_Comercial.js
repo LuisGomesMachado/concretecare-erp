@@ -629,7 +629,7 @@ function getQuoteDetails(pcNumber) {
         }
     }
     
-    if (lines.length === 0) throw new Error("Linhas do orçamento não encontradas para a base: " + targetId);
+    if (lines.length === 0) return { success: false, message: "Linhas do orçamento não encontradas para a base: " + targetId };
     
     const header = lines[0];
 
@@ -2946,7 +2946,7 @@ function carregarOrcamentoParaEdicao(pcFull) {
         if (jsonStr && jsonStr !== "undefined" && jsonStr !== "null") {
           let parsedData = JSON.parse(jsonStr);
           
-          if (Object.keys(parsedData).length > 0 && parsedData.linhas && parsedData.linhas.length > 0) {
+          if (Object.keys(parsedData).length > 0 && Array.isArray(parsedData.linhas)) {
               parsedData.zona = parsedData.zona || String(data[i][8] || "").trim();
               parsedData.localidade = parsedData.localidade || String(data[i][9] || "").trim();
               parsedData.betonagens = parsedData.betonagens || String(data[i][10] || "").trim();
@@ -2958,11 +2958,24 @@ function carregarOrcamentoParaEdicao(pcFull) {
       }
     }
     
+    let fallbackResult = null;
     // 2. TRIGGER THE FALLBACK IF SHIELD WAS EMPTY
     if (!quoteData) {
-        let fallbackResult = getQuoteDetails(pcFull);
+        fallbackResult = getQuoteDetails(pcFull);
         if (fallbackResult && fallbackResult.success) {
            quoteData = JSON.parse(JSON.stringify(fallbackResult.data));
+        }
+        
+        // 🚀 THE FIX: If STILL empty, check if it's a known Rascunho in the DB and brute-force initialize it
+        if (!quoteData) {
+            for (let i = data.length - 1; i >= 1; i--) {
+                if (String(data[i][0]).trim() === String(pcFull).trim()) {
+                    if (String(data[i][4]).trim() === "Rascunho") {
+                        quoteData = { pcNumber: pcFull, linhas: [], status: "Rascunho" };
+                    }
+                    break;
+                }
+            }
         }
     }
 
@@ -3043,7 +3056,9 @@ function carregarOrcamentoParaEdicao(pcFull) {
         return { success: true, data: quoteData };
     }
     
-    return { success: false, message: "Não foi possível reconstruir os dados. O Orçamento parece estar vazio na base de dados." };
+    // If we reach here, neither the JSON shield nor the fallback worked properly,
+    // BUT if we are here we did NOT throw an error.
+    return { success: false, message: "Não foi possível reconstruir os dados do orçamento " + pcFull + ". Detalhe: " + (fallbackResult && fallbackResult.message ? fallbackResult.message : "Sem dados.") };
 
   } catch(e) {
     return { success: false, message: "Erro ao abrir orçamento: " + e.message };
