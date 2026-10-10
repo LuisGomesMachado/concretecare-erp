@@ -22561,7 +22561,7 @@ function executarGeracaoPDF(validatedPayload) {
                 <button class="btn-primary" id="btn-prop-confirmar-envio" style="background:#28a745; color:white; border:none; width:100%; padding:15px; border-radius:4px; font-weight:bold; cursor:pointer;" onclick="confirmarEnvioProposta()">📝 Criar Rascunho no Gmail</button>
                 
                 <!-- 🚀 If they want to edit, we simply unhide the Proposal Builder -->
-                <button class="btn-secondary" style="background:#6c757d; color:white; border:none; width:100%; padding:15px; border-radius:4px; font-weight:bold; cursor:pointer;" onclick="const b = document.getElementById('proposta-builder-view'); if(b) b.style.setProperty('display', 'block', 'important'); closeModal();">Voltar / Editar</button>
+                <button class="btn-secondary" style="background:#6c757d; color:white; border:none; width:100%; padding:15px; border-radius:4px; font-weight:bold; cursor:pointer;" onclick="window._skipFecharAtClose = true; const b = document.getElementById('proposta-builder-view'); if(b) b.style.setProperty('display', 'block', 'important'); closeModal();">Voltar / Editar</button>
               </div>
             `;
             
@@ -24289,9 +24289,10 @@ function openModal(title, htmlContent) {
     
 function closeModal() {
     // 🚀 THE FIX: Force the Proposal tab to reset to the List View in the background whenever the modal closes!
-    if (typeof fecharConstrutorProposta === 'function') {
+    if (typeof fecharConstrutorProposta === 'function' && !window._skipFecharAtClose) {
         fecharConstrutorProposta();
     }
+    window._skipFecharAtClose = false; // Reset the flag
 
     const modalBody = document.getElementById('modal-body');
     if (!modalBody) {

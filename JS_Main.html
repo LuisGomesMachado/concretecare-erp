@@ -441,9 +441,10 @@ function openModal(title, htmlContent) {
     
 function closeModal() {
     // 🚀 THE FIX: Force the Proposal tab to reset to the List View in the background whenever the modal closes!
-    if (typeof fecharConstrutorProposta === 'function') {
+    if (typeof fecharConstrutorProposta === 'function' && !window._skipFecharAtClose) {
         fecharConstrutorProposta();
     }
+    window._skipFecharAtClose = false; // Reset the flag
 
     const modalBody = document.getElementById('modal-body');
     if (!modalBody) {

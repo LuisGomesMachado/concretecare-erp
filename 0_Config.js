@@ -30,7 +30,16 @@ var MAX_DISTANCE_METERS = 300;
 
 // --- NOVO ID: BASE DE DADOS ERP (CLIENTES, CONTACTOS, PROJETOS) ---
 var DB_SPREADSHEET_ID = "186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E";
-var WEB_APP_URL = "https://script.google.com/macros/s/AKfycby9t10cpgt7FhJmRD5ewB_HT-gj_Ts0dI94_DF6JEhiegvu7bidlOL2DWx8-GmtjIg7/exec";
+var _currentUrl = ScriptApp.getService().getUrl();
+var WEB_APP_URL = _currentUrl;
+
+// 🚀 PUBLIC PORTAL URL (MUST BE HARDCODED OR DYNAMICALLY RESOLVED TO EXEC)
+// If the app is run from the editor (/dev), we MUST fallback to a production URL 
+// otherwise clients will receive a link requiring Google Login and script permission.
+var PUBLIC_PORTAL_URL = _currentUrl.endsWith("/dev") 
+    ? "https://script.google.com/macros/s/AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q/exec" 
+    : _currentUrl;
+
 
 // ==========================================
 // 🚀 GLOBAL ROUTING & STATUS DICTIONARIES
@@ -85,3 +94,4 @@ function clearSystemCaches() {
  
  
  
+// refresh
