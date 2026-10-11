@@ -4,3 +4,4 @@
 **/*.pdf
 .claspignore
 clean_*.js
+backup/**

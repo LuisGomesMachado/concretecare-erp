@@ -387,7 +387,15 @@ function carregarProposta(pcRef, isRetry = false) {
                     
                     setTimeout(function() {
                         const contactEl = document.getElementById('prop-contacto');
-                        if (contactEl) contactEl.value = p.contacto || "";
+                        if (contactEl) {
+                            if (typeof isClienteParticular === 'function' && isClienteParticular(p.cliente)) {
+                                contactEl.value = p.contacto || p.cliente;
+                                const contactWrapper = document.getElementById('prop-contacto-wrapper');
+                                if (contactWrapper) contactWrapper.style.display = 'none';
+                            } else {
+                                contactEl.value = p.contacto || "";
+                            }
+                        }
                     }, 500);
 
                     const obsEl = document.getElementById('prop-observacoes');

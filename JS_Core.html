@@ -5,6 +5,71 @@
 
 
 
+function isClienteParticular(clienteNome) {
+  if (!clienteNome) return false;
+  const cleanStr = s => String(s || '').trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const cleanCli = cleanStr(clienteNome);
+  if (!cleanCli) return false;
+
+  // 1. Keyword check
+  if (cleanCli === "particular") return true;
+
+  // 2. Check if selected entity is a contact in CRM Contactos
+  if (window.erpData && window.erpData.contactos && window.erpData.contactos.length > 0) {
+    const contMatch = window.erpData.contactos.find(c => cleanStr(c.nome) === cleanCli);
+    if (contMatch) {
+      const emp = cleanStr(contMatch.empresa);
+      const crg = cleanStr(contMatch.cargo);
+      if (emp === "particular" || emp === "" || emp === "-" || crg === "particular" || crg === "dono de obra") {
+        return true;
+      }
+      const isCompanyInCli = window.erpData.clientes && window.erpData.clientes.some(cl => cleanStr(cl.nome) === cleanCli);
+      if (!isCompanyInCli) {
+        return true;
+      }
+    }
+  }
+
+  // 3. Check in CRM Clientes if marked as Particular OR if NOT a registered company
+  if (window.erpData && window.erpData.clientes && window.erpData.clientes.length > 0) {
+    const cliMatch = window.erpData.clientes.find(c => cleanStr(c.nome) === cleanCli);
+    if (cliMatch) {
+      const cls = cleanStr(cliMatch.classe);
+      const cat = cleanStr(cliMatch.categorias);
+      const tip = cleanStr(cliMatch.tipo || '');
+      if (cls === "particular" || cat.includes("particular") || tip.includes("particular")) {
+        return true;
+      }
+    } else {
+      // If entity is not found in the companies database (DB-Clientes), it's a private individual / particular!
+      return true;
+    }
+  }
+
+  // 4. Check if current project context is a Processo Particular
+  const pName = document.getElementById('prop-project-name') ? document.getElementById('prop-project-name').value : "";
+  if (pName && window.erpData && window.erpData.projetos) {
+    const proj = window.erpData.projetos.find(p => cleanStr(p.nomeProjeto) === cleanStr(pName));
+    if (proj) {
+      if ((proj.promotor && proj.promotor === proj.contPromotor) || (proj.promotor && cleanStr(proj.promotor) === cleanCli)) {
+        return true;
+      }
+    }
+  }
+  const chkPart = document.getElementById('proj-is-particular');
+  if (chkPart && chkPart.checked) {
+    return true;
+  }
+
+  // 5. Fallback: If contact select element has 0 registered contacts, treat as direct contact / particular
+  const contactSel = document.getElementById('prop-contacto');
+  if (contactSel && contactSel.options && contactSel.options.length <= 1) {
+    return true;
+  }
+
+  return false;
+}
+
 function popularDropdownClientesProposta() {
   const cliInput = document.getElementById('prop-cliente');
   if (!cliInput) return;
@@ -26,7 +91,7 @@ function popularDropdownClientesProposta() {
   }
 
   // 2. Fallback: Aggressive DOM Scraping
-  const domFields = ['proj-promotor', 'proj-cliente', 'proj-empreiteiro', 'proj-arquitetura', 'proj-engenharia', 'proj-fiscalizacao'];
+  const domFields = ['proj-promotor', 'proj-cliente', 'proj-empreiteiro', 'proj-arquitetura', 'proj-engenharia', 'proj-fiscalizacao', 'proj-cliente-particular'];
   domFields.forEach(id => {
       let el = document.getElementById(id);
       if (el && el.value && el.value.trim() !== "" && el.value.trim() !== "-") {
@@ -62,6 +127,20 @@ function popularDropdownClientesProposta() {
                           opt.text = cName;
                           cliInput.appendChild(opt);
                       }
+                  }
+              });
+          }
+
+          // Render Contacts (Particulares)
+          if (window.erpData && window.erpData.contactos) {
+              window.erpData.contactos.forEach(c => {
+                  let cName = c && c.nome ? c.nome.trim() : "";
+                  if (cName && !priorityEntities.includes(cName)) {
+                      let isPart = !c.empresa || String(c.empresa).trim().toLowerCase() === 'particular' || String(c.cargo || '').toLowerCase() === 'particular';
+                      let opt = document.createElement('option');
+                      opt.value = cName;
+                      opt.text = isPart ? ("👤 Particular: " + cName) : ("👤 " + cName + (c.empresa ? " (" + c.empresa + ")" : ""));
+                      cliInput.appendChild(opt);
                   }
               });
           }
@@ -101,54 +180,111 @@ function popularDropdownClientesProposta() {
                   }
               });
           }
+
+          // Render Contacts (Particulares)
+          if (window.erpData && window.erpData.contactos) {
+              window.erpData.contactos.forEach(c => {
+                  let cName = c && c.nome ? c.nome.trim() : "";
+                  if (cName && !priorityEntities.includes(cName)) {
+                      let isPart = !c.empresa || String(c.empresa).trim().toLowerCase() === 'particular' || String(c.cargo || '').toLowerCase() === 'particular';
+                      let opt = document.createElement('option');
+                      opt.value = cName;
+                      opt.text = isPart ? ("👤 Particular: " + cName) : ("👤 " + cName + (c.empresa ? " (" + c.empresa + ")" : ""));
+                      dataList.appendChild(opt);
+                  }
+              });
+          }
       }
   }
 
   // 4. THE FIX: Decide whether to use memory or fetch from the server!
   if (window.erpData && window.erpData.clientes && window.erpData.clientes.length > 0) {
-      // Data is already loaded, render immediately
       renderOptions(window.erpData.clientes);
   } else {
-      // Data is missing! Render priority first...
       renderOptions([]); 
-      
-      // ...Then ask the backend for the rest in the background!
       google.script.run.withSuccessHandler(data => {
           if (!window.erpData) window.erpData = {};
-          window.erpData.clientes = data; // Save to memory for next time
-          renderOptions(data); // Re-render the dropdown to inject the global list!
+          window.erpData.clientes = data;
+          renderOptions(data);
       }).getClientesData();
+  }
+
+  if (!window.erpData || !window.erpData.contactos) {
+      google.script.run.withSuccessHandler(data => {
+          if (!window.erpData) window.erpData = {};
+          window.erpData.contactos = data;
+          if (window.erpData.clientes) renderOptions(window.erpData.clientes);
+      }).getContactosData();
   }
 }
 
 function mudouClienteProposta() {
   const cliInput = document.getElementById('prop-cliente');
-  const clienteNome = cliInput ? cliInput.value : "";
+  const clienteNome = cliInput ? String(cliInput.value || '').trim() : "";
   const contactSel = document.getElementById('prop-contacto');
+  const contactWrapper = document.getElementById('prop-contacto-wrapper') || (contactSel ? contactSel.closest('div[style*="flex: 1"]') : null);
   const condPagSel = document.getElementById('prop-cond-pagamento');
   
+  if (!clienteNome) {
+    if (contactWrapper) contactWrapper.style.display = 'block';
+    if (contactSel) contactSel.innerHTML = '<option value="">-- Selecione o Cliente primeiro --</option>';
+    return;
+  }
+
+  // Se os contactos ainda não estiverem em memória, carregar em background e reexecutar
+  if (!window.erpData || !window.erpData.contactos) {
+    google.script.run.withSuccessHandler(data => {
+      if (!window.erpData) window.erpData = {};
+      window.erpData.contactos = data;
+      mudouClienteProposta();
+    }).getContactosData();
+    return;
+  }
+
+  const cleanStr = s => String(s || '').trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const cleanCli = cleanStr(clienteNome);
+
+  if (isClienteParticular(clienteNome)) {
+    // 🚀 CLIENTE PARTICULAR: O contacto é o cliente diretamente!
+    // 1. Desaparece o campo de contacto
+    if (contactWrapper) {
+      contactWrapper.style.display = 'none';
+    }
+    
+    // 2. Aceita o contacto como cliente final diretamente
+    if (contactSel) {
+      contactSel.innerHTML = `<option value="${clienteNome}" selected>${clienteNome}</option>`;
+      contactSel.value = clienteNome;
+    }
+
+    // 3. Aplica condições de pagamento default se existirem no contacto
+    if (window.erpData && window.erpData.contactos) {
+      const match = window.erpData.contactos.find(c => cleanStr(c.nome) === cleanCli);
+      if (match && match.condPagamento && condPagSel && !condPagSel.value) {
+        condPagSel.value = match.condPagamento;
+      }
+    }
+    return;
+  }
+
+  // 🚀 CLIENTE B2B / EMPRESA: Campo de contacto visível
+  if (contactWrapper) {
+    contactWrapper.style.display = 'block';
+  }
+
   let html = '<option value="">-- Selecione o Contacto --</option>';
   let condDefault = "";
 
   if (clienteNome && window.erpData && window.erpData.clientes) {
-    const cli = window.erpData.clientes.find(c => String(c.nome).trim().toLowerCase() === String(clienteNome).trim().toLowerCase());
+    const cli = window.erpData.clientes.find(c => cleanStr(c.nome) === cleanCli);
     if(cli && cli.condPagamento) {
         condDefault = cli.condPagamento;
     }
-    
-    // 🚀 THE FIX: Always fetch contacts if missing!
-    if (!window.erpData.contactos) {
-        google.script.run.withSuccessHandler(data => {
-            window.erpData.contactos = data;
-            mudouClienteProposta(); // Recursively call once fetched
-        }).getContactosData();
-        return; // Pause execution until data arrives
-    }
 
     if (window.erpData.contactos) {
-        const matches = window.erpData.contactos.filter(c => c.empresa && String(c.empresa).trim().toLowerCase() === String(clienteNome).trim().toLowerCase());
+        const matches = window.erpData.contactos.filter(c => c.empresa && cleanStr(c.empresa) === cleanCli);
         matches.forEach(c => html += `<option value="${c.nome}">${c.nome} (${c.cargo || 'S/ Cargo'})</option>`);
-        if(matches.length === 0) html = '<option value="">No contacts registered...</option>';
+        if(matches.length === 0) html = '<option value="">Sem contactos registados...</option>';
     }
   }
   
@@ -287,7 +423,15 @@ function abrirModalGerarProposta(orcIdToUse) {
                     }
 
                     setTimeout(() => {
-                        if (contInput) contInput.value = res.data.contacto || "";
+                        if (contInput) {
+                            if (typeof isClienteParticular === 'function' && isClienteParticular(defaultCli)) {
+                                contInput.value = res.data.contacto || defaultCli;
+                                const contactWrapper = document.getElementById('prop-contacto-wrapper');
+                                if (contactWrapper) contactWrapper.style.display = 'none';
+                            } else {
+                                contInput.value = res.data.contacto || "";
+                            }
+                        }
                     }, 500);
 
                     setTimeout(() => {
@@ -408,6 +552,15 @@ function guardarProposta(statusFinal, callbackAfterSave = null) {
   let finalCliente = safeExtract('prop-cliente');
   let finalContacto = safeExtract('prop-contacto');
 
+  const contactWrapper = document.getElementById('prop-contacto-wrapper');
+  const isContactHidden = contactWrapper && (contactWrapper.style.display === 'none' || window.getComputedStyle(contactWrapper).display === 'none');
+
+  if (isContactHidden || (typeof isClienteParticular === 'function' && isClienteParticular(finalCliente))) {
+      if (!finalContacto || finalContacto === "") {
+          finalContacto = finalCliente;
+      }
+  }
+
   let condPagamentoArray = [];
   const paymentContainer = document.getElementById('prop-payment-conditions') || document; 
   paymentContainer.querySelectorAll('input[type="checkbox"]:checked').forEach(cb => {
@@ -419,8 +572,12 @@ function guardarProposta(statusFinal, callbackAfterSave = null) {
       return; 
   }
   if (!finalContacto || finalContacto === "") {
-      alert("⚠️ Ação Necessária:\nPor favor, selecione o Contacto / A/C antes de guardar ou gerar a proposta.");
-      return; 
+      if (isContactHidden || (typeof isClienteParticular === 'function' && isClienteParticular(finalCliente))) {
+          finalContacto = finalCliente;
+      } else {
+          alert("⚠️ Ação Necessária:\nPor favor, selecione o Contacto / A/C antes de guardar ou gerar a proposta.");
+          return; 
+      }
   }
   if (condPagamentoArray.length === 0) {
       alert("⚠️ Ação Necessária:\nPor favor, selecione pelo menos uma Condição de Pagamento antes de guardar ou gerar a proposta.");

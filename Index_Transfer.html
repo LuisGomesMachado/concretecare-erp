@@ -32,51 +32,30 @@
 
 .cc-loader {
     display: flex;
-    align-items: flex-end; 
+    align-items: center; 
     justify-content: center;
-    gap: 8px; 
-    height: 140px; 
     margin-bottom: 25px; 
 }
 
 .cc-loader .bar {
-    transform-origin: bottom;
     animation: cc-pulse 1.2s infinite ease-in-out;
 }
 
-/* Tallest, Darkest (with perfect flag peak) */
 .cc-loader .bar1 {
-    width: 32px; 
-    height: 130px; 
-    background-color: #2b2b2b; 
     animation-delay: 0s;
-    clip-path: polygon(0 10%, 45% 0%, 100% 12%, 100% 90%, 45% 100%, 45% 26%, 0 22%);
-    margin-bottom: 0px;
 }
 
-/* Medium, Mid-Grey */
 .cc-loader .bar2 {
-    width: 16px;
-    height: 98px; 
-    background-color: #666666; 
     animation-delay: 0.2s;
-    clip-path: polygon(0 0, 100% 14%, 100% 88%, 0 100%);
-    margin-bottom: 12px;
 }
 
-/* Shortest, Lightest */
 .cc-loader .bar3 {
-    width: 16px;
-    height: 74px; 
-    background-color: #999999; 
     animation-delay: 0.4s;
-    clip-path: polygon(0 0, 100% 16%, 100% 85%, 0 100%);
-    margin-bottom: 24px;
 }
 
 @keyframes cc-pulse {
-    0%, 100% { opacity: 0.3; transform: scaleY(0.85); }
-    50% { opacity: 1; transform: scaleY(1); }
+    0%, 100% { opacity: 0.3; }
+    50% { opacity: 1; }
 }
 </style>
 
@@ -117,9 +96,11 @@
     <!-- 🚀 THE FIX: A clean flexbox wrapper to perfectly stack the bars and text vertically! -->
     <div id="sg-loader" style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 20px 0;">
         <div class="cc-loader" style="margin-bottom: 15px;">
-            <div class="bar bar1"></div>
-            <div class="bar bar2"></div>
-            <div class="bar bar3"></div>
+            <svg class="cc-loader-svg" xmlns="http://www.w3.org/2000/svg" viewBox="300 50 410 710" width="80" height="140">
+                <path class="bar bar1" d="M 303 85 L 365 52 L 433 86 L 433 720 L 367 755 L 367 122 Z" fill="#333333" />
+                <polygon class="bar bar2" points="504,126 569,159 569,647 504,680" fill="#4d4d4d" />
+                <polygon class="bar bar3" points="640,194 705,227 705,574 640,607" fill="#757575" />
+            </svg>
         </div>
         <div id="sg-loader-text" style="font-weight: bold; color: #555; font-size: 16px; text-align: center;">A verificar registos de ponto...</div>
     </div>
@@ -692,7 +673,45 @@ function openEmitirFaturaModal(obraId) {
     }).getPropostaById(obraId); 
 }
 
-    </script>
+function logoutPontoUser() {
+    localStorage.removeItem('cc_user_nome');
+    localStorage.removeItem('cc_pin');
+    localStorage.removeItem('cc_colab_role');
+    localStorage.removeItem('cc_is_leader');
+    localStorage.removeItem('cc_device_id');
+    
+    let loader = document.getElementById('loader');
+    if (loader) {
+        loader.style.setProperty('z-index', '2147483647', 'important');
+        loader.style.display = 'flex';
+        let loaderText = document.getElementById('loader-text');
+        if (loaderText) loaderText.innerText = "A encerrar sessão...";
+    }
+    
+    google.script.run.withSuccessHandler(url => {
+        window.open(url, '_top');
+    }).getScriptUrl();
+}
+
+function logoutERP() {
+    localStorage.removeItem('cc_admin_email');
+    localStorage.removeItem('cc_admin_nome');
+    localStorage.removeItem('cc_admin_cargo');
+    localStorage.removeItem('cc_admin_timestamp');
+    
+    let loader = document.getElementById('loader');
+    if (loader) {
+        loader.style.setProperty('z-index', '2147483647', 'important');
+        loader.style.display = 'flex';
+        let loaderText = document.getElementById('loader-text');
+        if (loaderText) loaderText.innerText = "A encerrar sessão...";
+    }
+    
+    google.script.run.withSuccessHandler(url => {
+        window.open(url, '_top');
+    }).getScriptUrl();
+}
+</script>
 
   <div class="erp-header">
 <img src="https://i.ibb.co/YTdqhk9K/CC-ERP.png" alt="ConcreteCare Logo">
@@ -702,6 +721,11 @@ function openEmitirFaturaModal(obraId) {
       <button class="profile-btn" onclick="openProfileModal()" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; gap: 6px; color: #0056b3; transition: 0.2s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">
         <span class="material-symbols-outlined" style="font-size: 26px;">account_circle</span>
         <span style="font-weight: bold; font-size: 14px;">Meu Perfil</span>
+      </button>
+
+      <button class="logout-btn" onclick="logoutERP()" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; gap: 6px; color: #dc3545; transition: 0.2s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">
+        <span class="material-symbols-outlined" style="font-size: 26px;">logout</span>
+        <span style="font-weight: bold; font-size: 14px;">Sair</span>
       </button>
 
       <button class="notif-bell" onclick="toggleNotifDropdown()">
@@ -1065,12 +1089,14 @@ function openEmitirFaturaModal(obraId) {
         </div>
       </div>
     </div>
-<div id="loader" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255, 255, 255, 0.9); z-index: 999999; align-items: center; justify-content: center;">
+<div id="loader" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #ffffff; z-index: 999999; align-items: center; justify-content: center;">
     <div class="cc-loader-container">
         <div class="cc-loader">
-            <div class="bar bar1"></div>
-            <div class="bar bar2"></div>
-            <div class="bar bar3"></div>
+            <svg class="cc-loader-svg" xmlns="http://www.w3.org/2000/svg" viewBox="300 50 410 710" width="80" height="140">
+                <path class="bar bar1" d="M 303 85 L 365 52 L 433 86 L 433 720 L 367 755 L 367 122 Z" fill="#333333" />
+                <polygon class="bar bar2" points="504,126 569,159 569,647 504,680" fill="#4d4d4d" />
+                <polygon class="bar bar3" points="640,194 705,227 705,574 640,607" fill="#757575" />
+            </svg>
         </div>
         <div id="loader-text" style="font-weight: bold; color: #555; font-size: 16px; text-align: center;">A carregar sistema...</div>
     </div>
@@ -1991,17 +2017,17 @@ function openEmitirFaturaModal(obraId) {
           <div style="display: flex; gap: 20px; align-items: flex-end; margin-top: 15px;">
   
   <!-- Cliente Final (Stretches dynamically) -->
-  <div style="flex: 1;">
+  <div style="flex: 1;" id="prop-cliente-wrapper">
     <label style="font-weight: bold; font-size: 13px; color: #555;">Cliente Final</label>
     <div style="display: flex; gap: 8px;">
-        <input type="text" id="prop-cliente" list="prop-cliente-list" class="form-control" style="width:100%; padding:8px; border:1px solid #ccc; border-radius:4px;" onchange="mudouClienteProposta()" placeholder="🔍 Escreva para pesquisar cliente...">
+        <input type="text" id="prop-cliente" list="prop-cliente-list" class="form-control" style="width:100%; padding:8px; border:1px solid #ccc; border-radius:4px;" onchange="mudouClienteProposta()" oninput="mudouClienteProposta()" placeholder="🔍 Escreva para pesquisar cliente...">
         <datalist id="prop-cliente-list"></datalist>
         <button type="button" onclick="if(typeof openNovoClienteForm === 'function') openNovoClienteForm('prop-cliente'); else alert('Função não encontrada no ecrã atual.');" style="background: #28a745; color: white; border: none; border-radius: 4px; padding: 0 15px; font-size: 18px; font-weight: bold; cursor: pointer; display: flex; align-items: center; justify-content: center;" title="Adicionar Nova Entidade">+</button>
     </div>
   </div>
 
   <!-- Contacto / A/C (Stretches dynamically) -->
-  <div style="flex: 1;">
+  <div style="flex: 1;" id="prop-contacto-wrapper">
     <label style="font-weight: bold; font-size: 13px; color: #555;">Contacto / A/C</label>
     <div style="display: flex; gap: 8px;">
         <select id="prop-contacto" class="form-control" style="width:100%; padding:8px; border:1px solid #ccc; border-radius:4px;">
@@ -2403,7 +2429,10 @@ function openEmitirFaturaModal(obraId) {
           <h1>Pipeline Comercial</h1>
           <p style="color: #666; margin-top: -10px;">Gestão de propostas e adjudicações.</p>
         </div>
-        <button class="btn-secondary" onclick="loadPipelineData(true)"><span class="material-symbols-outlined">sync</span> Atualizar</button>
+        <div style="display: flex; gap: 10px;">
+           <button class="btn-secondary" onclick="runForceCleanPipeline()" style="background: #dc3545; color: white; border: none;" id="btn-force-clean"><span class="material-symbols-outlined" style="color:white">cleaning_services</span> Limpar "Adjudicadas"</button>
+           <button class="btn-secondary" onclick="loadPipelineData(true)"><span class="material-symbols-outlined">sync</span> Atualizar</button>
+        </div>
       </div>
       
       <div class="process-tabs-container" style="margin-top: 10px; margin-bottom: 20px; display: flex; gap: 15px; padding-top: 10px; padding-right: 15px;">
@@ -2593,11 +2622,23 @@ function openEmitirFaturaModal(obraId) {
           </div>
 
           <!-- PROFILE TAB -->
-          <div id="wd-tab-profile" class="wd-tab-content" style="display: none;">
-              <h3 style="color: #333; font-size: 16px; margin-bottom: 10px;">O Meu Perfil</h3>
-              <div style="background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); margin-bottom: 20px;">
-                  <p style="color: #666; font-size: 14px; margin-top: 0;">Os seus dados pessoais estarão disponíveis aqui em breve para consulta e atualização.</p>
+          <div id="wd-tab-profile" class="wd-tab-content" style="display: none; padding-bottom: 80px;">
+              <div id="wd-profile-header-container" style="display: flex; gap: 15px; align-items: stretch; margin-bottom: 20px;">
+                  <!-- KPIs on the left -->
+                  <div id="wd-profile-kpis" style="flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">
+                     <p style="color: #888; font-size: 12px; grid-column: span 2; margin: 0; text-align: center;">A carregar KPIs...</p>
+                  </div>
+                  <!-- Photo on the right -->
+                  <div id="wd-profile-photo-container" style="width: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">
+                      <img id="wd-profile-photo" src="https://via.placeholder.com/80" style="width: 80px; height: 80px; border-radius: 50%; object-fit: cover; margin-bottom: 10px; border: 3px solid #0056b3;">
+                      <button onclick="document.getElementById('wd-profile-photo-upload').click()" style="background: #0056b3; color: white; border: none; padding: 5px; border-radius: 5px; font-size: 11px; cursor: pointer; width: 100%; font-weight: bold;">+ Foto</button>
+                      <input type="file" id="wd-profile-photo-upload" accept="image/jpeg, image/png, image/jpg" style="display: none;" onchange="handleProfilePhotoChange(event)">
+                  </div>
               </div>
+
+              <div id="wd-profile-form-container">A carregar perfil...</div>
+              
+              <button class="btn-primary" id="wd-profile-save-btn" onclick="saveWorkerProfile()" style="width: 100%; margin-top: 15px; margin-bottom: 20px; padding: 15px; font-weight: bold; border-radius: 8px; display: none; font-size: 16px; background: #28a745; border: none;">💾 Guardar Alterações</button>
 
               <h3 style="color: #333; font-size: 16px; margin-bottom: 10px;">Férias & Ausências</h3>
               <div style="background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">
@@ -2610,8 +2651,10 @@ function openEmitirFaturaModal(obraId) {
           <!-- TEAM TAB (CONDITIONAL) -->
           <div id="wd-tab-team" class="wd-tab-content" style="display: none;">
               <h3 style="color: #333; font-size: 16px; margin-bottom: 10px;">A Minha Equipa</h3>
-              <div style="background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">
-                  <p style="color: #666; font-size: 14px; margin: 0;">A carregar membros da equipa...</p>
+              <div id="wd-team-container" style="display: flex; flex-direction: column; gap: 15px;">
+                  <div style="background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">
+                      <p style="color: #666; font-size: 14px; margin: 0;">A carregar membros da equipa...</p>
+                  </div>
               </div>
           </div>
 

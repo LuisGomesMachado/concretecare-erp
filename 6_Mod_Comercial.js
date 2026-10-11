@@ -2660,6 +2660,17 @@ function enviarEmailPropostaCliente(payload, pdfUrl) {
             }
         }
 
+        // 🚀 THE FIX: Check targetClient directly in DB-Contactos for Clientes Particulares!
+        if (!clientEmail && targetClient !== "" && normalizeText(targetClient) !== "particular") {
+            const cliStr = normalizeText(targetClient);
+            const contMatch = contData.find(r => r[2] && (normalizeText(r[2]).includes(cliStr) || cliStr.includes(normalizeText(r[2]))) && String(r[5]).includes("@"));
+            if (contMatch && contMatch[5] && String(contMatch[5]).trim() !== "") {
+                clientEmail = String(contMatch[5]).trim();
+                dirTitle = contMatch[1] ? String(contMatch[1]).trim() : "";
+                dirFirstName = String(contMatch[2]).trim().split(" ")[0];
+            }
+        }
+
         if (!clientEmail && targetClient !== "") {
             const cliStr = normalizeText(targetClient);
             const cliMatch = cliData.find(r => r[2] && normalizeText(r[2]).includes(cliStr));
@@ -2811,12 +2822,12 @@ function enviarEmailPropostaCliente(payload, pdfUrl) {
         let finalHtmlEmail = `<div style="font-family: Arial, sans-serif; font-size: 14px; color: #333;">` + formattedBody + htmlButton + HTML_SIGNATURE + `</div>`;
 
         // CREATES A DRAFT INSTEAD OF SENDING AUTOMATICALLY!
-        GmailApp.createDraft(clientEmail, subj, "Ative o formato HTML para visualizar este email.", {
+        let draft = GmailApp.createDraft(clientEmail, subj, "Ative o formato HTML para visualizar este email.", {
             htmlBody: finalHtmlEmail,
             attachments: finalAttachments
         });
 
-        return { success: true };
+        return { success: true, draftLink: `https://mail.google.com/mail/u/0/#drafts?compose=${draft.getMessageId()}` };
     } catch(e) {
         return { success: false, message: e.message };
     }
@@ -4893,6 +4904,7 @@ function criarRascunhoEmailMultiplo(pcNumbers) {
     let cleanContact = cleanStr(contactName);
     let cleanClient = cleanStr(clientName);
 
+    // 1. Try finding in contData by contactName
     if (contactName && contactName !== "A/C Direção" && contactName !== "") {
         let matchA = contData.find(r => cleanStr(r[2]) === cleanContact && cleanStr(r[3]) === cleanClient && String(r[5]).includes("@"));
         if (matchA) {
@@ -4908,8 +4920,34 @@ function criarRascunhoEmailMultiplo(pcNumbers) {
             }
         }
     }
+
+    // 2. 🚀 CRITICAL FOR PARTICULARES: If clientName is directly in contData as the contact!
+    if (!emailDestino && clientName && cleanClient !== "particular") {
+        let matchContactAsClient = contData.find(r => cleanStr(r[2]) === cleanClient && String(r[5]).includes("@"));
+        if (matchContactAsClient) {
+            if (matchContactAsClient[5]) emailDestino = String(matchContactAsClient[5]).trim();
+            if (matchContactAsClient[1]) contactTitle = String(matchContactAsClient[1]).trim();
+        }
+    }
     
-    if (!emailDestino && clientName) {
+    // 3. Fuzzy search in contData by contactName or clientName
+    if (!emailDestino) {
+        let targets = [cleanContact, cleanClient].filter(t => t && t !== "particular" && t.length > 2);
+        for (let t of targets) {
+            let matchFuzzy = contData.find(r => {
+                let rNome = cleanStr(r[2]);
+                return rNome.length > 2 && (rNome.includes(t) || t.includes(rNome)) && String(r[5]).includes("@");
+            });
+            if (matchFuzzy) {
+                if (matchFuzzy[5]) emailDestino = String(matchFuzzy[5]).trim();
+                if (matchFuzzy[1]) contactTitle = String(matchFuzzy[1]).trim();
+                break;
+            }
+        }
+    }
+
+    // 4. B2B Search: by empresa in contData
+    if (!emailDestino && clientName && cleanClient !== "particular") {
         let matchC = contData.find(r => cleanStr(r[3]) === cleanClient && String(r[5]).includes("@"));
         if (matchC) {
             if (matchC[5]) emailDestino = String(matchC[5]).trim();
@@ -4917,6 +4955,7 @@ function criarRascunhoEmailMultiplo(pcNumbers) {
         }
     }
     
+    // 5. Check in cliData (DB-Clientes)
     if (!emailDestino && clientName) {
         let matchD = cliData.find(r => cleanStr(r[2]) === cleanClient && String(r[7]).includes("@"));
         if (matchD && matchD[7]) {
@@ -5600,7 +5639,7 @@ function getPropostaDetailsForPortal(pcId) {
 
         let forceTimeline = isCacheLocked || isAdjudicatedInDb;
 
-        return {
+        let retObj = {
           success: true,
           isAdjudicated: forceTimeline, 
           projeto: data[i][7], 
@@ -5613,6 +5652,75 @@ function getPropostaDetailsForPortal(pcId) {
           dataProposta: formatDate(dataCriacao),
           dataAdjudicacao: (forceTimeline && !dataAdjudicacao) ? formatDate(new Date()) : formatDate(dataAdjudicacao)
         };
+        
+        // 3. FETCH PROGRAMMING (DB-ZONAS_OBRA)
+        try {
+            const dbSs = SpreadsheetApp.openById(typeof DB_SPREADSHEET_ID !== 'undefined' ? DB_SPREADSHEET_ID : "186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
+            const zSheet = dbSs.getSheetByName("DB-Zonas_Obra");
+            if (zSheet) {
+                const zData = zSheet.getDataRange().getValues();
+                let prog = [];
+                for (let j = 1; j < zData.length; j++) {
+                    if (String(zData[j][0]).trim().toLowerCase() === searchId) {
+                        prog.push({
+                            atividade: zData[j][2],
+                            area: zData[j][3],
+                            qty: zData[j][4],
+                            un: zData[j][5],
+                            start: formatDate(zData[j][7]),
+                            end: formatDate(zData[j][8])
+                        });
+                    }
+                }
+                retObj.programacao = prog;
+            }
+        } catch(ex) {
+            // Ignore error if DB is unreachable, return without prog
+        }
+        
+
+        // 4. FETCH PRODUCTION/PROGRESS (DB-Registo_Obra)
+        try {
+            const dbSs = SpreadsheetApp.openById(typeof DB_SPREADSHEET_ID !== 'undefined' ? DB_SPREADSHEET_ID : "186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
+            const regSheet = dbSs.getSheetByName("DB-Registo_Obra");
+            if (regSheet) {
+                const rData = regSheet.getDataRange().getValues();
+                let producao = [];
+                for (let j = 1; j < rData.length; j++) {
+                    let rOid = String(rData[j][1]).trim().toLowerCase(); // Might be PC-ID or full ObraName
+                    let rObraFull = String(rData[j][2]).trim().toLowerCase();
+                    
+                    if (rOid.includes(searchId) || rObraFull.includes(searchId)) {
+                        // Include records that have photos
+                        let fotoAntes = String(rData[j][13]).trim();
+                        let fotoDepois = String(rData[j][14]).trim();
+                        let atividade = String(rData[j][7]).trim();
+                        let dataReg = formatDate(rData[j][3]);
+                        let estado = String(rData[j][11]).trim();
+                        let percentagem = String(rData[j][12]).trim();
+                        let qtyOutput = String(rData[j][16]).trim(); // "Quantidade"
+                        
+                        if (fotoAntes || fotoDepois || estado.includes("Conclu")) {
+                            producao.push({
+                                atividade: atividade,
+                                data: dataReg,
+                                estado: estado,
+                                percentagem: percentagem,
+                                qtyOutput: qtyOutput,
+                                fotoAntes: fotoAntes,
+                                fotoDepois: fotoDepois
+                            });
+                        }
+                    }
+                }
+                
+                // Group by activity to only show the latest/most relevant status per activity if desired, or just pass them all
+                // For simplicity, we just pass the last 20 records (newest first)
+                retObj.producao = producao.reverse().slice(0, 20); 
+            }
+        } catch (ex) {}
+
+        return retObj;
       }
     }
     return { success: false, message: "Proposta não encontrada." };
@@ -5719,3 +5827,110 @@ function processClientAdjudication(pcId, pTerms, bFlow, dStart, dEnd) {
 }
 
 
+
+function processProgrammingFeedback(pcId, feedback) {
+    try {
+        const searchId = String(pcId).trim().toLowerCase();
+        
+        let clienteName = "";
+        let contatoName = "";
+        let projectName = "";
+        
+        const ssProp = SpreadsheetApp.openById("1T9Kmx3PiZ347-2VEwqIQSOTFjK_zGJFMtq8L6hwbic4");
+        const sheetVal = ssProp.getSheetByName("DB-Propostas_Valores");
+        const dataVal = sheetVal.getDataRange().getValues();
+        const headers = dataVal[0].map(h => String(h).trim().toLowerCase());
+        const cliCol = headers.findIndex(h => h === 'cliente') > -1 ? headers.findIndex(h => h === 'cliente') : 5;
+        const contCol = headers.findIndex(h => h === 'contacto') > -1 ? headers.findIndex(h => h === 'contacto') : 6;
+        
+        for (let i = 1; i < dataVal.length; i++) {
+            let rowId = String(dataVal[i][0]).trim().toLowerCase();
+            if (rowId.includes(' - ')) rowId = rowId.split(' - ')[0].trim();
+            if (rowId === searchId) {
+                clienteName = dataVal[i][cliCol];
+                contatoName = dataVal[i][contCol];
+                projectName = dataVal[i][7];
+                break;
+            }
+        }
+        
+        // Find client email in DB-Contactos
+        let clientEmail = "";
+        if (contatoName) {
+            const ssErp = SpreadsheetApp.openById("186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
+            const sheetCont = ssErp.getSheetByName("DB-Contactos");
+            if (sheetCont) {
+                const cData = sheetCont.getDataRange().getValues();
+                const cHeaders = cData[0].map(h => String(h).trim().toLowerCase());
+                const nameCol = cHeaders.findIndex(h => h.includes('nome')) > -1 ? cHeaders.findIndex(h => h.includes('nome')) : 2;
+                const emailCol = cHeaders.findIndex(h => h === 'email') > -1 ? cHeaders.findIndex(h => h === 'email') : 5;
+                
+                let normName = String(contatoName).toLowerCase().replace(/[^a-z0-9]/g, '');
+                for (let i = 1; i < cData.length; i++) {
+                    if (String(cData[i][nameCol]).toLowerCase().replace(/[^a-z0-9]/g, '') === normName) {
+                        clientEmail = String(cData[i][emailCol]).trim();
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Fetch preparator email
+        let prepEmail = PropertiesService.getScriptProperties().getProperty("PREP_EMAIL_" + searchId);
+        if (!prepEmail) prepEmail = PropertiesService.getScriptProperties().getProperty("PREP_EMAIL_" + String(projectName).trim());
+        if (!prepEmail) prepEmail = "geral@concretecare.pt"; 
+        
+        // Fetch areas
+        let areasHtml = "<table border='1' cellpadding='5' cellspacing='0' style='border-collapse:collapse; width:100%;'><tr><th>Atividade</th><th>Zona</th><th>Medida</th></tr>";
+        try {
+            const dbSs = SpreadsheetApp.openById("186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
+            const zSheet = dbSs.getSheetByName("DB-Zonas_Obra");
+            if (zSheet) {
+                const zData = zSheet.getDataRange().getValues();
+                for (let j = 1; j < zData.length; j++) {
+                    if (String(zData[j][0]).trim().toLowerCase() === searchId || String(zData[j][1]).trim().toLowerCase() === String(projectName).trim().toLowerCase()) {
+                        areasHtml += `<tr><td>${zData[j][2]}</td><td>${zData[j][3]}</td><td>${zData[j][4]} ${zData[j][5]}</td></tr>`;
+                    }
+                }
+            }
+        } catch(ex) {}
+        areasHtml += "</table>";
+        
+        let finalRecipients = prepEmail;
+        if (clientEmail) finalRecipients += "," + clientEmail;
+
+        if (feedback === 'accept') {
+            let body = `
+            <p>Caro(a) <strong>${contatoName || clienteName}</strong>,</p>
+            <p>Confirmamos a sua aceitação das medições e zonas planeadas para o projeto <strong>${projectName} (${pcId})</strong>.</p>
+            <p>As seguintes medidas ficam formalmente aceites e vinculadas ao processo da obra:</p>
+            ${areasHtml}
+            <br>
+            <p>Com os melhores cumprimentos,</p>
+            <p><strong>Equipa CONCRETEcare</strong></p>`;
+            
+            MailApp.sendEmail({
+                to: finalRecipients,
+                subject: "✅ Medições Confirmadas: " + pcId,
+                htmlBody: body
+            });
+        } else {
+            let body = `
+            <p>Atenção Coordenação,</p>
+            <p>O cliente <strong>${clienteName}</strong> solicitou uma <strong>re-medição</strong> para as áreas submetidas na obra <strong>${projectName} (${pcId})</strong>.</p>
+            <p>Por favor, agende uma nova visita de medição com o cliente. As medidas atuais eram:</p>
+            ${areasHtml}
+            <br>
+            <p>Após re-medição, pode voltar a editar e submeter as áreas no sistema para nova validação pelo portal.</p>`;
+            
+            MailApp.sendEmail({
+                to: prepEmail,
+                subject: "⚠️ Pedido de Re-Medição: " + pcId,
+                htmlBody: body
+            });
+        }
+        return { success: true };
+    } catch(e) {
+        return { success: false, message: e.message };
+    }
+}
