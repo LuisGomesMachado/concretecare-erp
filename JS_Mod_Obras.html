@@ -5100,9 +5100,9 @@ function renderAtividadesListDOM() {
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     <span style="font-size: 11px; font-weight: 600; color: #64748b; margin-right: 2px;">Fotos de Registo:</span>
                     ${fotoAntesHtml}
-                    <input type="file" id="file-antes-${t.id}" accept="image/*" style="display: none;" onchange="handleTaskPhotoSelect('${t.id}', 'antes', this)">
+                    <input type="file" id="file-antes-${t.id}" accept="image/jpeg, image/png, image/jpg" style="display: none;" onchange="handleTaskPhotoSelect('${t.id}', 'antes', this)">
                     ${fotoDepoisHtml}
-                    <input type="file" id="file-depois-${t.id}" accept="image/*" style="display: none;" onchange="handleTaskPhotoSelect('${t.id}', 'depois', this)">
+                    <input type="file" id="file-depois-${t.id}" accept="image/jpeg, image/png, image/jpg" style="display: none;" onchange="handleTaskPhotoSelect('${t.id}', 'depois', this)">
                 </div>
                 ${t.start || t.end ? `
                 <div style="font-size: 11px; color: #64748b; display: flex; align-items: center; gap: 4px;">
