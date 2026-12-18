@@ -266,11 +266,77 @@ function handleFieldBootstrap_(body, params) {
   if (smartGate.programmedToday) enrichJobLocation(smartGate.programmedToday);
   (smartGate.assignedJobs || []).forEach(enrichJobLocation);
 
-  // 5. Starred Team Leader Info ("Líder de Equipa" in DB-Alocacoes) + Clock-Out Alerts for Diário de Obra
-  let leaderInfo = { isStarredLeader: false, leaderJobs: [], leaderTeamByObra: {}, leaderAlerts: [] };
+  // 5. Starred Team Leader Info ("Líder de Equipa" in DB-Alocacoes) + Clock-Out Alerts + Activities & BOM for Diário
+  let leaderInfo = { isStarredLeader: false, leaderJobs: [], leaderTeamByObra: {}, leaderAlerts: [], leaderDiarioByObra: {} };
   try {
     if (nome) {
       leaderInfo = getStarredLeaderInfo_(nome, allActiveObras);
+    }
+  } catch (e) {}
+
+  // 6. Worker Profile, KPIs (Rank Global ATP, Assiduidade, Performance Téc.) & Gamification Leaderboard
+  let profileData = { profile: null, leaderboard: [] };
+  try {
+    if (nome) {
+      profileData = getWorkerProfileAndRanking_(nome);
+    }
+  } catch (e) {}
+
+  // 7. Schedule Pace (On Time / Behind / Ahead based on Recipe Yield / TEO & planned dates)
+  let schedulePace = { overallStatus: "ON_TRACK", summary: "", details: [] };
+  try {
+    const recipeYieldMap = getEngineeringYieldMap_();
+    const myObraIds = new Set();
+    (dashboardJobs.todayJobs || []).forEach((j) => { if (j.obraId) myObraIds.add(j.obraId); });
+    if (smartGate.programmedToday && smartGate.programmedToday.obraId) myObraIds.add(smartGate.programmedToday.obraId);
+    (leaderInfo.leaderJobs || []).forEach((j) => { if (j.obraId) myObraIds.add(j.obraId); });
+
+    const paceDetails = [];
+    myObraIds.forEach((oid) => {
+      if (typeof getAtividadesProgressoData === "function") {
+        const progRes = getAtividadesProgressoData(oid);
+        if (progRes && progRes.success && Array.isArray(progRes.tasks)) {
+          const enrichedTasks = computeSchedulePaceForTasks_(progRes.tasks, recipeYieldMap, oid, progRes.obraInfo?.projeto || oid);
+          // Attach to leaderDiarioByObra if leader owns this obra
+          const matchLeaderJob = (leaderInfo.leaderJobs || []).find((lj) => lj.obraId === oid);
+          if (matchLeaderJob && leaderInfo.leaderDiarioByObra[matchLeaderJob.label]) {
+            leaderInfo.leaderDiarioByObra[matchLeaderJob.label].activities = enrichedTasks;
+            leaderInfo.leaderDiarioByObra[matchLeaderJob.label].obraInfo = progRes.obraInfo || null;
+          }
+          // Collect tasks assigned to this worker (or all tasks if leader) for pace banner
+          enrichedTasks.forEach((t) => {
+            const wLow = String(t.responsavel || "").toLowerCase();
+            const nLow = String(nome || "").toLowerCase();
+            if (wLow.includes(nLow) || wLow.includes(nLow.split(" ")[0]) || matchLeaderJob) {
+              paceDetails.push(t);
+            }
+          });
+        }
+      }
+    });
+
+    const behindTasks = paceDetails.filter((t) => t.pace && t.pace.status === "BEHIND");
+    const aheadTasks = paceDetails.filter((t) => t.pace && t.pace.status === "AHEAD");
+    if (behindTasks.length > 0) {
+      const top = behindTasks[0];
+      schedulePace = {
+        overallStatus: "BEHIND",
+        summary: `⚠️ Em atraso em "${top.atividade}" (faltam ${top.pace.shortfallQty} ${top.un}). Amanhã terá de executar ${top.pace.tomorrowTargetQty} ${top.un} (pendente + programado).`,
+        details: paceDetails
+      };
+    } else if (aheadTasks.length > 0) {
+      const top = aheadTasks[0];
+      schedulePace = {
+        overallStatus: "AHEAD",
+        summary: `🚀 Adiantado no plano! +${top.pace.aheadQty} ${top.un} (+${top.pace.deltaPct}%) acima do rendimento previsto em "${top.atividade}".`,
+        details: paceDetails
+      };
+    } else if (paceDetails.length > 0) {
+      schedulePace = {
+        overallStatus: "ON_TRACK",
+        summary: "✅ Execução dentro do prazo e rendimento previsto.",
+        details: paceDetails
+      };
     }
   } catch (e) {}
 
@@ -289,7 +355,11 @@ function handleFieldBootstrap_(body, params) {
     isStarredLeader: leaderInfo.isStarredLeader,
     leaderJobs: leaderInfo.leaderJobs,
     leaderTeamByObra: leaderInfo.leaderTeamByObra,
-    leaderAlerts: leaderInfo.leaderAlerts
+    leaderAlerts: leaderInfo.leaderAlerts,
+    leaderDiarioByObra: leaderInfo.leaderDiarioByObra,
+    schedulePace: schedulePace,
+    profile: profileData.profile,
+    leaderboard: profileData.leaderboard
   };
 }
 
@@ -349,7 +419,7 @@ function getStarredLeaderInfo_(userName, allActiveObras) {
       if (!oNorm || !obraByNormId[oNorm]) continue;
       const wName = resolveName(aData[i][2]);
       const role = String(aData[i][3] || "").trim();
-      if (!wName) continue;
+      if (!wName || /^pend\./i.test(wName) || wName.toLowerCase().includes("empresa")) continue;
       const isStarred = role === "Líder de Equipa";
 
       if (!teamByObraNormId[oNorm]) teamByObraNormId[oNorm] = [];
@@ -419,14 +489,49 @@ function getStarredLeaderInfo_(userName, allActiveObras) {
   const leaderJobs = [];
   const leaderTeamByObra = {};
   const leaderAlerts = [];
+  const leaderDiarioByObra = {};
+
+  // Read already-consumed materials from DB-Movements for consumption tracking
+  const consumedByObraProd = {}; // obraNameLower::prodId -> qty
+  try {
+    const invSs = SpreadsheetApp.openById(INVENTORY_DB_ID);
+    const movSheet = invSs.getSheetByName("DB-Movements");
+    if (movSheet && movSheet.getLastRow() > 1) {
+      const mData = movSheet.getDataRange().getValues();
+      for (let i = 1; i < mData.length; i++) {
+        const mType = String(mData[i][2] || "").trim().toLowerCase();
+        if (mType.includes("consum") || mType.includes("aplicad")) {
+          const oNameLow = String(mData[i][1] || "").trim().toLowerCase();
+          const pId = String(mData[i][3] || "").trim();
+          const qty = parseFloat(mData[i][5]) || 0;
+          const k = `${oNameLow}::${pId}`;
+          consumedByObraProd[k] = (consumedByObraProd[k] || 0) + qty;
+        }
+      }
+    }
+  } catch (e) {}
+
+  // Map obraId -> pcRef from DB-Obras for BOM lookup
+  const pcRefByNormId = {};
+  try {
+    const obrasSheet = ss.getSheetByName("DB-Obras");
+    if (obrasSheet && obrasSheet.getLastRow() > 1) {
+      const oData = obrasSheet.getDataRange().getValues();
+      for (let i = 1; i < oData.length; i++) {
+        const oid = normId(oData[i][5] || oData[i][0]);
+        const pc = String(oData[i][4] || "").trim();
+        if (oid && pc) pcRefByNormId[oid] = pc;
+      }
+    }
+  } catch (e) {}
 
   targetNormIds.forEach((oNorm) => {
     const obra = obraByNormId[oNorm];
     if (!obra) return;
-    leaderJobs.push({ obraId: obra.id, projeto: obra.nome, label: obra.label });
+    const pcRef = pcRefByNormId[oNorm] || "";
+    leaderJobs.push({ obraId: obra.id, projeto: obra.nome, pcRef: pcRef, label: obra.label });
 
     const team = (teamByObraNormId[oNorm] || []).slice();
-    // Ensure the leader himself is always included in the team list
     if (!team.some((m) => normName(m.nome) === normName(userName))) {
       team.unshift({ nome: userName, isLeader: true });
     }
@@ -441,7 +546,7 @@ function getStarredLeaderInfo_(userName, allActiveObras) {
           workerName: m.nome,
           obraLabel: obra.label,
           clockOutTime: p.outTime,
-          message: `${m.nome} registou Saída (${p.outTime}) em ${obra.label}. Preencha a atividade diária de toda a equipa no Diário de Obra.`
+          message: `${m.nome} registou Saída (${p.outTime}) em ${obra.label}. Preencha o progresso das atividades e consumos no Diário de Obra.`
         });
       }
       return {
@@ -452,14 +557,248 @@ function getStarredLeaderInfo_(userName, allActiveObras) {
         clockOutTime: p.outTime
       };
     });
+
+    // Fetch planned BOM products for this job (for daily consumption tracking)
+    let bomItems = [];
+    try {
+      if (pcRef && typeof getWarehouseBOMvsStock === "function") {
+        const bomRes = getWarehouseBOMvsStock(pcRef);
+        if (bomRes && bomRes.success && Array.isArray(bomRes.items)) {
+          bomItems = bomRes.items.map((item) => {
+            const usedSoFar = consumedByObraProd[`${obra.nome.toLowerCase()}::${item.id}`] || 0;
+            const plannedQty = Math.round((parseFloat(item.qty) || 0) * 100) / 100;
+            return {
+              id: item.id,
+              name: item.name,
+              unit: item.unit || "un",
+              plannedQty: plannedQty,
+              usedSoFar: Math.round(usedSoFar * 100) / 100,
+              remainingQty: Math.round(Math.max(0, plannedQty - usedSoFar) * 100) / 100
+            };
+          });
+        }
+      }
+    } catch (e) {}
+
+    leaderDiarioByObra[obra.label] = {
+      obraId: obra.id,
+      projeto: obra.nome,
+      pcRef: pcRef,
+      activities: [],
+      products: bomItems
+    };
   });
 
   return {
     isStarredLeader: true,
     leaderJobs: leaderJobs,
     leaderTeamByObra: leaderTeamByObra,
-    leaderAlerts: leaderAlerts
+    leaderAlerts: leaderAlerts,
+    leaderDiarioByObra: leaderDiarioByObra
   };
+}
+
+/**
+ * Reads Engineering Recipe labor yields (Mão de Obra hours per unit) from DB_Master_Recipes
+ * so Schedule Pace compares real progress against TEO / Engineering yield targets.
+ */
+function getEngineeringYieldMap_() {
+  const map = {};
+  try {
+    const matrizSs = SpreadsheetApp.openById(TABLA_PRECIOS_ID);
+    const sheetRec = matrizSs.getSheetByName("DB_Master_Recipes") || matrizSs.getSheetByName("DB_Receitas") || matrizSs.getSheetByName("Receitas");
+    if (!sheetRec || sheetRec.getLastRow() < 2) return map;
+    const rows = sheetRec.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      const actName = String(rows[i][1] || "").trim().toLowerCase();
+      const type = String(rows[i][4] || "").trim().toLowerCase();
+      const unitQty = parseFloat(String(rows[i][6] || "0").replace(",", ".")) || 0;
+      if (actName && unitQty > 0 && (type.includes("mão de obra") || type.includes("mao de obra") || type.includes("labor") || type.includes("equipa"))) {
+        map[actName] = (map[actName] || 0) + unitQty; // hours per unit
+      }
+    }
+  } catch (e) {}
+  return map;
+}
+
+function countWorkingDaysInclusive_(startDate, endDate) {
+  let count = 0;
+  const cur = new Date(startDate.getTime());
+  cur.setHours(0, 0, 0, 0);
+  const end = new Date(endDate.getTime());
+  end.setHours(0, 0, 0, 0);
+  while (cur <= end && count < 365) {
+    const dow = cur.getDay();
+    if (dow !== 0 && dow !== 6) count++;
+    cur.setDate(cur.getDate() + 1);
+  }
+  return Math.max(1, count);
+}
+
+function computeSchedulePaceForTasks_(tasks, recipeYieldMap, obraId, projeto) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  return (tasks || []).map((t) => {
+    const qty = parseFloat(t.qty) || 0;
+    const prog = Math.max(0, Math.min(100, parseFloat(t.progresso) || 0));
+    const actualQty = Math.round((qty * (prog / 100)) * 10) / 10;
+
+    let sDate = t.startDate ? new Date(t.startDate) : null;
+    let eDate = t.endDate ? new Date(t.endDate) : null;
+    if (sDate && isNaN(sDate.getTime())) sDate = null;
+    if (eDate && isNaN(eDate.getTime())) eDate = null;
+
+    // Determine daily target from Engineering Recipe (8h / hours_per_unit) or planned date span
+    const hoursPerUnit = recipeYieldMap[String(t.atividade || "").trim().toLowerCase()] || 0;
+    const totalWorkDays = (sDate && eDate && eDate >= sDate) ? countWorkingDaysInclusive_(sDate, eDate) : 1;
+    let dailyTargetQty = qty > 0 ? Math.round((qty / totalWorkDays) * 10) / 10 : 0;
+    if (hoursPerUnit > 0) {
+      const recipeDaily = Math.round((8 / hoursPerUnit) * 10) / 10;
+      if (recipeDaily > 0 && qty > 0) {
+        dailyTargetQty = Math.min(qty, recipeDaily);
+      }
+    }
+
+    // Expected cumulative progress by end of today
+    let expectedPct = 0;
+    let expectedQty = 0;
+    let isPlannedToday = false;
+
+    if (sDate && eDate) {
+      sDate.setHours(0, 0, 0, 0);
+      eDate.setHours(0, 0, 0, 0);
+      isPlannedToday = today >= sDate && today <= eDate;
+      if (today >= eDate) {
+        expectedPct = 100;
+        expectedQty = qty;
+      } else if (today >= sDate) {
+        const elapsedDays = countWorkingDaysInclusive_(sDate, today);
+        expectedPct = Math.min(100, Math.round((elapsedDays / totalWorkDays) * 100));
+        expectedQty = Math.round((qty * (expectedPct / 100)) * 10) / 10;
+      }
+    } else if (qty > 0) {
+      isPlannedToday = true;
+      expectedPct = 100;
+      expectedQty = qty;
+    }
+
+    const deltaQty = Math.round((actualQty - expectedQty) * 10) / 10;
+    const deltaPct = Math.round(prog - expectedPct);
+
+    let status = "ON_TRACK";
+    if (expectedPct > 0 && prog < 100 && (deltaPct <= -5 || deltaQty < -0.5)) {
+      status = "BEHIND";
+    } else if (deltaPct >= 5 || deltaQty > 0.5) {
+      status = "AHEAD";
+    }
+
+    const shortfallQty = status === "BEHIND" ? Math.round(Math.abs(deltaQty) * 10) / 10 : 0;
+    const aheadQty = status === "AHEAD" ? Math.round(deltaQty * 10) / 10 : 0;
+    const tomorrowTargetQty = status === "BEHIND"
+      ? Math.round(Math.min(qty - actualQty, shortfallQty + dailyTargetQty) * 10) / 10
+      : dailyTargetQty;
+
+    return {
+      obraId: obraId,
+      projeto: projeto,
+      atividade: t.atividade || "",
+      area: t.area || t.zona || "Zona Única",
+      responsavel: t.responsavel || "",
+      qty: qty,
+      un: t.un || "un",
+      progresso: prog,
+      actualQty: actualQty,
+      estado: t.estado || (prog >= 100 ? "Concluída" : prog > 0 ? "Em Curso" : "Por Iniciar"),
+      obs: t.obs || "",
+      startDate: t.startDate || "",
+      endDate: t.endDate || "",
+      isPlannedToday: isPlannedToday,
+      pace: {
+        status: status,
+        dailyTargetQty: dailyTargetQty,
+        expectedQty: expectedQty,
+        expectedPct: expectedPct,
+        deltaQty: deltaQty,
+        deltaPct: deltaPct,
+        shortfallQty: shortfallQty,
+        aheadQty: aheadQty,
+        tomorrowTargetQty: tomorrowTargetQty
+      }
+    };
+  });
+}
+
+/**
+ * Reads the worker's personal profile, KPIs (Rank Global ATP, Assiduidade, Performance Téc.)
+ * from DB-Colaboradores (Cols AL[37], AM[38], AN[39]), and builds the team Gamification Leaderboard.
+ */
+function getWorkerProfileAndRanking_(userName) {
+  const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+  const sheet = ss.getSheetByName("DB-Colaboradores");
+  if (!sheet || sheet.getLastRow() < 2) return { profile: null, leaderboard: [] };
+
+  const data = sheet.getDataRange().getValues();
+  const targetLow = String(userName || "").trim().toLowerCase();
+  let profile = null;
+  const leaderboard = [];
+
+  for (let i = 1; i < data.length; i++) {
+    const nome = String(data[i][1] || "").trim();
+    if (!nome) continue;
+    const cargo = String(data[i][2] || "").trim();
+    const rawAtp = data[i][37]; // Col AL [37]
+    const rawAssid = data[i][38]; // Col AM [38]
+    const rawPerf = data[i][39]; // Col AN [39]
+
+    const fmtKpi = (val, isPct) => {
+      if (val === "" || val === null || val === undefined || String(val).trim() === "N/A") return "N/A";
+      if (typeof val === "number") {
+        if (isPct && val <= 1 && val > 0) return Math.round(val * 100) + "%";
+        return isPct ? Math.round(val) + "%" : String(Math.round(val * 10) / 10);
+      }
+      return String(val).trim();
+    };
+
+    const atpNumeric = typeof rawAtp === "number" ? rawAtp : (parseFloat(String(rawAtp || "").replace(/[^0-9.-]/g, "")) || -1);
+    const rankGlobal = fmtKpi(rawAtp, false);
+    const kpiAssiduidade = fmtKpi(rawAssid, true);
+    const kpiPerformance = fmtKpi(rawPerf, true);
+
+    if (atpNumeric >= 0 || rankGlobal !== "N/A") {
+      leaderboard.push({
+        nome: nome,
+        cargo: cargo,
+        rankGlobal: rankGlobal,
+        atpScore: atpNumeric,
+        kpiAssiduidade: kpiAssiduidade,
+        kpiPerformance: kpiPerformance
+      });
+    }
+
+    if (nome.toLowerCase() === targetLow) {
+      profile = {
+        rowIndex: i + 1,
+        id: String(data[i][0] || "").trim(),
+        nome: nome,
+        cargo: cargo,
+        email: String(data[i][4] || "").trim(),
+        zona: String(data[i][5] || "").trim(),
+        telefone: String(data[i][6] || "").trim(),
+        fotoUrl: String(data[i][13] || "").trim(),
+        contactoEmergencia: String(data[i][16] || "").trim(),
+        telefoneEmergencia: String(data[i][17] || "").trim(),
+        rankGlobal: rankGlobal,
+        kpiAssiduidade: kpiAssiduidade,
+        kpiPerformance: kpiPerformance
+      };
+    }
+  }
+
+  leaderboard.sort((a, b) => b.atpScore - a.atpScore);
+  leaderboard.forEach((entry, idx) => { entry.position = idx + 1; });
+
+  return { profile: profile, leaderboard: leaderboard.slice(0, 15) };
 }
 
 // =========================================================================
@@ -565,6 +904,10 @@ function handleFieldPushEvent_(body) {
       if (payload.rowIndex) serverRowIndex = payload.rowIndex;
     } else if (type === "DIARIO") {
       result = processOfflineDiario_(payload, recordedAt);
+    } else if (type === "PROFILE_UPDATE") {
+      result = typeof saveWorkerProfileBackend === "function"
+        ? saveWorkerProfileBackend(payload)
+        : { success: false, message: "saveWorkerProfileBackend indisponível." };
     } else {
       return { ok: false, event_id: eventId, error: "UNKNOWN_EVENT_TYPE", message: "Tipo desconhecido: " + type };
     }
@@ -745,9 +1088,58 @@ function processOfflineDiario_(payload, recordedAt) {
     ? ((payload.ocorrencias || "") + (payload.ocorrencias ? " | " : "") + "Foto: " + fotoUrl)
     : (payload.ocorrencias || "");
 
-  const atividadesToSave = (Array.isArray(payload.equipaAtividades) && payload.equipaAtividades.length > 0)
-    ? payload.equipaAtividades
-    : (payload.atividades || []);
+  // 1. Sync activity progress directly to DB-Zonas_Obra / DB-Itens_Obra / DB-Obras (Financial & Progress Modals!)
+  if (payload.obraId && Array.isArray(payload.activitiesProgress) && payload.activitiesProgress.length > 0 && typeof saveAtividadesProgressoBackend === "function") {
+    try {
+      saveAtividadesProgressoBackend({
+        obraId: payload.obraId,
+        pcRef: payload.pcRef || "",
+        projeto: payload.obraName || payload.obraFull || "",
+        tasks: payload.activitiesProgress
+      });
+    } catch (e) {}
+  }
+
+  // 2. Record daily product consumption in DB-Movements (for Stock & Financial Modal cost/consumption tracking!)
+  if (Array.isArray(payload.materiais) && payload.materiais.length > 0) {
+    try {
+      const invSs = SpreadsheetApp.openById(INVENTORY_DB_ID);
+      const movSheet = invSs.getSheetByName("DB-Movements");
+      if (movSheet) {
+        const movRows = [];
+        payload.materiais.forEach((m) => {
+          const qtyUsed = parseFloat(m.qty) || 0;
+          if (qtyUsed > 0) {
+            movRows.push([
+              safeDate,
+              payload.obraName || payload.obraFull || "",
+              "Aplicado/Consumido",
+              m.id || "PROD",
+              m.name || "",
+              qtyUsed,
+              payload.nome || "",
+              "", "", "",
+              false,
+              "DIARIO-PWA-" + safeDate.getTime(),
+              "Recebido",
+              ""
+            ]);
+          }
+        });
+        if (movRows.length > 0) {
+          const lastRow = movSheet.getLastRow();
+          movSheet.getRange(lastRow + 1, 1, movRows.length, movRows[0].length).setValues(movRows);
+          try { movSheet.getRange(lastRow + 1, 11, movRows.length, 1).insertCheckboxes(); } catch (ce) {}
+        }
+      }
+    } catch (e) {}
+  }
+
+  const atividadesToSave = (Array.isArray(payload.activitiesProgress) && payload.activitiesProgress.length > 0)
+    ? payload.activitiesProgress
+    : ((Array.isArray(payload.equipaAtividades) && payload.equipaAtividades.length > 0)
+      ? payload.equipaAtividades
+      : (payload.atividades || []));
 
   diarioSheet.appendRow([
     safeDate,
@@ -762,5 +1154,5 @@ function processOfflineDiario_(payload, recordedAt) {
     payload.motivoParagem || ""
   ]);
 
-  return { success: true, fotoUrl: fotoUrl, message: "Diário de Obra registado com sucesso." };
+  return { success: true, fotoUrl: fotoUrl, message: "Diário de Obra, progresso e consumos registados com sucesso." };
 }

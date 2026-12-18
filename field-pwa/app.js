@@ -281,6 +281,10 @@ async function refreshBootstrap() {
         leaderJobs: res.leaderJobs || [],
         leaderTeamByObra: res.leaderTeamByObra || {},
         leaderAlerts: res.leaderAlerts || [],
+        leaderDiarioByObra: res.leaderDiarioByObra || {},
+        schedulePace: res.schedulePace || { overallStatus: "ON_TRACK", summary: "", details: [] },
+        profile: res.profile || null,
+        leaderboard: res.leaderboard || [],
         lastSyncedAt: new Date().toISOString()
       };
       state.smartGateMode = "auto";
@@ -300,8 +304,22 @@ function renderAll() {
   renderPonto();
   renderObras();
   renderDiarioObras();
+  renderPerfil();
   renderOutbox();
   updateStatusBanner();
+}
+
+function renderPaceBanner(elId) {
+  const el = $(elId);
+  if (!el) return;
+  const pace = state.bootstrap?.schedulePace;
+  if (!pace || !pace.summary) {
+    el.hidden = true;
+    return;
+  }
+  el.dataset.pace = pace.overallStatus || "ON_TRACK";
+  el.textContent = pace.summary;
+  el.hidden = false;
 }
 
 function parseLocationAndMapsUrl(job) {
@@ -430,6 +448,7 @@ function renderPonto() {
     } else {
       locEl.hidden = true;
     }
+    renderPaceBanner("smartgate-pace-banner");
     return;
   }
 
@@ -457,6 +476,7 @@ function renderPonto() {
 }
 
 function renderObras() {
+  renderPaceBanner("obras-pace-banner");
   // Active Task Banner + Chronometer
   const activeCard = $("active-task-card");
   if (state.activeTask) {
@@ -558,36 +578,203 @@ function renderLeaderNavigationAndAlerts() {
   }
 }
 
-function renderDiarioTeamList() {
+function renderDiarioActivitiesAndProducts() {
   const obraLabel = $("diario-obra").value;
-  const teamContainer = $("diario-team-list");
-  const teamMap = state.bootstrap?.leaderTeamByObra || {};
-  let team = teamMap[obraLabel] || [];
-  if (team.length === 0 && state.session?.user?.nome) {
-    team = [{ nome: state.session.user.nome, isLeader: true, clockedInToday: false, clockedOutToday: false, clockOutTime: "" }];
+  const diarioMap = state.bootstrap?.leaderDiarioByObra || {};
+  const info = diarioMap[obraLabel] || { activities: [], products: [] };
+  const activities = info.activities || [];
+  const products = info.products || [];
+
+  // 1. Planned Activities Progress (like Office Progress Modal)
+  const actContainer = $("diario-activities-list");
+  if (activities.length === 0) {
+    actContainer.innerHTML = `<p class="muted">Sem atividades planeadas encontradas para esta obra.</p>`;
+  } else {
+    actContainer.innerHTML = activities.map((t, i) => {
+      const p = t.pace || { status: "ON_TRACK", dailyTargetQty: 0, expectedQty: 0, shortfallQty: 0, aheadQty: 0, tomorrowTargetQty: 0 };
+      let paceHtml = "";
+      if (p.status === "BEHIND") {
+        paceHtml = `<p class="form-error" style="margin:0.35rem 0 0; font-size:0.8rem;">⚠️ Em atraso: faltam ${p.shortfallQty} ${escapeHtml(t.un)} (amanhã: ${p.tomorrowTargetQty} ${escapeHtml(t.un)} = pendente + programado)</p>`;
+      } else if (p.status === "AHEAD") {
+        paceHtml = `<p class="form-success" style="margin:0.35rem 0 0; font-size:0.8rem;">🚀 Adiantado em +${p.aheadQty} ${escapeHtml(t.un)} face ao rendimento previsto!</p>`;
+      } else if (p.dailyTargetQty > 0) {
+        paceHtml = `<p class="item-meta" style="margin-top:0.25rem;">🎯 Meta diária (TEO/Receita): <strong>${p.dailyTargetQty} ${escapeHtml(t.un)}/dia</strong></p>`;
+      }
+      const dateStr = (t.startDate || t.endDate) ? `📅 ${escapeHtml(t.startDate || "")} → ${escapeHtml(t.endDate || "")}` : "";
+      return `
+        <div class="team-member-row diario-act-card" data-act-idx="${i}">
+          <div class="team-member-head">
+            <span class="team-member-name">#${i + 1} ${escapeHtml(t.atividade)}</span>
+            <span class="badge ${t.progresso >= 100 ? "badge-ok" : t.progresso > 0 ? "badge-warn" : "badge-info"}">${escapeHtml(t.qty)} ${escapeHtml(t.un)}</span>
+          </div>
+          <p class="item-meta">📍 ${escapeHtml(t.area)} • 👤 ${escapeHtml(t.responsavel || "Equipa")}</p>
+          ${dateStr ? `<p class="item-meta">${dateStr}</p>` : ""}
+          <div class="diario-act-slider-row">
+            <input type="range" class="diario-act-range" data-act-idx="${i}" min="0" max="100" step="5" value="${Math.round(t.progresso || 0)}" style="accent-color: var(--brand-dark); min-height: 44px;">
+            <strong class="diario-act-pct-label" id="diario-act-pct-${i}">${Math.round(t.progresso || 0)}%</strong>
+          </div>
+          <p class="item-meta" id="diario-act-qty-${i}">Executado acumulado: <strong>${t.actualQty || 0} / ${t.qty} ${escapeHtml(t.un)}</strong></p>
+          <select class="diario-act-status" data-act-idx="${i}" style="margin-top:0.35rem; min-height:42px;">
+            <option value="Por Iniciar" ${t.estado === "Por Iniciar" ? "selected" : ""}>⏳ Por Iniciar</option>
+            <option value="Em Curso" ${t.estado === "Em Curso" ? "selected" : ""}>⚡ Em Curso</option>
+            <option value="Concluída" ${t.estado === "Concluída" ? "selected" : ""}>✅ Concluída</option>
+          </select>
+          <input type="text" class="diario-act-obs" data-act-idx="${i}" value="${escapeHtml(t.obs || "")}" placeholder="Observações da atividade..." style="margin-top:0.4rem; min-height:42px;">
+          <div id="diario-act-pace-${i}">${paceHtml}</div>
+        </div>
+      `;
+    }).join("");
+
+    // Live slider feedback + live pace warning recalculation
+    actContainer.querySelectorAll(".diario-act-range").forEach((slider) => {
+      slider.addEventListener("input", (e) => {
+        const idx = Number(e.target.dataset.actIdx);
+        const pct = Number(e.target.value) || 0;
+        const t = activities[idx];
+        if (!t) return;
+        const execQty = Math.round(((t.qty || 0) * (pct / 100)) * 10) / 10;
+        $(`diario-act-pct-${idx}`).textContent = `${pct}%`;
+        $(`diario-act-qty-${idx}`).innerHTML = `Executado acumulado: <strong>${execQty} / ${t.qty} ${escapeHtml(t.un)}</strong>`;
+        const statusSel = actContainer.querySelector(`.diario-act-status[data-act-idx="${idx}"]`);
+        if (statusSel) {
+          if (pct >= 100) statusSel.value = "Concluída";
+          else if (pct > 0) statusSel.value = "Em Curso";
+        }
+        const expected = t.pace?.expectedQty || 0;
+        const daily = t.pace?.dailyTargetQty || 0;
+        const paceEl = $(`diario-act-pace-${idx}`);
+        if (paceEl && expected > 0) {
+          const diff = Math.round((execQty - expected) * 10) / 10;
+          if (pct < 100 && diff < -0.5) {
+            const miss = Math.abs(diff);
+            const tom = Math.round(Math.min((t.qty || 0) - execQty, miss + daily) * 10) / 10;
+            paceEl.innerHTML = `<p class="form-error" style="margin:0.35rem 0 0; font-size:0.8rem;">⚠️ Em atraso: faltam ${miss} ${escapeHtml(t.un)} (amanhã: ${tom} ${escapeHtml(t.un)} = pendente + programado)</p>`;
+          } else if (diff > 0.5) {
+            paceEl.innerHTML = `<p class="form-success" style="margin:0.35rem 0 0; font-size:0.8rem;">🚀 Adiantado em +${diff} ${escapeHtml(t.un)} face ao plano!</p>`;
+          } else {
+            paceEl.innerHTML = `<p class="item-meta" style="margin-top:0.25rem;">✅ No prazo (esperado: ${expected} ${escapeHtml(t.un)})</p>`;
+          }
+        }
+      });
+    });
   }
 
-  teamContainer.innerHTML = team.map((m, i) => {
-    const statusBadge = m.clockedOutToday
-      ? `<span class="badge badge-warn">Saiu ${escapeHtml(m.clockOutTime || "")}</span>`
-      : (m.clockedInToday ? `<span class="badge badge-ok">Em Obra</span>` : `<span class="badge badge-info">Equipa</span>`);
-    const leaderStar = m.isLeader ? " ⭐" : "";
-    return `
-      <div class="team-member-row">
-        <div class="team-member-head">
-          <span class="team-member-name">${escapeHtml(m.nome)}${leaderStar}</span>
-          ${statusBadge}
+  // 2. Daily Product Consumption (Planned BOM + Extra Products)
+  const prodContainer = $("diario-products-list");
+  if (products.length === 0) {
+    prodContainer.innerHTML = `<p class="muted">Sem produtos BOM pré-carregados. Use "+ Adicionar Outro Produto" para registar consumos.</p>`;
+  } else {
+    prodContainer.innerHTML = products.map((p, idx) => {
+      const lowWarn = p.remainingQty <= 0 ? `<span class="badge badge-danger">Sem saldo previsto</span>` : `<span class="badge badge-info">Restam ${p.remainingQty} ${escapeHtml(p.unit)}</span>`;
+      return `
+        <div class="team-member-row diario-prod-row" data-prod-id="${escapeHtml(p.id)}" data-prod-name="${escapeHtml(p.name)}" data-prod-unit="${escapeHtml(p.unit)}">
+          <div class="team-member-head">
+            <span class="team-member-name">${escapeHtml(p.name)}</span>
+            ${lowWarn}
+          </div>
+          <div class="product-row-grid">
+            <span class="item-meta">Previsto: ${p.plannedQty} ${escapeHtml(p.unit)} • Usado: ${p.usedSoFar}</span>
+            <input type="text" inputmode="decimal" class="diario-prod-qty" id="prod-qty-${idx}" placeholder="Hoje (${escapeHtml(p.unit)})" style="min-height:42px;">
+          </div>
         </div>
-        <input
-          type="text"
-          class="team-activity-input"
-          data-worker-name="${escapeHtml(m.nome)}"
-          id="team-act-${i}"
-          placeholder="Atividade diária de ${escapeHtml(m.nome)}..."
-        >
-      </div>
-    `;
-  }).join("");
+      `;
+    }).join("");
+  }
+}
+
+function appendExtraProductRow() {
+  const prodContainer = $("diario-products-list");
+  const placeholder = prodContainer.querySelector("p.muted");
+  if (placeholder) placeholder.remove();
+  const row = document.createElement("div");
+  row.className = "team-member-row diario-prod-extra-row";
+  row.innerHTML = `
+    <div class="product-row-grid">
+      <input type="text" class="diario-extra-prod-name" placeholder="Nome do produto usado..." style="min-height:42px;">
+      <input type="text" inputmode="decimal" class="diario-extra-prod-qty" placeholder="Qtd hoje" style="min-height:42px;">
+    </div>
+  `;
+  prodContainer.appendChild(row);
+}
+
+function renderPerfil() {
+  const p = state.bootstrap?.profile || state.session?.user || {};
+  $("perfil-heading").textContent = p.nome || "Colaborador";
+  $("perfil-cargo").textContent = [p.cargo, p.zona].filter(Boolean).join(" • ") || "Operacional";
+
+  $("kpi-atp").textContent = p.rankGlobal || "N/A";
+  $("kpi-assid").textContent = p.kpiAssiduidade || "N/A";
+  $("kpi-perf").textContent = p.kpiPerformance || "N/A";
+
+  // Populate edit form
+  $("perfil-email").value = p.email || "";
+  $("perfil-telefone").value = p.telefone || "";
+  $("perfil-emerg-nome").value = p.contactoEmergencia || "";
+  $("perfil-emerg-tel").value = p.telefoneEmergencia || "";
+
+  // Leaderboard (Gamification)
+  const lbEl = $("perfil-leaderboard");
+  const lb = state.bootstrap?.leaderboard || [];
+  if (lb.length === 0) {
+    lbEl.innerHTML = `<p class="muted">Ranking ainda sem pontuações calculadas.</p>`;
+  } else {
+    const myNameLow = String(p.nome || "").toLowerCase();
+    lbEl.innerHTML = lb.map((item) => {
+      const isMe = item.nome.toLowerCase() === myNameLow;
+      const medal = item.position === 1 ? "🥇" : item.position === 2 ? "🥈" : item.position === 3 ? "🥉" : `#${item.position}`;
+      return `
+        <div class="leaderboard-row ${isMe ? "is-me" : ""}">
+          <div>
+            <span>${medal} ${escapeHtml(item.nome)}${isMe ? " (Tu)" : ""}</span>
+            <div class="item-meta">${escapeHtml(item.cargo)} • Assid: ${escapeHtml(item.kpiAssiduidade)} • Perf: ${escapeHtml(item.kpiPerformance)}</div>
+          </div>
+          <span class="badge badge-warn">ATP ${escapeHtml(item.rankGlobal)}</span>
+        </div>
+      `;
+    }).join("");
+  }
+}
+
+async function handlePerfilSubmit(e) {
+  e.preventDefault();
+  const feedback = $("perfil-feedback");
+  feedback.hidden = true;
+
+  const newPin = $("perfil-new-pin").value.trim();
+  const payload = {
+    rowIndex: state.bootstrap?.profile?.rowIndex || -1,
+    nome: state.session.user.nome,
+    email: $("perfil-email").value.trim(),
+    telefone: $("perfil-telefone").value.trim(),
+    contactoEmergencia: $("perfil-emerg-nome").value.trim(),
+    telefoneEmergencia: $("perfil-emerg-tel").value.trim()
+  };
+  if (newPin) payload.pin = newPin;
+
+  await enqueueOutboxEvent("PROFILE_UPDATE", payload);
+
+  // Optimistic local profile update
+  if (state.bootstrap?.profile) {
+    state.bootstrap.profile.email = payload.email;
+    state.bootstrap.profile.telefone = payload.telefone;
+    state.bootstrap.profile.contactoEmergencia = payload.contactoEmergencia;
+    state.bootstrap.profile.telefoneEmergencia = payload.telefoneEmergencia;
+    await kvSet("bootstrap", state.bootstrap);
+  }
+  if (newPin) {
+    state.session.pin = newPin;
+    state.session.pinHash = await hashPin(state.session.user.nome, newPin);
+    await kvSet("session", state.session);
+    $("perfil-new-pin").value = "";
+  }
+
+  feedback.textContent = navigator.onLine
+    ? "✅ Perfil atualizado! A sincronizar..."
+    : "🔴 Alterações de perfil guardadas offline! Serão enviadas quando houver rede.";
+  feedback.hidden = false;
+  renderOutbox();
+  updateStatusBanner();
+  triggerSync();
 }
 
 function renderDiarioObras() {
@@ -615,7 +802,7 @@ function renderDiarioObras() {
   select.innerHTML = options.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
   if (prev && options.includes(prev)) select.value = prev;
 
-  renderDiarioTeamList();
+  renderDiarioActivitiesAndProducts();
 }
 
 async function renderOutbox() {
@@ -632,7 +819,8 @@ async function renderOutbox() {
     PUNCH: "⏱️ Assiduidade",
     TASK_START: "▶ Início Tarefa",
     TASK_FINISH: "✓ Fim Tarefa",
-    DIARIO: "📋 Diário de Obra"
+    DIARIO: "📋 Diário de Obra",
+    PROFILE_UPDATE: "👤 Atualizar Perfil"
   };
 
   listEl.innerHTML = [...events].reverse().map((evt) => {
@@ -959,19 +1147,59 @@ async function handleDiarioSubmit(e) {
 
   const obraId = obraFull.includes(" - ") ? obraFull.split(" - ")[0].trim() : "";
   const obraName = obraFull.includes(" - ") ? obraFull.split(" - ").slice(1).join(" - ").trim() : obraFull;
+  const diarioInfo = (state.bootstrap?.leaderDiarioByObra || {})[obraFull] || { pcRef: "", activities: [] };
 
-  // Collect daily activity per team member (entire team + leader)
-  const equipaAtividades = [];
-  document.querySelectorAll(".team-activity-input").forEach((inp) => {
-    const worker = inp.dataset.workerName;
-    const val = inp.value.trim();
-    if (worker) {
-      equipaAtividades.push({ nome: worker, atividade: val || "Conforme registo geral do Diário" });
+  // 1. Collect Planned Activities Progress (feeds saveAtividadesProgressoBackend + Financial Modal)
+  const activitiesProgress = (diarioInfo.activities || []).map((t, i) => {
+    const slider = document.querySelector(`.diario-act-range[data-act-idx="${i}"]`);
+    const statusSel = document.querySelector(`.diario-act-status[data-act-idx="${i}"]`);
+    const obsInp = document.querySelector(`.diario-act-obs[data-act-idx="${i}"]`);
+    const newProg = slider ? Number(slider.value) : (t.progresso || 0);
+    const newStatus = statusSel ? statusSel.value : t.estado;
+    const newObs = obsInp ? obsInp.value.trim() : (t.obs || "");
+    // Update optimistic cache
+    t.progresso = newProg;
+    t.estado = newStatus;
+    t.obs = newObs;
+    t.actualQty = Math.round(((t.qty || 0) * (newProg / 100)) * 10) / 10;
+    return {
+      atividade: t.atividade,
+      area: t.area,
+      responsavel: t.responsavel,
+      qty: t.qty,
+      un: t.un,
+      progresso: newProg,
+      estado: newStatus,
+      obs: newObs,
+      startDate: t.startDate,
+      endDate: t.endDate
+    };
+  });
+
+  // 2. Collect Daily Product Consumption (Planned BOM + Extra Products -> feeds DB-Movements + Financial Modal)
+  const materiais = [];
+  document.querySelectorAll(".diario-prod-row").forEach((row) => {
+    const qtyVal = parseFloat(String(row.querySelector(".diario-prod-qty")?.value || "").replace(",", ".")) || 0;
+    if (qtyVal > 0) {
+      materiais.push({
+        id: row.dataset.prodId || "BOM",
+        name: row.dataset.prodName || "",
+        unit: row.dataset.prodUnit || "un",
+        qty: qtyVal
+      });
+    }
+  });
+  document.querySelectorAll(".diario-prod-extra-row").forEach((row) => {
+    const nameVal = (row.querySelector(".diario-extra-prod-name")?.value || "").trim();
+    const qtyVal = parseFloat(String(row.querySelector(".diario-extra-prod-qty")?.value || "").replace(",", ".")) || 0;
+    if (nameVal && qtyVal > 0) {
+      materiais.push({ id: "EXTRA", name: nameVal, unit: "un", qty: qtyVal });
     }
   });
 
   await enqueueOutboxEvent("DIARIO", {
     obraId,
+    pcRef: diarioInfo.pcRef || "",
     obraName,
     obraFull,
     nome: state.session.user.nome,
@@ -979,9 +1207,9 @@ async function handleDiarioSubmit(e) {
     tempoTarde: $("diario-tempo-tarde").value,
     ocorrencias,
     motivoParagem: $("diario-paragem").value.trim(),
-    equipaAtividades,
-    atividades: equipaAtividades,
-    materiais: [],
+    activitiesProgress,
+    atividades: activitiesProgress,
+    materiais,
     fotoBase64: state.tempPhotos.diario || ""
   });
 
@@ -996,7 +1224,6 @@ async function handleDiarioSubmit(e) {
   $("diario-foto").value = "";
   $("diario-foto-preview").hidden = true;
   state.tempPhotos.diario = "";
-  document.querySelectorAll(".team-activity-input").forEach((inp) => { inp.value = ""; });
 
   feedback.textContent = navigator.onLine
     ? "✅ Diário de Obra guardado! A sincronizar..."
@@ -1044,7 +1271,7 @@ function switchTab(tabName) {
     tabName = "ponto";
   }
   state.activeTab = tabName;
-  for (const name of ["ponto", "obras", "diario", "sync"]) {
+  for (const name of ["ponto", "obras", "diario", "perfil", "sync"]) {
     $(`tab-${name}`).hidden = name !== tabName;
   }
   document.querySelectorAll(".nav-btn").forEach((btn) => {
@@ -1164,10 +1391,12 @@ async function init() {
   bindPhotoInput("start-foto-input", "start-foto-preview", "startAntes");
   bindPhotoInput("finish-foto-input", "finish-foto-preview", "finishDepois");
 
-  // Bind Diário (Starred Team Leader)
+  // Bind Diário (Starred Team Leader) + Perfil
   $("diario-form").addEventListener("submit", handleDiarioSubmit);
-  $("diario-obra").addEventListener("change", renderDiarioTeamList);
+  $("diario-obra").addEventListener("change", renderDiarioActivitiesAndProducts);
+  $("btn-add-extra-product").addEventListener("click", appendExtraProductRow);
   $("leader-alert-banner").addEventListener("click", () => switchTab("diario"));
+  $("perfil-form").addEventListener("submit", handlePerfilSubmit);
   bindPhotoInput("diario-foto", "diario-foto-preview", "diario");
 
   // Bind Sync Tab & Status Bar

@@ -108,6 +108,7 @@
               <h3 id="smartgate-job-title" class="smartgate-job-title"></h3>
               <p id="smartgate-job-loc" class="item-meta" hidden></p>
             </div>
+            <div id="smartgate-pace-banner" class="pace-banner" hidden></div>
             <p class="smartgate-question">Já chegou ao local?</p>
 
             <div class="smartgate-actions">
@@ -138,6 +139,7 @@
 
       <!-- TAB 2: OBRAS / TERRENO -->
       <section id="tab-obras" aria-labelledby="obras-heading" hidden>
+        <div id="obras-pace-banner" class="pace-banner" hidden></div>
         <div id="active-task-card" class="active-task-banner" hidden>
           <div class="item-card-head">
             <div>
@@ -185,8 +187,16 @@
             </div>
 
             <div class="field">
-              <label>Atividade Diária da Equipa (incluindo o Líder)</label>
-              <div id="diario-team-list" class="team-activity-list"></div>
+              <label>Atividades Planeadas — Progresso do Dia</label>
+              <p class="hint" style="margin:0 0 0.45rem;">Atualize o progresso (%) de cada atividade planeada. O sistema valida automaticamente o rendimento previsto (TEO / Engenharia).</p>
+              <div id="diario-activities-list" class="team-activity-list"></div>
+            </div>
+
+            <div class="field">
+              <label>Consumo de Produtos do Dia</label>
+              <p class="hint" style="margin:0 0 0.45rem;">Registe as quantidades consumidas hoje para controlo de stock e relatório financeiro da obra.</p>
+              <div id="diario-products-list" class="team-activity-list"></div>
+              <button type="button" id="btn-add-extra-product" class="btn btn-secondary" style="margin-top:0.55rem;">+ Adicionar Outro Produto</button>
             </div>
 
             <div class="btn-row">
@@ -232,7 +242,65 @@
         </div>
       </section>
 
-      <!-- TAB 4: FILA OFFLINE / SINCRONIZAÇÃO -->
+      <!-- TAB 4: PERFIL, KPIs & GAMIFICAÇÃO -->
+      <section id="tab-perfil" aria-labelledby="perfil-heading" hidden>
+        <div class="card">
+          <div class="perfil-hero">
+            <h2 id="perfil-heading" style="margin-bottom:0.15rem;">—</h2>
+            <p id="perfil-cargo" class="muted" style="margin:0;">—</p>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card kpi-gold">
+              <span class="kpi-label">Rank Global (ATP)</span>
+              <strong id="kpi-atp" class="kpi-value">N/A</strong>
+            </div>
+            <div class="kpi-card kpi-green">
+              <span class="kpi-label">Assiduidade</span>
+              <strong id="kpi-assid" class="kpi-value">N/A</strong>
+            </div>
+            <div class="kpi-card kpi-blue kpi-wide">
+              <span class="kpi-label">Performance Téc.</span>
+              <strong id="kpi-perf" class="kpi-value">N/A</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>🏆 Ranking da Equipa (Gamificação)</h2>
+          <div id="perfil-leaderboard"></div>
+        </div>
+
+        <div class="card">
+          <h2>Dados Pessoais</h2>
+          <form id="perfil-form" aria-label="Editar Dados Pessoais" novalidate>
+            <div class="field">
+              <label for="perfil-email">Email</label>
+              <input type="text" id="perfil-email" name="email" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="perfil-telefone">Telefone</label>
+              <input type="text" id="perfil-telefone" name="telefone" inputmode="tel" autocomplete="tel">
+            </div>
+            <div class="field">
+              <label for="perfil-emerg-nome">Contacto de Emergência</label>
+              <input type="text" id="perfil-emerg-nome" name="contactoEmergencia" placeholder="Nome do contacto de emergência">
+            </div>
+            <div class="field">
+              <label for="perfil-emerg-tel">Telefone de Emergência</label>
+              <input type="text" id="perfil-emerg-tel" name="telefoneEmergencia" inputmode="tel" placeholder="Número de emergência">
+            </div>
+            <div class="field">
+              <label for="perfil-new-pin">Alterar PIN (deixe vazio para manter)</label>
+              <input type="password" id="perfil-new-pin" name="pin" inputmode="numeric" autocomplete="new-password" placeholder="Novo PIN">
+            </div>
+            <button type="submit" id="perfil-submit-btn" class="btn btn-primary">Guardar Alterações</button>
+            <p id="perfil-feedback" class="form-success" role="status" aria-live="polite" hidden></p>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 5: FILA OFFLINE / SINCRONIZAÇÃO -->
       <section id="tab-sync" aria-labelledby="sync-heading" hidden>
         <div class="card">
           <h2 id="sync-heading">Sincronização Offline</h2>
@@ -260,6 +328,10 @@
         <span aria-hidden="true">📋</span>
         <span>Diário</span>
         <span id="nav-diario-badge" class="nav-badge" hidden>0</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="perfil">
+        <span aria-hidden="true">👤</span>
+        <span>Perfil</span>
       </button>
       <button type="button" class="nav-btn" data-tab="sync">
         <span aria-hidden="true">🔄</span>
