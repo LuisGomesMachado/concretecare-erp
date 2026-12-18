@@ -77,31 +77,44 @@
     </header>
 
     <main class="main-container">
-      <!-- TAB 1: ASSIDUIDADE (PONTO) -->
+      <!-- TAB 1: ASSIDUIDADE (PONTO + SMART GATE) -->
       <section id="tab-ponto" aria-labelledby="ponto-heading">
         <div class="card">
-          <h2 id="ponto-heading">Registo de Assiduidade (Ponto)</h2>
+          <h2 id="ponto-heading">Assiduidade (Ponto)</h2>
 
-          <div class="punch-state">
-            <div>
-              <div class="muted">Estado Atual</div>
-              <strong id="ponto-current-obra">Sem registo ativo</strong>
+          <!-- STATE A: ALREADY CLOCKED IN -->
+          <div id="ponto-clocked-in-panel" hidden>
+            <div class="punch-state">
+              <div>
+                <div class="muted">Em Serviço em</div>
+                <strong id="ponto-current-obra">—</strong>
+              </div>
+              <span class="badge badge-ok">● Entrada Ativa</span>
             </div>
-            <span id="ponto-status-badge" class="badge badge-info">Saída</span>
+
+            <div class="field">
+              <label for="ponto-out-alocacao">Nota de Saída (opcional)</label>
+              <input type="text" id="ponto-out-alocacao" name="outAlocacao" placeholder="Ex: Fim de turno, deslocação...">
+            </div>
+
+            <div class="field">
+              <label for="ponto-out-selfie">Selfie de Saída (opcional)</label>
+              <input type="file" id="ponto-out-selfie" name="outSelfie" accept="image/jpeg,image/png,image/webp" capture="user">
+              <img id="ponto-out-selfie-preview" class="photo-preview" alt="Pré-visualização da selfie de saída" hidden>
+            </div>
+
+            <button type="button" id="btn-punch-out" class="btn btn-danger">■ Registar Saída</button>
           </div>
 
-          <form id="ponto-form" aria-labelledby="ponto-heading">
-            <div class="field">
-              <label for="ponto-obra">Obra / Localização <span aria-hidden="true">*</span></label>
-              <select id="ponto-obra" name="obra" required>
-                <option value="Estaleiro / Sede">Estaleiro / Sede</option>
-              </select>
+          <!-- STATE B: SMART GATE (NOT CLOCKED IN — PROGRAMMED JOB TODAY) -->
+          <div id="smartgate-programmed-panel" hidden>
+            <p class="smartgate-lead">Hoje está programado para trabalhar nesta obra:</p>
+            <div class="smartgate-job-card">
+              <span class="badge badge-warn">📅 Programado para Hoje</span>
+              <h3 id="smartgate-job-title" class="smartgate-job-title"></h3>
+              <p id="smartgate-job-loc" class="item-meta" hidden></p>
             </div>
-
-            <div class="field">
-              <label for="ponto-alocacao">Nota / Alocação (opcional)</label>
-              <input type="text" id="ponto-alocacao" name="alocacao" placeholder="Ex: Equipa A, preparação...">
-            </div>
+            <p class="smartgate-question">Já chegou ao local?</p>
 
             <div class="field">
               <label for="ponto-selfie">Selfie de Validação (opcional)</label>
@@ -109,13 +122,40 @@
               <img id="ponto-selfie-preview" class="photo-preview" alt="Pré-visualização da selfie" hidden>
             </div>
 
-            <div class="btn-row">
-              <button type="button" id="btn-punch-in" class="btn btn-success">▶ Entrada</button>
-              <button type="button" id="btn-punch-out" class="btn btn-danger">■ Saída</button>
+            <div class="smartgate-actions">
+              <button type="button" id="btn-smartgate-yes" class="btn btn-success">✅ Sim — Registar Entrada</button>
+              <button type="button" id="btn-smartgate-other" class="btn btn-secondary">📍 Outro Local</button>
             </div>
+          </div>
 
-            <p id="ponto-feedback" class="form-success" role="status" aria-live="polite" hidden></p>
-          </form>
+          <!-- STATE C: DIFFERENT LOCATION / NO PROGRAMMED JOB (ASSIGNED JOBS ONLY) -->
+          <div id="smartgate-other-panel" hidden>
+            <button type="button" id="btn-smartgate-back" class="link-btn" hidden>← Voltar à obra programada</button>
+            <p id="smartgate-other-lead" class="muted" style="margin-top:0.25rem;">Selecione uma das obras a que está atribuído:</p>
+
+            <form id="ponto-form" aria-labelledby="ponto-heading">
+              <div class="field">
+                <label for="ponto-obra">Obra Atribuída <span aria-hidden="true">*</span></label>
+                <select id="ponto-obra" name="obra" required></select>
+              </div>
+
+              <div class="field">
+                <label for="ponto-alocacao">Nota / Motivo (opcional)</label>
+                <input type="text" id="ponto-alocacao" name="alocacao" placeholder="Ex: Apoio de equipa, recolha de material...">
+              </div>
+
+              <div class="field">
+                <label for="ponto-other-selfie">Selfie de Validação (opcional)</label>
+                <input type="file" id="ponto-other-selfie" name="otherSelfie" accept="image/jpeg,image/png,image/webp" capture="user">
+                <img id="ponto-other-selfie-preview" class="photo-preview" alt="Pré-visualização da selfie" hidden>
+              </div>
+
+              <button type="button" id="btn-punch-in" class="btn btn-success">✅ Registar Entrada</button>
+              <button type="button" id="btn-consult-only" class="btn btn-secondary" style="margin-top:0.6rem;" hidden>🔍 Apenas Consultar Obras</button>
+            </form>
+          </div>
+
+          <p id="ponto-feedback" class="form-success" role="status" aria-live="polite" hidden></p>
         </div>
       </section>
 

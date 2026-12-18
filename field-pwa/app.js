@@ -15,14 +15,17 @@ import { SyncAdapter, syncOutbox } from "./sync.js";
 // --- App State ---
 const state = {
   session: null,      // { user, pin, pinHash, loggedInAt }
-  bootstrap: null,    // { userStatus, obras, allActiveObras, playlist, todayJobs, upcomingJobs, lastSyncedAt }
+  bootstrap: null,    // { userStatus, obras, allActiveObras, playlist, todayJobs, upcomingJobs, smartGate, lastSyncedAt }
   activeTask: null,   // { client_task_id, obraId, obraNome, atividade, zona, startedAt }
   activeTab: "ponto",
   missionFilter: "hoje",
+  smartGateMode: "auto", // "auto" | "other"
   pendingStartTask: null,
   finishMode: "Concluída", // "Concluída" | "Suspensa"
   tempPhotos: {
     selfie: "",
+    otherSelfie: "",
+    outSelfie: "",
     diario: "",
     startAntes: "",
     finishDepois: ""
@@ -268,8 +271,10 @@ async function refreshBootstrap() {
         playlist: res.playlist || [],
         todayJobs: res.todayJobs || [],
         upcomingJobs: res.upcomingJobs || [],
+        smartGate: res.smartGate || { programmedToday: null, assignedJobs: [] },
         lastSyncedAt: new Date().toISOString()
       };
+      state.smartGateMode = "auto";
       await kvSet("bootstrap", state.bootstrap);
       renderAll();
     }
@@ -290,32 +295,103 @@ function renderAll() {
   updateStatusBanner();
 }
 
-function getObraOptions() {
+function getSmartGateData() {
+  const sg = state.bootstrap?.smartGate;
+  if (sg && (sg.programmedToday || (Array.isArray(sg.assignedJobs) && sg.assignedJobs.length > 0))) {
+    return sg;
+  }
+  // Offline fallback from cached todayJobs / obras
   const map = new Map();
-  const add = (label) => {
-    if (label && !map.has(label)) map.set(label, label);
-  };
-  (state.bootstrap?.todayJobs || []).forEach((j) => add(j.obraId ? `${j.obraId} - ${j.projeto}` : j.projeto));
-  (state.bootstrap?.obras || []).forEach((o) => add(o.id ? `${o.id} - ${o.nome || o.projeto}` : (o.nome || o.projeto)));
-  (state.bootstrap?.allActiveObras || []).forEach((o) => add(o.label));
-  return Array.from(map.values());
+  (state.bootstrap?.todayJobs || []).forEach((j) => {
+    const label = j.obraId ? `${j.obraId} - ${j.projeto}` : j.projeto;
+    if (label && !map.has(label)) {
+      map.set(label, { obraId: j.obraId || "", projeto: j.projeto || label, label, morada: j.morada || "", localidade: j.localidade || "", isToday: true });
+    }
+  });
+  (state.bootstrap?.obras || []).forEach((o) => {
+    const nome = o.nome || o.projeto || "";
+    const label = o.id ? `${o.id} - ${nome}` : nome;
+    if (label && !map.has(label)) {
+      map.set(label, { obraId: o.id || "", projeto: nome, label, morada: "", localidade: "", isToday: false });
+    }
+  });
+  const assignedJobs = Array.from(map.values());
+  const programmedToday = assignedJobs.find((j) => j.isToday) || null;
+  return { programmedToday, assignedJobs };
+}
+
+function getAssignedObraLabels() {
+  const sg = getSmartGateData();
+  const labels = (sg.assignedJobs || []).map((j) => j.label).filter(Boolean);
+  // Office/Admin (financialCloak === false) can still pick from all active obras if needed
+  if (state.session?.user && state.session.user.financialCloak === false) {
+    (state.bootstrap?.allActiveObras || []).forEach((o) => {
+      if (o.label && !labels.includes(o.label)) labels.push(o.label);
+    });
+  }
+  return labels;
+}
+
+function getObraOptions() {
+  const assigned = getAssignedObraLabels();
+  if (assigned.length > 0) return assigned;
+  return ["Estaleiro / Sede"];
 }
 
 function renderPonto() {
   const st = state.bootstrap?.userStatus || { status: "Saída", obra: "" };
   const isIn = st.status === "Entrada";
-  $("ponto-status-badge").textContent = isIn ? "Em Serviço (Entrada)" : "Fora de Serviço (Saída)";
-  $("ponto-status-badge").className = `badge ${isIn ? "badge-ok" : "badge-info"}`;
-  $("ponto-current-obra").textContent = isIn && st.obra ? st.obra : "Sem obra ativa";
+  const sg = getSmartGateData();
 
+  const panelIn = $("ponto-clocked-in-panel");
+  const panelProg = $("smartgate-programmed-panel");
+  const panelOther = $("smartgate-other-panel");
+
+  if (isIn) {
+    panelIn.hidden = false;
+    panelProg.hidden = true;
+    panelOther.hidden = true;
+    $("ponto-current-obra").textContent = st.obra || "Em Serviço";
+    return;
+  }
+
+  panelIn.hidden = true;
+
+  if (sg.programmedToday && state.smartGateMode !== "other") {
+    panelProg.hidden = false;
+    panelOther.hidden = true;
+    $("smartgate-job-title").textContent = sg.programmedToday.label;
+    const loc = [sg.programmedToday.morada, sg.programmedToday.localidade].filter(Boolean).join(" • ");
+    const locEl = $("smartgate-job-loc");
+    if (loc) {
+      locEl.textContent = `📍 ${loc}`;
+      locEl.hidden = false;
+    } else {
+      locEl.hidden = true;
+    }
+    return;
+  }
+
+  // State C: Different Location OR No Job Programmed Today (Assigned Jobs ONLY)
+  panelProg.hidden = true;
+  panelOther.hidden = false;
+  $("btn-smartgate-back").hidden = !sg.programmedToday;
+
+  const assignedLabels = getAssignedObraLabels();
   const select = $("ponto-obra");
   const prev = select.value;
-  const options = ["Estaleiro / Sede", ...getObraOptions()];
-  select.innerHTML = options.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
-  if (isIn && st.obra && options.includes(st.obra)) {
-    select.value = st.obra;
-  } else if (prev && options.includes(prev)) {
-    select.value = prev;
+
+  if (assignedLabels.length > 0) {
+    $("smartgate-other-lead").textContent = sg.programmedToday
+      ? "Selecione outra obra a que está atribuído:"
+      : "Não tem obra programada especificamente para hoje. Selecione uma obra a que está atribuído:";
+    select.innerHTML = assignedLabels.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
+    if (prev && assignedLabels.includes(prev)) select.value = prev;
+    $("btn-consult-only").hidden = true;
+  } else {
+    $("smartgate-other-lead").textContent = "Não tem obras atribuídas de momento. Pode registar entrada no Estaleiro / Sede ou apenas consultar:";
+    select.innerHTML = `<option value="Estaleiro / Sede">Estaleiro / Sede</option>`;
+    $("btn-consult-only").hidden = false;
   }
 }
 
@@ -455,17 +531,17 @@ function stopChronoLoop() {
   }
 }
 
-// --- Actions: Punch (Assiduidade) ---
-async function handlePunch(evento) {
+// --- Actions: Punch (Assiduidade + Smart Gate) ---
+async function handlePunch(evento, customObra = null, photoKey = "selfie", alocacaoInputId = "ponto-alocacao", openObrasAfter = false) {
   const feedback = $("ponto-feedback");
   feedback.hidden = true;
 
-  const obra = $("ponto-obra").value;
-  const alocacao = $("ponto-alocacao").value.trim();
-  const btnIn = $("btn-punch-in");
-  const btnOut = $("btn-punch-out");
-  btnIn.disabled = true;
-  btnOut.disabled = true;
+  const obra = customObra || (evento === "Saída" ? (state.bootstrap?.userStatus?.obra || "Estaleiro / Sede") : $("ponto-obra").value);
+  const alocEl = alocacaoInputId ? $(alocacaoInputId) : null;
+  const alocacao = alocEl ? alocEl.value.trim() : "";
+
+  const buttons = ["btn-smartgate-yes", "btn-punch-in", "btn-punch-out"].map((id) => $(id)).filter(Boolean);
+  buttons.forEach((b) => { b.disabled = true; });
 
   try {
     const gps = await getCurrentGPS();
@@ -477,29 +553,35 @@ async function handlePunch(evento) {
       lat: gps.lat,
       lng: gps.lng,
       alocacao,
-      fotoBase64: state.tempPhotos.selfie || ""
+      fotoBase64: state.tempPhotos[photoKey] || ""
     });
 
     // Optimistic local state update
-    state.bootstrap.userStatus = { status: evento, obra };
+    state.bootstrap.userStatus = { status: evento, obra: evento === "Entrada" ? obra : "" };
+    state.smartGateMode = "auto";
     await kvSet("bootstrap", state.bootstrap);
 
-    // Clear selfie & note
+    // Clear selfies & notes
     state.tempPhotos.selfie = "";
-    $("ponto-selfie").value = "";
-    $("ponto-selfie-preview").hidden = true;
-    $("ponto-alocacao").value = "";
+    state.tempPhotos.otherSelfie = "";
+    state.tempPhotos.outSelfie = "";
+    ["ponto-selfie", "ponto-other-selfie", "ponto-out-selfie"].forEach((id) => { if ($(id)) $(id).value = ""; });
+    ["ponto-selfie-preview", "ponto-other-selfie-preview", "ponto-out-selfie-preview"].forEach((id) => { if ($(id)) $(id).hidden = true; });
+    if (alocEl) alocEl.value = "";
 
     feedback.textContent = navigator.onLine
-      ? `✅ ${evento} registada! A sincronizar com o servidor...`
-      : `🔴 ${evento} guardada offline no telemóvel! Será enviada assim que houver rede.`;
+      ? `✅ ${evento} em "${obra}" registada! A sincronizar...`
+      : `🔴 ${evento} em "${obra}" guardada offline! Será enviada assim que houver rede.`;
     feedback.hidden = false;
 
     renderAll();
     triggerSync();
+
+    if (openObrasAfter && evento === "Entrada") {
+      setTimeout(() => switchTab("obras"), 600);
+    }
   } finally {
-    btnIn.disabled = false;
-    btnOut.disabled = false;
+    buttons.forEach((b) => { b.disabled = false; });
   }
 }
 
@@ -731,10 +813,27 @@ async function init() {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  // Bind Ponto
-  $("btn-punch-in").addEventListener("click", () => handlePunch("Entrada"));
-  $("btn-punch-out").addEventListener("click", () => handlePunch("Saída"));
+  // Bind Ponto + Smart Gate
+  $("btn-smartgate-yes").addEventListener("click", () => {
+    const sg = getSmartGateData();
+    if (sg.programmedToday) {
+      handlePunch("Entrada", sg.programmedToday.label, "selfie", null, true);
+    }
+  });
+  $("btn-smartgate-other").addEventListener("click", () => {
+    state.smartGateMode = "other";
+    renderPonto();
+  });
+  $("btn-smartgate-back").addEventListener("click", () => {
+    state.smartGateMode = "auto";
+    renderPonto();
+  });
+  $("btn-punch-in").addEventListener("click", () => handlePunch("Entrada", null, "otherSelfie", "ponto-alocacao", true));
+  $("btn-punch-out").addEventListener("click", () => handlePunch("Saída", null, "outSelfie", "ponto-out-alocacao", false));
+  $("btn-consult-only").addEventListener("click", () => switchTab("obras"));
   bindPhotoInput("ponto-selfie", "ponto-selfie-preview", "selfie");
+  bindPhotoInput("ponto-other-selfie", "ponto-other-selfie-preview", "otherSelfie");
+  bindPhotoInput("ponto-out-selfie", "ponto-out-selfie-preview", "outSelfie");
 
   // Bind Obras
   $("subtab-hoje").addEventListener("click", () => {

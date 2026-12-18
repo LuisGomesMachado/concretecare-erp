@@ -182,7 +182,21 @@ function handleFieldBootstrap_(body, params) {
     }
   } catch (e) {}
 
-  // 4. Active Obras list (for Ponto dropdown even if not assigned to playlist)
+  // 3b. Smart Gate (Programmed Today + Assigned Jobs ONLY)
+  let smartGate = { programmedToday: null, assignedJobs: [] };
+  try {
+    if (typeof getSmartGateJobData === "function" && nome) {
+      const sg = getSmartGateJobData(nome);
+      if (sg && sg.success !== false) {
+        smartGate = {
+          programmedToday: sg.programmedToday || null,
+          assignedJobs: sg.assignedJobs || []
+        };
+      }
+    }
+  } catch (e) {}
+
+  // 4. Active Obras list (fallback for office/admin only)
   let allActiveObras = [];
   try {
     const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
@@ -217,6 +231,7 @@ function handleFieldBootstrap_(body, params) {
     playlist: fieldData.playlist || [],
     todayJobs: dashboardJobs.todayJobs || [],
     upcomingJobs: dashboardJobs.upcomingJobs || [],
+    smartGate: smartGate,
     isLeader: dashboardJobs.isLeader
   };
 }
