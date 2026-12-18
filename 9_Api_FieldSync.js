@@ -196,10 +196,32 @@ function handleFieldBootstrap_(body, params) {
     }
   } catch (e) {}
 
-  // 4. Active Obras list (fallback for office/admin only)
+  // 4. Active Obras list + Accurate Address/GPS Enrichment from DB-Projetos (Process Form Google Maps integration)
   let allActiveObras = [];
+  let projLocMap = {};
   try {
     const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+
+    // 4a. Read accurate street address & lat/lng from DB-Projetos
+    const projSheet = ss.getSheetByName("DB-Projetos");
+    if (projSheet && projSheet.getLastRow() > 1) {
+      const pData = projSheet.getDataRange().getValues();
+      for (let i = 1; i < pData.length; i++) {
+        const pId = String(pData[i][0] || "").trim();
+        const pName = String(pData[i][1] || "").trim();
+        const pMorada = String(pData[i][3] || "").trim();
+        const pLocalidade = String(pData[i][4] || "").trim();
+        const pLat = String(pData[i][21] || "").trim();
+        const pLng = String(pData[i][22] || "").trim();
+        const rawCol23 = String(pData[i][23] || "").trim();
+        const pMapsUrl = /^https?:\/\//i.test(rawCol23) ? rawCol23 : "";
+        const pGps = (pLat && pLng && !isNaN(Number(pLat)) && !isNaN(Number(pLng))) ? (pLat + ", " + pLng) : "";
+        const entry = { morada: pMorada, localidade: pLocalidade, gps: pGps, mapsUrl: pMapsUrl };
+        if (pName) projLocMap[pName.toLowerCase()] = entry;
+        if (pId) projLocMap[pId.toLowerCase()] = entry;
+      }
+    }
+
     const obrasSheet = ss.getSheetByName("DB-Obras");
     if (obrasSheet && obrasSheet.getLastRow() > 1) {
       const oData = obrasSheet.getDataRange().getValues();
@@ -208,18 +230,41 @@ function handleFieldBootstrap_(body, params) {
         if (status !== "Concluída" && status !== "Terminada" && status !== "Cancelada") {
           const oId = String(oData[i][5] || "").trim();
           const proj = String(oData[i][3] || "").trim();
+          const pMatch = projLocMap[proj.toLowerCase()] || projLocMap[oId.toLowerCase()] || null;
           if (oId || proj) {
             allActiveObras.push({
               id: oId,
               nome: proj,
               label: oId ? (oId + " - " + proj) : proj,
-              gps: String(oData[i][20] || "").trim()
+              morada: (pMatch && pMatch.morada) || "",
+              gps: (pMatch && pMatch.gps) || String(oData[i][20] || "").trim(),
+              mapsUrl: (pMatch && pMatch.mapsUrl) || ""
             });
           }
         }
       }
     }
   } catch (e) {}
+
+  // Enrich job objects with accurate full address & GPS from DB-Projetos
+  const enrichJobLocation = (job) => {
+    if (!job) return job;
+    const pName = String(job.projeto || job.nome || "").trim().toLowerCase();
+    const oId = String(job.obraId || job.id || "").trim().toLowerCase();
+    const match = projLocMap[pName] || projLocMap[oId];
+    if (match) {
+      if (match.morada) job.morada = match.morada;
+      if (match.localidade) job.localidade = match.localidade;
+      if (match.gps) job.gps = match.gps;
+      if (match.mapsUrl) job.mapsUrl = match.mapsUrl;
+    }
+    return job;
+  };
+
+  (dashboardJobs.todayJobs || []).forEach(enrichJobLocation);
+  (dashboardJobs.upcomingJobs || []).forEach(enrichJobLocation);
+  if (smartGate.programmedToday) enrichJobLocation(smartGate.programmedToday);
+  (smartGate.assignedJobs || []).forEach(enrichJobLocation);
 
   return {
     ok: true,

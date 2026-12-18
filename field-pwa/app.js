@@ -301,31 +301,43 @@ function renderAll() {
 }
 
 function parseLocationAndMapsUrl(job) {
-  const raw = [job?.morada, job?.localidade].filter(Boolean).join(" • ").trim();
-  let label = raw;
-  let embeddedUrl = "";
+  let morada = String(job?.morada || "").trim();
+  let localidade = String(job?.localidade || "").trim();
+  let embeddedUrl = String(job?.mapsUrl || "").trim();
 
-  if (raw.includes("|||")) {
-    const parts = raw.split("|||").map((p) => p.trim()).filter(Boolean);
+  const splitPipe = (str) => {
+    if (!str.includes("|||")) return str;
+    const parts = str.split("|||").map((p) => p.trim()).filter(Boolean);
     const urlPart = parts.find((p) => /^https?:\/\//i.test(p));
-    const textParts = parts.filter((p) => !/^https?:\/\//i.test(p));
-    label = textParts.join(" • ") || "Ver localização";
-    embeddedUrl = urlPart || "";
-  } else if (/^https?:\/\//i.test(raw)) {
-    embeddedUrl = raw;
-    label = "Ver localização";
+    if (urlPart && !embeddedUrl) embeddedUrl = urlPart;
+    return parts.filter((p) => !/^https?:\/\//i.test(p)).join(" • ");
+  };
+
+  morada = splitPipe(morada);
+  localidade = splitPipe(localidade);
+  if (/^https?:\/\//i.test(morada)) { if (!embeddedUrl) embeddedUrl = morada; morada = ""; }
+  if (/^https?:\/\//i.test(localidade)) { if (!embeddedUrl) embeddedUrl = localidade; localidade = ""; }
+
+  // Prefer accurate full street address (morada); append localidade only if not already contained
+  let label = morada || localidade;
+  if (morada && localidade && !morada.toLowerCase().includes(localidade.toLowerCase())) {
+    label = `${morada}, ${localidade}`;
   }
 
-  // Look up GPS coordinates from job, obras, or allActiveObras
+  // Look up exact GPS coordinates from job, obras, or allActiveObras
   let gps = String(job?.gps || "").trim();
   if (!gps && job?.obraId) {
     const oid = String(job.obraId).trim();
     const matchObra = (state.bootstrap?.obras || []).find((o) => String(o.id || "").trim() === oid)
       || (state.bootstrap?.allActiveObras || []).find((o) => String(o.id || "").trim() === oid);
-    if (matchObra && matchObra.gps) gps = String(matchObra.gps).trim();
+    if (matchObra) {
+      if (matchObra.gps) gps = String(matchObra.gps).trim();
+      if (!embeddedUrl && matchObra.mapsUrl) embeddedUrl = String(matchObra.mapsUrl).trim();
+      if (!label && matchObra.morada) label = String(matchObra.morada).trim();
+    }
   }
 
-  // Extract lat,lng if present (e.g. "38.7223, -9.1393")
+  // Extract exact lat,lng if present (e.g. "38.7223, -9.1393")
   const coordMatch = gps.match(/(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
   let mapsUrl = "";
   if (coordMatch) {
@@ -333,11 +345,11 @@ function parseLocationAndMapsUrl(job) {
     mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(coords)}`;
   } else if (embeddedUrl) {
     mapsUrl = embeddedUrl;
-  } else if (label && label !== "Ver localização") {
+  } else if (label) {
     mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(label)}`;
   }
 
-  return { label, mapsUrl };
+  return { label: label || "Ver localização", mapsUrl };
 }
 
 function getSmartGateData() {
