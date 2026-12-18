@@ -75,6 +75,13 @@ function handleFieldSyncRequest(e) {
           serverTime: new Date().toISOString()
         });
 
+      case "field_colab_headers": {
+        const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+        const sh = ss.getSheetByName("DB-Colaboradores");
+        const hdrs = sh ? sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map((h) => String(h || "").trim()) : [];
+        return fieldJsonResponse_({ ok: true, headers: hdrs });
+      }
+
       case "field_login":
         return fieldJsonResponse_(handleFieldLogin_(body));
 
@@ -747,9 +754,19 @@ function getWorkerProfileAndRanking_(userName) {
     const nome = String(data[i][1] || "").trim();
     if (!nome) continue;
     const cargo = String(data[i][2] || "").trim();
-    const rawAtp = data[i][37]; // Col AL [37]
-    const rawAssid = data[i][38]; // Col AM [38]
-    const rawPerf = data[i][39]; // Col AN [39]
+    const rawAtp = data[i][37];   // Col AL [37]: ATP_Pontuacao_Global
+    const rawAssid = data[i][38]; // Col AM [38]: KPI_Assiduidade
+    const rawPerf = data[i][39];  // Col AN [39]: KPI_Performance
+    const rawQual = data[i][40];  // Col AO [40]: KPI_Qualidade
+    const rawFiab = data[i][41];  // Col AP [41]: KPI_Fiabilidade
+
+    const fmtDateCell = (val) => {
+      if (!val) return "";
+      if (val instanceof Date && !isNaN(val.getTime())) {
+        return Utilities.formatDate(val, "Europe/Lisbon", "yyyy-MM-dd");
+      }
+      return String(val).trim();
+    };
 
     const fmtKpi = (val, isPct) => {
       if (val === "" || val === null || val === undefined || String(val).trim() === "N/A") return "N/A";
@@ -764,6 +781,8 @@ function getWorkerProfileAndRanking_(userName) {
     const rankGlobal = fmtKpi(rawAtp, false);
     const kpiAssiduidade = fmtKpi(rawAssid, true);
     const kpiPerformance = fmtKpi(rawPerf, true);
+    const kpiQualidade = fmtKpi(rawQual, true);
+    const kpiFiabilidade = fmtKpi(rawFiab, true);
 
     if (atpNumeric >= 0 || rankGlobal !== "N/A") {
       leaderboard.push({
@@ -783,14 +802,41 @@ function getWorkerProfileAndRanking_(userName) {
         nome: nome,
         cargo: cargo,
         email: String(data[i][4] || "").trim(),
-        zona: String(data[i][5] || "").trim(),
-        telefone: String(data[i][6] || "").trim(),
-        fotoUrl: String(data[i][13] || "").trim(),
-        contactoEmergencia: String(data[i][16] || "").trim(),
-        telefoneEmergencia: String(data[i][17] || "").trim(),
+        linkPastaDrive: String(data[i][5] || "").trim(),          // Col F [5]
+        telefone: String(data[i][6] || "").trim(),                // Col G [6]
+        aniversario: fmtDateCell(data[i][7]),                     // Col H [7]
+        consentimentoGps: String(data[i][8] || "").trim(),        // Col I [8]
+        zona: String(data[i][11] || "").trim(),                   // Col L [11]
+        status: String(data[i][12] || "").trim(),                 // Col M [12]
+        fotoUrl: String(data[i][13] || "").trim(),                // Col N [13]
+        dataContratacao: fmtDateCell(data[i][14]),                // Col O [14]
+        nacionalidade: String(data[i][15] || "").trim(),          // Col P [15]
+        estadoCivil: String(data[i][16] || "").trim(),            // Col Q [16]
+        idioma: String(data[i][17] || "").trim(),                 // Col R [17]
+        docIdTipo: String(data[i][18] || "").trim(),              // Col S [18]
+        docIdNumero: String(data[i][19] || "").trim(),            // Col T [19]
+        docIdValidade: fmtDateCell(data[i][20]),                  // Col U [20]
+        fotoDocFrenteUrl: String(data[i][21] || "").trim(),       // Col V [21]
+        fotoDocVersoUrl: String(data[i][22] || "").trim(),        // Col W [22]
+        docNif: String(data[i][23] || "").trim(),                 // Col X [23]
+        docNiss: String(data[i][24] || "").trim(),                // Col Y [24]
+        docArNumero: String(data[i][25] || "").trim(),            // Col Z [25]
+        docArValidade: fmtDateCell(data[i][26]),                  // Col AA [26]
+        docArFicheiroUrl: String(data[i][27] || "").trim(),       // Col AB [27]
+        tipoSanguineo: String(data[i][28] || "").trim(),          // Col AC [28]
+        alergias: String(data[i][29] || "").trim(),               // Col AD [29]
+        contactoEmergencia: String(data[i][30] || "").trim(),     // Col AE [30]
+        telefoneEmergencia: String(data[i][31] || "").trim(),     // Col AF [31]
+        docEmValidade: fmtDateCell(data[i][32]),                  // Col AG [32]
+        docEmFicheiroUrl: String(data[i][33] || "").trim(),       // Col AH [33]
+        tamanhoCamisa: String(data[i][34] || "").trim(),          // Col AI [34]
+        tamanhoCalca: String(data[i][35] || "").trim(),           // Col AJ [35]
+        tamanhoCalcado: String(data[i][36] || "").trim(),         // Col AK [36]
         rankGlobal: rankGlobal,
         kpiAssiduidade: kpiAssiduidade,
-        kpiPerformance: kpiPerformance
+        kpiPerformance: kpiPerformance,
+        kpiQualidade: kpiQualidade,
+        kpiFiabilidade: kpiFiabilidade
       };
     }
   }

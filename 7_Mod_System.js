@@ -651,58 +651,138 @@ function createNotification(destinatario, titulo, mensagem, acao) {
  }
 }
 
-function getUserPermissions(userEmail) {
- const email = userEmail || "sistema@concretecare.pt"; 
- let userRole = "Sem Acesso";
+function getUserPermissions(identifier) {
+  const query = String(identifier || "sistema@concretecare.pt").trim();
+  const queryLower = query.toLowerCase();
+  let userEmail = query.includes("@") ? query : "";
+  let userRole = "Sem Acesso";
+  let userZona = "";
+  let isLeader = false;
+
   try {
-   const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
-   const colabSheet = ss.getSheetByName("DB-Colaboradores");
-   if (colabSheet && colabSheet.getLastRow() > 1) {
-     const data = colabSheet.getDataRange().getValues();
-     for (let i = 1; i < data.length; i++) {
-       const rowEmail = String(data[i][4]).toLowerCase().trim(); 
-       if (rowEmail !== "" && rowEmail === email.toLowerCase().trim()) {
-         userRole = String(data[i][2]).trim(); 
-         break;
-       }
-     }
-   }
+    const ss = SpreadsheetApp.openById(typeof DB_SPREADSHEET_ID !== 'undefined' ? DB_SPREADSHEET_ID : "186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
 
-   let allowedModules = [];
-   const isAdmin = userRole.toLowerCase().includes("admin") || userRole.toLowerCase().includes("dire");
+    // 1. Build Leader Map from DB-Cargos
+    const cargosSheet = ss.getSheetByName("DB-Cargos");
+    let cargosMap = {};
+    if (cargosSheet && cargosSheet.getLastRow() > 1) {
+      const cData = cargosSheet.getDataRange().getValues();
+      for (let c = 1; c < cData.length; c++) {
+        let cName = String(cData[c][1] || "").trim().toLowerCase();
+        let cLider = String(cData[c][3] || "").trim().toLowerCase();
+        if (cName) cargosMap[cName] = (cLider === "sim");
+      }
+    }
 
-   let permSheet = ss.getSheetByName("DB-Permissoes");
-   if (!permSheet) {
-     permSheet = ss.insertSheet("DB-Permissoes");
-     permSheet.appendRow(["Categoria"].concat(ALL_MODULES));
-   }
+    // 2. Match by Email, Name, or Cargo in DB-Colaboradores
+    const colabSheet = ss.getSheetByName("DB-Colaboradores");
+    if (colabSheet && colabSheet.getLastRow() > 1) {
+      const data = colabSheet.getDataRange().getValues();
+      for (let i = 1; i < data.length; i++) {
+        const rowNome = String(data[i][1] || "").trim();
+        const rowCargo = String(data[i][2] || "").trim();
+        const rowEmail = String(data[i][4] || "").toLowerCase().trim();
+        const rowZona = String(data[i][5] || "").trim();
 
-   if (permSheet.getLastRow() > 0) {
-     const pData = permSheet.getDataRange().getValues();
-     const headers = pData[0];
-    
-     for (let i = 1; i < pData.length; i++) {
-       if (String(pData[i][0]).toLowerCase().trim() === userRole.toLowerCase().trim()) {
-         for (let j = 1; j < headers.length; j++) {
-           if (pData[i][j] === true || String(pData[i][j]).toUpperCase() === "TRUE") {
-             allowedModules.push(headers[j]);
-           }
-         }
-         break;
-       }
-     }
-   }
+        if ((rowEmail !== "" && rowEmail === queryLower) || (rowNome !== "" && rowNome.toLowerCase() === queryLower)) {
+          userRole = rowCargo || "Sem Acesso";
+          userEmail = rowEmail || userEmail;
+          userZona = rowZona;
+          break;
+        }
+      }
+      // If not matched by email or name, check if identifier is directly a Cargo name
+      if (userRole === "Sem Acesso" && query !== "") {
+        for (let i = 1; i < data.length; i++) {
+          const rowCargo = String(data[i][2] || "").trim();
+          if (rowCargo.toLowerCase() === queryLower) {
+            userRole = rowCargo;
+            break;
+          }
+        }
+      }
+    }
 
-   if (isAdmin && allowedModules.length === 0) {
-      allowedModules = ALL_MODULES;
-   }
+    if (userRole === "Sem Acesso" && !query.includes("@") && query !== "") {
+      userRole = query;
+    }
 
-   return { email: email, role: userRole, modules: allowedModules, isAdmin: isAdmin };
- } catch(e) {
-   console.log("Erro getUserPermissions: " + e);
-   const isFallbackAdmin = userRole.toLowerCase().includes("admin") || userRole.toLowerCase().includes("dire");
-   return { email: email, role: userRole, modules: isFallbackAdmin ? ALL_MODULES : [], isAdmin: isFallbackAdmin };
- }
+    const roleLower = userRole.toLowerCase().trim();
+    isLeader = cargosMap[roleLower] === true || roleLower.includes("encarregado") || roleLower.includes("chefe") || roleLower.includes("lider") || roleLower.includes("líder");
+
+    let allowedModules = [];
+    let permissoesMap = {};
+    ALL_MODULES.forEach(m => { permissoesMap[m] = false; });
+
+    const isAdmin = roleLower.includes("admin") || roleLower.includes("dire") || roleLower.includes("ceo") || roleLower.includes("gerente");
+    const isCoord = roleLower.includes("coord") || roleLower.includes("engenh") || roleLower.includes("gestor") || roleLower.includes("comercial") || roleLower.includes("orçament") || roleLower.includes("orcament") || roleLower.includes("rh") || roleLower.includes("administrativ");
+    const financialCloak = !(isAdmin || isCoord);
+
+    let permSheet = ss.getSheetByName("DB-Permissoes");
+    if (!permSheet) {
+      permSheet = ss.insertSheet("DB-Permissoes");
+      permSheet.appendRow(["Categoria"].concat(ALL_MODULES));
+    }
+
+    if (permSheet.getLastRow() > 0) {
+      const pData = permSheet.getDataRange().getValues();
+      const headers = pData[0];
+
+      for (let i = 1; i < pData.length; i++) {
+        if (String(pData[i][0]).toLowerCase().trim() === roleLower) {
+          for (let j = 1; j < headers.length; j++) {
+            const modKey = String(headers[j]).trim();
+            const isAllowed = (pData[i][j] === true || String(pData[i][j]).toUpperCase() === "TRUE");
+            if (modKey) {
+              permissoesMap[modKey] = isAllowed;
+              if (isAllowed) allowedModules.push(modKey);
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    // Default fallback modules for Encarregado / Team Leader if DB-Permissoes has no active checkboxes yet
+    if (!isAdmin && allowedModules.length === 0 && (roleLower.includes("encarregado") || isLeader)) {
+      const defaultFieldModules = ["obras", "terreno", "inventario-obra", "assiduidade", "guia-transporte", "despesas"];
+      defaultFieldModules.forEach(m => {
+        permissoesMap[m] = true;
+        allowedModules.push(m);
+      });
+    }
+
+    if (isAdmin && allowedModules.length === 0) {
+      allowedModules = ALL_MODULES.slice();
+      ALL_MODULES.forEach(m => { permissoesMap[m] = true; });
+    }
+
+    return Object.assign({}, permissoesMap, {
+      email: userEmail || query,
+      role: userRole,
+      zona: userZona,
+      isLeader: isLeader,
+      financialCloak: financialCloak,
+      modules: allowedModules,
+      permissoes: permissoesMap,
+      isAdmin: isAdmin
+    });
+  } catch(e) {
+    console.log("Erro getUserPermissions: " + e);
+    const isFallbackAdmin = userRole.toLowerCase().includes("admin") || userRole.toLowerCase().includes("dire");
+    let fallbackMap = {};
+    ALL_MODULES.forEach(m => { fallbackMap[m] = isFallbackAdmin; });
+    return Object.assign({}, fallbackMap, {
+      email: userEmail || query,
+      role: userRole,
+      zona: userZona,
+      isLeader: isLeader,
+      financialCloak: !isFallbackAdmin,
+      modules: isFallbackAdmin ? ALL_MODULES : [],
+      permissoes: fallbackMap,
+      isAdmin: isFallbackAdmin
+    });
+  }
 }
 
 
@@ -868,6 +948,9 @@ function sendDailyReports() {
      });
    }
  } catch (e) { console.log("Erro no Relatório Diário: " + e.message); }
+ 
+ // Trigger absence cascade after daily reports
+ dailyAbsenceDateCascade();
 }
 
 function sendWeeklyReports() {
@@ -1188,11 +1271,16 @@ function saveVistoriaDrive(payload) {
       filesSaved++;
     }
 
-    // 5. Save the Gallery Photos into '1 - Fotos Terreno'
+    // 5. Save the Gallery Photos & Videos into '1 - Fotos Terreno'
     for (let i = 0; i < fotosBase64.length; i++) {
       if (fotosBase64[i] && fotosBase64[i].includes(",")) {
+        const header = fotosBase64[i].split(",")[0] || "";
         const base64Data = fotosBase64[i].split(",")[1];
-        const blob = Utilities.newBlob(Utilities.base64Decode(base64Data), 'image/jpeg', 'Foto_Local_' + timestamp + '_img' + (i+1) + '.jpg');
+        const isVideo = header.includes("data:video");
+        const mimeType = isVideo ? (header.includes("video/quicktime") ? "video/quicktime" : "video/mp4") : "image/jpeg";
+        const ext = isVideo ? (header.includes("video/quicktime") ? ".mov" : ".mp4") : ".jpg";
+        const prefix = isVideo ? "Video_Local_" : "Foto_Local_";
+        const blob = Utilities.newBlob(Utilities.base64Decode(base64Data), mimeType, prefix + timestamp + '_media' + (i+1) + ext);
         const newFile = fotosFolder.createFile(blob);
         newFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
         filesSaved++;
@@ -1467,15 +1555,20 @@ function validarLoginColaborador(nome, pin, deviceId) {
       let dbNome = String(data[i][1]).trim();
       let dbCargo = String(data[i][2]).trim();
       let dbPin = String(data[i][3]).trim();
+      let dbEmail = String(data[i][4] || "").trim();
+      let dbZona = String(data[i][5] || "").trim();
       let dbDeviceId = String(data[i][9] || "").trim(); // Column J = index 9 
 
       if (dbNome === nome) {
         // 🚀 THE MAGIC: Instantly check if this role is marked "Sim" in DB-Cargos
-        let isLeaderFlag = cargosMap[dbCargo.toLowerCase()] === true;
+        let cLower = dbCargo.toLowerCase();
+        let isLeaderFlag = cargosMap[cLower] === true || cLower.includes("encarregado") || cLower.includes("chefe") || cLower.includes("lider") || cLower.includes("líder");
+        let isAdminOrCoord = cLower.includes("admin") || cLower.includes("dire") || cLower.includes("coord") || cLower.includes("engenh") || cLower.includes("comercial");
+        let financialCloak = !isAdminOrCoord;
 
         // Case 1: Auto-login via Device Cookie (PIN bypassed!)
         if (deviceId && deviceId === dbDeviceId && dbDeviceId !== "") {
-           return { success: true, nome: dbNome, cargo: dbCargo, isLeader: isLeaderFlag, method: "cookie" };
+           return { success: true, nome: dbNome, cargo: dbCargo, email: dbEmail, zona: dbZona, isLeader: isLeaderFlag, financialCloak: financialCloak, method: "cookie" };
         }
         
         // Case 2: Manual Login via PIN
@@ -1484,7 +1577,7 @@ function validarLoginColaborador(nome, pin, deviceId) {
            if (deviceId && deviceId !== dbDeviceId) {
               sheet.getRange(i + 1, 10).setValue(deviceId);
            }
-           return { success: true, nome: dbNome, cargo: dbCargo, isLeader: isLeaderFlag, method: "pin" };
+           return { success: true, nome: dbNome, cargo: dbCargo, email: dbEmail, zona: dbZona, isLeader: isLeaderFlag, financialCloak: financialCloak, method: "pin" };
         }
         
         return { success: false, message: "PIN incorreto ou dispositivo não reconhecido." };
@@ -1503,18 +1596,32 @@ function validarLoginAdmin(email, password) {
     const sheet = ss.getSheetByName("DB-Colaboradores");
     const data = sheet.getDataRange().getValues();
 
+    const cargosSheet = ss.getSheetByName("DB-Cargos");
+    let cargosMap = {};
+    if (cargosSheet && cargosSheet.getLastRow() > 1) {
+       const cData = cargosSheet.getDataRange().getValues();
+       for(let c = 1; c < cData.length; c++) {
+          let cName = String(cData[c][1] || "").trim().toLowerCase();
+          let cLider = String(cData[c][3] || "").trim().toLowerCase();
+          if (cName) cargosMap[cName] = (cLider === "sim");
+       }
+    }
+
     for (let i = 1; i < data.length; i++) {
       let dbEmail = String(data[i][4]).trim().toLowerCase(); // Coluna E (Index 4)
       let dbCargo = String(data[i][2]).trim();               // Coluna C (Index 2)
+      let dbZona = String(data[i][5] || "").trim();          // Coluna F (Index 5)
       let dbPass = String(data[i][10] || "").trim();         // Coluna K (Index 10) - PASSWORD
 
       if (dbEmail === email.toLowerCase()) {
         if (dbPass !== "" && dbPass === password) {
-           
+           let cLower = dbCargo.toLowerCase();
+           let isLeaderFlag = cargosMap[cLower] === true || cLower.includes("encarregado") || cLower.includes("chefe") || cLower.includes("lider") || cLower.includes("líder");
+           let isAdminOrCoord = cLower.includes("admin") || cLower.includes("dire") || cLower.includes("coord") || cLower.includes("engenh") || cLower.includes("comercial");
            // 🚀 THE FIX: Unified Identity Model
            // Anyone with a valid password can log in. The frontend will dynamically 
            // build their sidebar based on the DB-Permissoes matrix!
-           return { success: true, nome: String(data[i][1]).trim(), cargo: dbCargo };
+           return { success: true, nome: String(data[i][1]).trim(), cargo: dbCargo, email: dbEmail, zona: dbZona, isLeader: isLeaderFlag, financialCloak: !isAdminOrCoord };
 
         } else {
            return { success: false, message: "Palavra-passe incorreta." };
@@ -1632,7 +1739,7 @@ function getUserPinSeamless(nome) {
 /**
  * 🚀 Fetches the exact permissions array for a specific job title (Cargo)
  */
-function getUserPermissions(cargo) {
+function getCargoPermissions(cargo) {
   try {
     let allData = getPermissionsMatrix();
     let userPerms = allData.matrix.find(p => p.categoria.toLowerCase() === String(cargo).trim().toLowerCase());
@@ -1883,6 +1990,8 @@ function forceFix26593_DB() {
         if(rowPc.includes(searchId) || rowObraId.includes(searchId) || rowId.includes(searchId)) {
             if (String(obrasData[i][20]).trim() !== targetStatus) {
                 sheetObras.getRange(i+1, 21).setValue(targetStatus); 
+                let pcReferencia = String(obrasData[i][4]).trim();
+                if (typeof syncObraStateToPipeline === 'function') syncObraStateToPipeline(pcReferencia, targetStatus);
                 logs.push("Fixed Obras row " + (i+1));
             }
         }
@@ -1910,10 +2019,350 @@ function forceFix26593_V2() {
         
         if(rowPc.includes(searchId) || rowObraId.includes(searchId) || rowId.includes(searchId) || projectName.includes("antoin")) {
             sheetObras.getRange(i+1, 21).setValue(targetStatus); 
+            let pcReferencia = String(obrasData[i][4]).trim();
+            if (typeof syncObraStateToPipeline === 'function') syncObraStateToPipeline(pcReferencia, targetStatus);
             logs.push("Fixed Obras row " + (i+1));
         }
     }
   } catch(e) { logs.push("Err obras: " + e.message); }
 
   return logs.join(", ");
+}
+
+function getColaboradorHeadersAndData(nome) {
+  try {
+    const ss = SpreadsheetApp.openById(typeof DB_SPREADSHEET_ID !== 'undefined' ? DB_SPREADSHEET_ID : "186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
+    const sheet = ss.getSheetByName("DB-Colaboradores");
+    if (!sheet) return { success: false, message: "Sheet DB-Colaboradores não encontrada." };
+    const data = sheet.getDataRange().getValues();
+    const headers = (data[0] || []).map(h => String(h || "").trim());
+    let rowData = null;
+    let rowIndex = -1;
+    const targetNome = String(nome || "").trim().toLowerCase();
+    for (let i = 1; i < data.length; i++) {
+       if (String(data[i][1] || "").trim().toLowerCase() === targetNome) {
+          // Sanitize Date objects so google.script.run never returns null
+          rowData = data[i].map(cell => {
+             if (cell instanceof Date) {
+                try { return Utilities.formatDate(cell, "Europe/Lisbon", "dd/MM/yyyy"); }
+                catch (err) { return String(cell); }
+             }
+             return cell;
+          });
+          rowIndex = i + 1;
+          break;
+       }
+    }
+    if (!rowData) return { success: false, message: "Colaborador não encontrado em DB-Colaboradores." };
+    return { success: true, headers: headers, data: rowData, rowIndex: rowIndex };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+function updateColaboradorData(rowIndex, rowDataArray) {
+  try {
+    const ss = SpreadsheetApp.openById(typeof DB_SPREADSHEET_ID !== 'undefined' ? DB_SPREADSHEET_ID : "186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
+    const sheet = ss.getSheetByName("DB-Colaboradores");
+    if (!sheet) return { success: false, message: "Sheet DB-Colaboradores não encontrada." };
+    // Assuming rowDataArray maps directly to columns starting at A
+    sheet.getRange(rowIndex, 1, 1, rowDataArray.length).setValues([rowDataArray]);
+    return { success: true };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+function saveWorkerProfileBackend(payload) {
+  try {
+    if (!payload) return { success: false, message: "Dados inválidos." };
+    const ss = SpreadsheetApp.openById(typeof DB_SPREADSHEET_ID !== 'undefined' ? DB_SPREADSHEET_ID : "186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
+    const sheet = ss.getSheetByName("DB-Colaboradores");
+    if (!sheet) return { success: false, message: "Sheet DB-Colaboradores não encontrada." };
+
+    let rowIndex = Number(payload.rowIndex) || -1;
+    const data = sheet.getDataRange().getValues();
+    if (rowIndex < 2) {
+      const targetNome = String(payload.nome || "").trim().toLowerCase();
+      for (let i = 1; i < data.length; i++) {
+        if (String(data[i][1] || "").trim().toLowerCase() === targetNome) {
+          rowIndex = i + 1;
+          break;
+        }
+      }
+    }
+    if (rowIndex < 2) return { success: false, message: "Colaborador não encontrado." };
+
+    // Targeted updates using exact live DB-Colaboradores column indices (so KPI formulas AL-AP are never touched)
+    const folderUrl = String(data[rowIndex - 1][5] || "").trim(); // Col F [5]: Link Pasta Drive
+    const safeNome = String(data[rowIndex - 1][1] || payload.nome || "Colab").replace(/[^\w\- ]+/g, "").trim();
+
+    const maybeUpload = (b64, suffix) => {
+      if (b64 && typeof b64 === "string" && b64.includes("base64,")) {
+        const up = uploadProfileFile(b64, `${safeNome}_${suffix}_${Date.now()}.jpg`, "image/jpeg", folderUrl);
+        if (up && up.success && up.url) return up.url;
+      }
+      return null;
+    };
+
+    const setCol = (col1Based, val) => {
+      if (val !== undefined && val !== null) {
+        sheet.getRange(rowIndex, col1Based).setValue(String(val).trim());
+      }
+    };
+
+    if (payload.pin !== undefined && String(payload.pin).trim() !== "") setCol(4, payload.pin); // Col D: Pin
+    if (payload.email !== undefined) setCol(5, payload.email);                                  // Col E: Email
+    if (payload.telefone !== undefined) setCol(7, payload.telefone);                            // Col G: Phone
+    if (payload.aniversario !== undefined) setCol(8, payload.aniversario);                      // Col H: Aniversario
+    if (payload.nacionalidade !== undefined) setCol(16, payload.nacionalidade);                 // Col P: Nacionalidade
+    if (payload.estadoCivil !== undefined) setCol(17, payload.estadoCivil);                     // Col Q: Estado_Civil
+    if (payload.idioma !== undefined) setCol(18, payload.idioma);                               // Col R: Idioma_Preferencia
+    if (payload.docIdTipo !== undefined) setCol(19, payload.docIdTipo);                         // Col S: Doc_ID_Tipo
+    if (payload.docIdNumero !== undefined) setCol(20, payload.docIdNumero);                     // Col T: Doc_ID_Numero
+    if (payload.docIdValidade !== undefined) setCol(21, payload.docIdValidade);                 // Col U: Doc_ID_Validade
+    if (payload.docNif !== undefined) setCol(24, payload.docNif);                               // Col X: Doc_NIF
+    if (payload.docNiss !== undefined) setCol(25, payload.docNiss);                             // Col Y: Doc_NISS
+    if (payload.docArNumero !== undefined) setCol(26, payload.docArNumero);                     // Col Z: Doc_AR_Numero
+    if (payload.docArValidade !== undefined) setCol(27, payload.docArValidade);                 // Col AA: Doc_AR_Validade
+    if (payload.tipoSanguineo !== undefined) setCol(29, payload.tipoSanguineo);                 // Col AC: Tipo_Sanguineo
+    if (payload.alergias !== undefined) setCol(30, payload.alergias);                           // Col AD: Alergias_Condicoes
+    if (payload.contactoEmergencia !== undefined) setCol(31, payload.contactoEmergencia);       // Col AE: Contacto_Emergencia_Nome
+    if (payload.telefoneEmergencia !== undefined) setCol(32, payload.telefoneEmergencia);       // Col AF: Contacto_Emergencia_Tel
+    if (payload.docEmValidade !== undefined) setCol(33, payload.docEmValidade);                 // Col AG: Doc_EM_Validade
+    if (payload.tamanhoCamisa !== undefined) setCol(35, payload.tamanhoCamisa);                 // Col AI: Tamanho_Camisa
+    if (payload.tamanhoCalca !== undefined) setCol(36, payload.tamanhoCalca);                   // Col AJ: Tamanho_Calca
+    if (payload.tamanhoCalcado !== undefined) setCol(37, payload.tamanhoCalcado);               // Col AK: Tamanho_Calcado
+
+    // Photos uploaded directly into the employee's Google Drive folder (Col F)
+    const uploadedFotoPerfil = maybeUpload(payload.fotoPerfilBase64, "Foto_Perfil");
+    if (uploadedFotoPerfil) setCol(14, uploadedFotoPerfil);                                     // Col N: Foto_Perfil_URL
+    else if (payload.fotoUrl !== undefined && String(payload.fotoUrl).trim() !== "") setCol(14, payload.fotoUrl);
+
+    const uploadedDocFrente = maybeUpload(payload.fotoDocFrenteBase64, "ID_Frente");
+    if (uploadedDocFrente) setCol(22, uploadedDocFrente);                                       // Col V: Foto_Doc_Frente_URL
+
+    const uploadedDocVerso = maybeUpload(payload.fotoDocVersoBase64, "ID_Verso");
+    if (uploadedDocVerso) setCol(23, uploadedDocVerso);                                         // Col W: Foto_Doc_Verso_URL
+
+    const uploadedDocAr = maybeUpload(payload.docArFicheiroBase64, "Doc_AR");
+    if (uploadedDocAr) setCol(28, uploadedDocAr);                                               // Col AB: Doc_AR_Ficheiro_URL
+
+    const uploadedDocEm = maybeUpload(payload.docEmFicheiroBase64, "Exame_Medico");
+    if (uploadedDocEm) setCol(34, uploadedDocEm);                                               // Col AH: Doc_EM_Ficheiro_URL
+
+    return {
+      success: true,
+      message: "Perfil atualizado com sucesso!",
+      urls: {
+        fotoUrl: uploadedFotoPerfil || undefined,
+        fotoDocFrenteUrl: uploadedDocFrente || undefined,
+        fotoDocVersoUrl: uploadedDocVerso || undefined,
+        docArFicheiroUrl: uploadedDocAr || undefined,
+        docEmFicheiroUrl: uploadedDocEm || undefined
+      }
+    };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+function uploadProfileFile(base64Data, fileName, mimeType, folderUrl) {
+  try {
+    let folder;
+    if (folderUrl) {
+      let folderId = folderUrl.match(/[-\w]{25,}/);
+      if (folderId) {
+         folder = DriveApp.getFolderById(folderId[0]);
+      }
+    }
+    
+    if (!folder) {
+      folder = DriveApp.getFolderById("1xffmpyG6sfl5lxJYDdaYGxWH4zumUsYp"); // fallback root
+    }
+
+    let b64 = base64Data;
+    if (base64Data.includes("base64,")) {
+        b64 = base64Data.split("base64,")[1];
+    }
+    
+    let blob = Utilities.newBlob(Utilities.base64Decode(b64), mimeType, fileName);
+    let file = folder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    return { success: true, url: file.getUrl() };
+  } catch(e) {
+    return { success: false, message: e.message };
+  }
+}
+
+
+
+
+// NOVO CRON: Rearranjo de datas por faltas ou trabalho não realizado
+function dailyAbsenceDateCascade() {
+    try {
+        const ss = SpreadsheetApp.openById(typeof DB_SPREADSHEET_ID !== 'undefined' ? DB_SPREADSHEET_ID : "186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E");
+        const zSheet = ss.getSheetByName("DB-Zonas_Obra");
+        const regSheet = ss.getSheetByName("DB-Registo_Obra");
+        
+        if (!zSheet || !regSheet) return;
+        
+        const zData = zSheet.getDataRange().getValues();
+        const regData = regSheet.getDataRange().getValues();
+        
+        let today = new Date();
+        today.setHours(0,0,0,0);
+        let todayStr = Utilities.formatDate(new Date(), "Europe/Lisbon", "dd/MM/yyyy");
+        let timestampStr = Utilities.formatDate(new Date(), "GMT+1", "MM/dd/yyyy HH:mm:ss");
+        
+        // 1. Coletar o que foi efetivamente trabalhado hoje
+        let workedTodayMap = {}; 
+        for (let i = 1; i < regData.length; i++) {
+            let rDate = String(regData[i][3]).trim();
+            if (rDate === todayStr || rDate.includes(todayStr)) {
+                let worker = String(regData[i][4]).trim();
+                let obraFull = String(regData[i][2]).trim();
+                let pcId = obraFull.includes(" - ") ? obraFull.split(" - ")[0].trim() : obraFull.trim();
+                let atividadeFull = String(regData[i][7]).trim(); 
+                
+                let match = atividadeFull.match(/^(.*?) \(([^)]+)\)$/);
+                let ativ = atividadeFull, area = "";
+                if (match) {
+                    ativ = match[1].trim();
+                    area = match[2].trim();
+                }
+                
+                let key = `${worker}_${pcId.toUpperCase()}_${ativ}_${area}`;
+                workedTodayMap[key] = true;
+            }
+        }
+        
+        // 2. Verificar tarefas pendentes
+        let cascadeWorkers = {}; 
+        
+        for (let i = 1; i < zData.length; i++) {
+            let pcId = String(zData[i][0]).trim().toUpperCase();
+            let ativ = String(zData[i][2]).trim();
+            let area = String(zData[i][3]).trim();
+            let worker = String(zData[i][6]).trim();
+            
+            if (!worker) continue;
+            
+            let startRaw = zData[i][7];
+            let endRaw = zData[i][8];
+            
+            let taskStart = new Date(startRaw);
+            let taskEnd = new Date(endRaw);
+            
+            if (!isNaN(taskStart.getTime())) {
+                taskStart.setHours(0,0,0,0);
+                taskEnd.setHours(0,0,0,0);
+                
+                if (taskStart <= today && taskEnd >= today) {
+                    let key = `${worker}_${pcId}_${ativ}_${area}`;
+                    
+                    if (!workedTodayMap[key]) {
+                        // Trabalhador faltou ou não registou a tarefa
+                        
+                        // REGISTAR A FALTA NO DIÁRIO PARA AFETAR KPI
+                        regSheet.appendRow([
+                            timestampStr,       // 1
+                            pcId,               // 2
+                            pcId,               // 3 (ObraName fallback)
+                            todayStr,           // 4
+                            worker,             // 5
+                            "N/A",              // 6
+                            area,               // 7
+                            ativ + " (" + area + ")", // 8
+                            "00:00",            // 9
+                            "00:00",            // 10
+                            "0",                // 11
+                            "Falta",            // 12 Estado
+                            "",                 // 13
+                            "",                 // 14
+                            "",                 // 15
+                            "Falta não registada - afeta KPI_Assiduidade e KPI_Performance", // 16 Notas
+                            "0%",               // 17
+                            "",                 // 18
+                            "Sistema Automático"// 19
+                        ]);
+
+                        let newStart = new Date(taskStart);
+                        if (taskStart.getTime() === today.getTime()) {
+                             newStart.setDate(newStart.getDate() + 1);
+                             while (newStart.getDay() === 0 || newStart.getDay() === 6) newStart.setDate(newStart.getDate() + 1);
+                             zSheet.getRange(i + 1, 8).setValue(newStart.toISOString().split('T')[0]);
+                        }
+                        
+                        let newEnd = new Date(taskEnd);
+                        newEnd.setDate(newEnd.getDate() + 1);
+                        while (newEnd.getDay() === 0 || newEnd.getDay() === 6) newEnd.setDate(newEnd.getDate() + 1);
+                        zSheet.getRange(i + 1, 9).setValue(newEnd.toISOString().split('T')[0]);
+                        
+                        if (!cascadeWorkers[worker]) cascadeWorkers[worker] = [];
+                        cascadeWorkers[worker].push({ pcId: pcId });
+                    }
+                }
+            }
+        }
+        
+        // As we cascaded the CURRENT tasks, we also need to push all FUTURE tasks for these workers
+        for (let worker in cascadeWorkers) {
+            let affectedProjects = [...new Set(cascadeWorkers[worker].map(x => x.pcId))];
+            
+            for (let proj of affectedProjects) {
+                let workerTasks = [];
+                for (let i = 1; i < zData.length; i++) {
+                    if (String(zData[i][0]).trim().toUpperCase() === proj && String(zData[i][6]).trim() === worker) {
+                        let st = new Date(zSheet.getRange(i + 1, 8).getValue()); 
+                        let en = new Date(zSheet.getRange(i + 1, 9).getValue());
+                        if (!isNaN(st.getTime())) {
+                            workerTasks.push({
+                                rowIdx: i + 1,
+                                start: st,
+                                end: en,
+                                duration: Math.max(1, Math.round((en - st)/(1000*60*60*24)))
+                            });
+                        }
+                    }
+                }
+                
+                workerTasks.sort((a,b) => a.start - b.start);
+                
+                let cascadeDate = null;
+                for (let j = 0; j < workerTasks.length; j++) {
+                    let task = workerTasks[j];
+                    if (!cascadeDate) {
+                        cascadeDate = new Date(task.end);
+                        cascadeDate.setDate(cascadeDate.getDate() + 1);
+                        while (cascadeDate.getDay() === 0 || cascadeDate.getDay() === 6) cascadeDate.setDate(cascadeDate.getDate() + 1);
+                        continue;
+                    }
+                    
+                    if (task.start > today) { 
+                        let newStart = new Date(cascadeDate);
+                        zSheet.getRange(task.rowIdx, 8).setValue(newStart.toISOString().split('T')[0]);
+                        
+                        let newEnd = new Date(newStart);
+                        let durationCount = 0;
+                        while(durationCount < task.duration) {
+                            newEnd.setDate(newEnd.getDate() + 1);
+                            if(newEnd.getDay() !== 0 && newEnd.getDay() !== 6) durationCount++;
+                        }
+                        zSheet.getRange(task.rowIdx, 9).setValue(newEnd.toISOString().split('T')[0]);
+                        
+                        cascadeDate = new Date(newEnd);
+                        cascadeDate.setDate(cascadeDate.getDate() + 1);
+                        while (cascadeDate.getDay() === 0 || cascadeDate.getDay() === 6) cascadeDate.setDate(cascadeDate.getDate() + 1);
+                    } else {
+                        cascadeDate = new Date(task.end);
+                        cascadeDate.setDate(cascadeDate.getDate() + 1);
+                        while (cascadeDate.getDay() === 0 || cascadeDate.getDay() === 6) cascadeDate.setDate(cascadeDate.getDate() + 1);
+                    }
+                }
+            }
+        }
+    } catch (e) {
+        console.error("Erro no cron de faltas: " + e.message);
+    }
 }

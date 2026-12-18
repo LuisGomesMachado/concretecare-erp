@@ -27,7 +27,12 @@ const state = {
   tempPhotos: {
     diario: "",
     startAntes: "",
-    finishDepois: ""
+    finishDepois: "",
+    fotoPerfil: "",
+    docFrente: "",
+    docVerso: "",
+    docAr: "",
+    docEm: ""
   },
   chronoTimer: null
 };
@@ -697,20 +702,85 @@ function appendExtraProductRow() {
   prodContainer.appendChild(row);
 }
 
+function toDriveThumbnailUrl(url) {
+  const s = String(url || "").trim();
+  if (!s) return "";
+  if (s.startsWith("data:image")) return s;
+  if (s.includes("drive.google.com")) {
+    const m = s.match(/[-\w]{25,}/);
+    if (m) return `https://drive.google.com/thumbnail?id=${m[0]}&sz=w600`;
+  }
+  return s;
+}
+
+function setDocPhotoPreview(imgId, emptyId, urlOrData) {
+  const img = $(imgId);
+  const empty = $(emptyId);
+  const src = toDriveThumbnailUrl(urlOrData);
+  if (src) {
+    img.src = src;
+    img.hidden = false;
+    if (empty) empty.hidden = true;
+  } else {
+    img.removeAttribute("src");
+    img.hidden = true;
+    if (empty) empty.hidden = false;
+  }
+}
+
 function renderPerfil() {
   const p = state.bootstrap?.profile || state.session?.user || {};
   $("perfil-heading").textContent = p.nome || "Colaborador";
   $("perfil-cargo").textContent = [p.cargo, p.zona].filter(Boolean).join(" • ") || "Operacional";
+  $("perfil-meta").textContent = [p.id ? `ID: ${p.id}` : "", p.status ? `Estado: ${p.status}` : "", p.dataContratacao ? `Admissão: ${p.dataContratacao}` : ""].filter(Boolean).join(" • ");
 
+  // Profile Avatar Photo (Col N)
+  const avatarSrc = toDriveThumbnailUrl(state.tempPhotos.fotoPerfil || p.fotoUrl);
+  $("perfil-avatar-img").src = avatarSrc || "/icon.svg";
+
+  // 5 KPI Cards (Cols AL-AP)
   $("kpi-atp").textContent = p.rankGlobal || "N/A";
   $("kpi-assid").textContent = p.kpiAssiduidade || "N/A";
   $("kpi-perf").textContent = p.kpiPerformance || "N/A";
+  $("kpi-qual").textContent = p.kpiQualidade || "N/A";
+  $("kpi-fiab").textContent = p.kpiFiabilidade || "N/A";
 
-  // Populate edit form
+  // Accordion 2: Personal & Access
   $("perfil-email").value = p.email || "";
   $("perfil-telefone").value = p.telefone || "";
+  $("perfil-aniversario").value = p.aniversario || "";
+  $("perfil-nacionalidade").value = p.nacionalidade || "";
+  $("perfil-estado-civil").value = p.estadoCivil || "";
+  $("perfil-idioma").value = p.idioma || "";
+  $("perfil-readonly-info").textContent = [
+    p.consentimentoGps ? `RGPD GPS: ${p.consentimentoGps}` : "",
+    p.dataContratacao ? `Data Contratação: ${p.dataContratacao}` : ""
+  ].filter(Boolean).join(" • ");
+
+  // Accordion 3: Documents & ID (with real photos!)
+  $("perfil-doc-tipo").value = p.docIdTipo || "";
+  $("perfil-doc-num").value = p.docIdNumero || "";
+  $("perfil-doc-val").value = p.docIdValidade || "";
+  setDocPhotoPreview("doc-frente-img", "doc-frente-empty", state.tempPhotos.docFrente || p.fotoDocFrenteUrl);
+  setDocPhotoPreview("doc-verso-img", "doc-verso-empty", state.tempPhotos.docVerso || p.fotoDocVersoUrl);
+  $("perfil-nif").value = p.docNif || "";
+  $("perfil-niss").value = p.docNiss || "";
+  $("perfil-ar-num").value = p.docArNumero || "";
+  $("perfil-ar-val").value = p.docArValidade || "";
+  setDocPhotoPreview("doc-ar-img", "doc-ar-empty", state.tempPhotos.docAr || p.docArFicheiroUrl);
+
+  // Accordion 4: Health, Emergency & Medical Exam
   $("perfil-emerg-nome").value = p.contactoEmergencia || "";
   $("perfil-emerg-tel").value = p.telefoneEmergencia || "";
+  $("perfil-sangue").value = p.tipoSanguineo || "";
+  $("perfil-em-val").value = p.docEmValidade || "";
+  $("perfil-alergias").value = p.alergias || "";
+  setDocPhotoPreview("doc-em-img", "doc-em-empty", state.tempPhotos.docEm || p.docEmFicheiroUrl);
+
+  // Accordion 5: EPI / Uniform Sizes
+  $("perfil-camisa").value = p.tamanhoCamisa || "";
+  $("perfil-calca").value = p.tamanhoCalca || "";
+  $("perfil-calcado").value = p.tamanhoCalcado || "";
 
   // Leaderboard (Gamification)
   const lbEl = $("perfil-leaderboard");
@@ -746,19 +816,65 @@ async function handlePerfilSubmit(e) {
     nome: state.session.user.nome,
     email: $("perfil-email").value.trim(),
     telefone: $("perfil-telefone").value.trim(),
+    aniversario: $("perfil-aniversario").value.trim(),
+    nacionalidade: $("perfil-nacionalidade").value.trim(),
+    estadoCivil: $("perfil-estado-civil").value,
+    idioma: $("perfil-idioma").value,
+    docIdTipo: $("perfil-doc-tipo").value,
+    docIdNumero: $("perfil-doc-num").value.trim(),
+    docIdValidade: $("perfil-doc-val").value.trim(),
+    docNif: $("perfil-nif").value.trim(),
+    docNiss: $("perfil-niss").value.trim(),
+    docArNumero: $("perfil-ar-num").value.trim(),
+    docArValidade: $("perfil-ar-val").value.trim(),
+    tipoSanguineo: $("perfil-sangue").value,
+    alergias: $("perfil-alergias").value.trim(),
     contactoEmergencia: $("perfil-emerg-nome").value.trim(),
-    telefoneEmergencia: $("perfil-emerg-tel").value.trim()
+    telefoneEmergencia: $("perfil-emerg-tel").value.trim(),
+    docEmValidade: $("perfil-em-val").value.trim(),
+    tamanhoCamisa: $("perfil-camisa").value,
+    tamanhoCalca: $("perfil-calca").value.trim(),
+    tamanhoCalcado: $("perfil-calcado").value.trim()
   };
   if (newPin) payload.pin = newPin;
+  if (state.tempPhotos.fotoPerfil) payload.fotoPerfilBase64 = state.tempPhotos.fotoPerfil;
+  if (state.tempPhotos.docFrente) payload.fotoDocFrenteBase64 = state.tempPhotos.docFrente;
+  if (state.tempPhotos.docVerso) payload.fotoDocVersoBase64 = state.tempPhotos.docVerso;
+  if (state.tempPhotos.docAr) payload.docArFicheiroBase64 = state.tempPhotos.docAr;
+  if (state.tempPhotos.docEm) payload.docEmFicheiroBase64 = state.tempPhotos.docEm;
 
   await enqueueOutboxEvent("PROFILE_UPDATE", payload);
 
   // Optimistic local profile update
   if (state.bootstrap?.profile) {
-    state.bootstrap.profile.email = payload.email;
-    state.bootstrap.profile.telefone = payload.telefone;
-    state.bootstrap.profile.contactoEmergencia = payload.contactoEmergencia;
-    state.bootstrap.profile.telefoneEmergencia = payload.telefoneEmergencia;
+    Object.assign(state.bootstrap.profile, {
+      email: payload.email,
+      telefone: payload.telefone,
+      aniversario: payload.aniversario,
+      nacionalidade: payload.nacionalidade,
+      estadoCivil: payload.estadoCivil,
+      idioma: payload.idioma,
+      docIdTipo: payload.docIdTipo,
+      docIdNumero: payload.docIdNumero,
+      docIdValidade: payload.docIdValidade,
+      docNif: payload.docNif,
+      docNiss: payload.docNiss,
+      docArNumero: payload.docArNumero,
+      docArValidade: payload.docArValidade,
+      tipoSanguineo: payload.tipoSanguineo,
+      alergias: payload.alergias,
+      contactoEmergencia: payload.contactoEmergencia,
+      telefoneEmergencia: payload.telefoneEmergencia,
+      docEmValidade: payload.docEmValidade,
+      tamanhoCamisa: payload.tamanhoCamisa,
+      tamanhoCalca: payload.tamanhoCalca,
+      tamanhoCalcado: payload.tamanhoCalcado
+    });
+    if (state.tempPhotos.fotoPerfil) state.bootstrap.profile.fotoUrl = state.tempPhotos.fotoPerfil;
+    if (state.tempPhotos.docFrente) state.bootstrap.profile.fotoDocFrenteUrl = state.tempPhotos.docFrente;
+    if (state.tempPhotos.docVerso) state.bootstrap.profile.fotoDocVersoUrl = state.tempPhotos.docVerso;
+    if (state.tempPhotos.docAr) state.bootstrap.profile.docArFicheiroUrl = state.tempPhotos.docAr;
+    if (state.tempPhotos.docEm) state.bootstrap.profile.docEmFicheiroUrl = state.tempPhotos.docEm;
     await kvSet("bootstrap", state.bootstrap);
   }
   if (newPin) {
@@ -768,9 +884,16 @@ async function handlePerfilSubmit(e) {
     $("perfil-new-pin").value = "";
   }
 
+  // Clear pending upload buffers once queued
+  state.tempPhotos.fotoPerfil = "";
+  state.tempPhotos.docFrente = "";
+  state.tempPhotos.docVerso = "";
+  state.tempPhotos.docAr = "";
+  state.tempPhotos.docEm = "";
+
   feedback.textContent = navigator.onLine
-    ? "✅ Perfil atualizado! A sincronizar..."
-    : "🔴 Alterações de perfil guardadas offline! Serão enviadas quando houver rede.";
+    ? "✅ Perfil e fotografias atualizados na sua pasta Drive! A sincronizar..."
+    : "🔴 Alterações e fotografias guardadas offline! Serão enviadas para o Drive quando houver rede.";
   feedback.hidden = false;
   renderOutbox();
   updateStatusBanner();
@@ -1391,13 +1514,35 @@ async function init() {
   bindPhotoInput("start-foto-input", "start-foto-preview", "startAntes");
   bindPhotoInput("finish-foto-input", "finish-foto-preview", "finishDepois");
 
-  // Bind Diário (Starred Team Leader) + Perfil
+  // Bind Diário (Starred Team Leader) + Perfil (Accordion + Drive Photos)
   $("diario-form").addEventListener("submit", handleDiarioSubmit);
   $("diario-obra").addEventListener("change", renderDiarioActivitiesAndProducts);
   $("btn-add-extra-product").addEventListener("click", appendExtraProductRow);
   $("leader-alert-banner").addEventListener("click", () => switchTab("diario"));
   $("perfil-form").addEventListener("submit", handlePerfilSubmit);
   bindPhotoInput("diario-foto", "diario-foto-preview", "diario");
+
+  // Bind Profile Avatar + Document Photo Inputs (ID Front/Back, AR, Medical Exam)
+  const bindProfileDocPhoto = (inputId, imgId, emptyId, tempKey) => {
+    $(inputId).addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const compressed = await compressImageFile(file);
+        state.tempPhotos[tempKey] = compressed;
+        if (emptyId) {
+          setDocPhotoPreview(imgId, emptyId, compressed);
+        } else {
+          $(imgId).src = compressed;
+        }
+      } catch {}
+    });
+  };
+  bindProfileDocPhoto("perfil-foto-input", "perfil-avatar-img", null, "fotoPerfil");
+  bindProfileDocPhoto("doc-frente-input", "doc-frente-img", "doc-frente-empty", "docFrente");
+  bindProfileDocPhoto("doc-verso-input", "doc-verso-img", "doc-verso-empty", "docVerso");
+  bindProfileDocPhoto("doc-ar-input", "doc-ar-img", "doc-ar-empty", "docAr");
+  bindProfileDocPhoto("doc-em-input", "doc-em-img", "doc-em-empty", "docEm");
 
   // Bind Sync Tab & Status Bar
   $("btn-sync-now").addEventListener("click", triggerSync);

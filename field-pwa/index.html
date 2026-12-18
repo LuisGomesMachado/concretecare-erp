@@ -242,12 +242,18 @@
         </div>
       </section>
 
-      <!-- TAB 4: PERFIL, KPIs & GAMIFICAÇÃO -->
+      <!-- TAB 4: PERFIL COMPLETO (ACCORDION), KPIs & GAMIFICAÇÃO -->
       <section id="tab-perfil" aria-labelledby="perfil-heading" hidden>
         <div class="card">
           <div class="perfil-hero">
-            <h2 id="perfil-heading" style="margin-bottom:0.15rem;">—</h2>
+            <div class="avatar-wrap">
+              <img id="perfil-avatar-img" class="perfil-avatar" src="/icon.svg" alt="Foto de Perfil">
+              <label for="perfil-foto-input" class="avatar-edit-btn">📷 Alterar Foto</label>
+              <input type="file" id="perfil-foto-input" accept="image/jpeg,image/png,image/webp" capture="user" class="visually-hidden">
+            </div>
+            <h2 id="perfil-heading" style="margin:0.5rem 0 0.15rem;">—</h2>
             <p id="perfil-cargo" class="muted" style="margin:0;">—</p>
+            <p id="perfil-meta" class="item-meta" style="margin-top:0.2rem;"></p>
           </div>
 
           <div class="kpi-grid">
@@ -259,45 +265,228 @@
               <span class="kpi-label">Assiduidade</span>
               <strong id="kpi-assid" class="kpi-value">N/A</strong>
             </div>
-            <div class="kpi-card kpi-blue kpi-wide">
+            <div class="kpi-card kpi-blue">
               <span class="kpi-label">Performance Téc.</span>
               <strong id="kpi-perf" class="kpi-value">N/A</strong>
+            </div>
+            <div class="kpi-card kpi-purple">
+              <span class="kpi-label">Qualidade</span>
+              <strong id="kpi-qual" class="kpi-value">N/A</strong>
+            </div>
+            <div class="kpi-card kpi-slate kpi-wide">
+              <span class="kpi-label">Fiabilidade</span>
+              <strong id="kpi-fiab" class="kpi-value">N/A</strong>
             </div>
           </div>
         </div>
 
-        <div class="card">
-          <h2>🏆 Ranking da Equipa (Gamificação)</h2>
-          <div id="perfil-leaderboard"></div>
-        </div>
+        <form id="perfil-form" aria-label="Perfil Completo do Colaborador" novalidate>
+          <!-- ACCORDION 1: GAMIFICAÇÃO -->
+          <details class="perfil-acc" name="perfil-acc">
+            <summary>🏆 Ranking da Equipa (Gamificação)</summary>
+            <div class="perfil-acc-body">
+              <div id="perfil-leaderboard"></div>
+            </div>
+          </details>
 
-        <div class="card">
-          <h2>Dados Pessoais</h2>
-          <form id="perfil-form" aria-label="Editar Dados Pessoais" novalidate>
-            <div class="field">
-              <label for="perfil-email">Email</label>
-              <input type="text" id="perfil-email" name="email" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false">
+          <!-- ACCORDION 2: DADOS PESSOAIS & ACESSO -->
+          <details class="perfil-acc" name="perfil-acc" open>
+            <summary>👤 Dados Pessoais &amp; Acesso</summary>
+            <div class="perfil-acc-body">
+              <div class="field">
+                <label for="perfil-email">Email</label>
+                <input type="text" id="perfil-email" name="email" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="perfil-telefone">Telemóvel</label>
+                <input type="text" id="perfil-telefone" name="telefone" inputmode="tel" autocomplete="tel">
+              </div>
+              <div class="field">
+                <label for="perfil-aniversario">Data de Nascimento</label>
+                <input type="date" id="perfil-aniversario" name="aniversario">
+              </div>
+              <div class="field">
+                <label for="perfil-nacionalidade">Nacionalidade</label>
+                <input type="text" id="perfil-nacionalidade" name="nacionalidade" placeholder="Ex: Portuguesa">
+              </div>
+              <div class="field">
+                <label for="perfil-estado-civil">Estado Civil</label>
+                <select id="perfil-estado-civil" name="estadoCivil">
+                  <option value="">Selecionar...</option>
+                  <option value="Solteiro(a)">Solteiro(a)</option>
+                  <option value="Casado(a)">Casado(a)</option>
+                  <option value="União de Facto">União de Facto</option>
+                  <option value="Divorciado(a)">Divorciado(a)</option>
+                  <option value="Viúvo(a)">Viúvo(a)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="perfil-idioma">Idioma de Preferência</label>
+                <select id="perfil-idioma" name="idioma">
+                  <option value="">Selecionar...</option>
+                  <option value="Português">Português</option>
+                  <option value="Espanhol">Espanhol</option>
+                  <option value="Inglês">Inglês</option>
+                  <option value="Francês">Francês</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="perfil-new-pin">Alterar PIN (deixe vazio para manter)</label>
+                <input type="password" id="perfil-new-pin" name="pin" inputmode="numeric" autocomplete="new-password" placeholder="Novo PIN">
+              </div>
+              <p id="perfil-readonly-info" class="item-meta"></p>
             </div>
-            <div class="field">
-              <label for="perfil-telefone">Telefone</label>
-              <input type="text" id="perfil-telefone" name="telefone" inputmode="tel" autocomplete="tel">
+          </details>
+
+          <!-- ACCORDION 3: DOCUMENTOS & IDENTIFICAÇÃO (FOTOS FRENTE/VERSO!) -->
+          <details class="perfil-acc" name="perfil-acc">
+            <summary>🪪 Documentos &amp; Identificação</summary>
+            <div class="perfil-acc-body">
+              <div class="field">
+                <label for="perfil-doc-tipo">Tipo de Documento ID</label>
+                <select id="perfil-doc-tipo" name="docIdTipo">
+                  <option value="">Selecionar...</option>
+                  <option value="Cartão de Cidadão">Cartão de Cidadão</option>
+                  <option value="Passaporte">Passaporte</option>
+                  <option value="Título de Residência">Título de Residência</option>
+                  <option value="BI">Bilhete de Identidade</option>
+                </select>
+              </div>
+              <div class="btn-row">
+                <div class="field">
+                  <label for="perfil-doc-num">N.º Documento</label>
+                  <input type="text" id="perfil-doc-num" name="docIdNumero">
+                </div>
+                <div class="field">
+                  <label for="perfil-doc-val">Validade ID</label>
+                  <input type="date" id="perfil-doc-val" name="docIdValidade">
+                </div>
+              </div>
+
+              <!-- ACTUAL ID CARD FRONT & BACK PHOTOS (SAVED TO EMPLOYEE GOOGLE DRIVE) -->
+              <div class="doc-photos-grid">
+                <div class="doc-photo-card">
+                  <span class="doc-photo-label">CC / ID — Frente</span>
+                  <img id="doc-frente-img" class="doc-photo-img" alt="Documento Frente" hidden>
+                  <div id="doc-frente-empty" class="doc-photo-empty">Sem fotografia</div>
+                  <label for="doc-frente-input" class="btn btn-secondary doc-photo-btn">📷 Fotografar / Alterar</label>
+                  <input type="file" id="doc-frente-input" accept="image/jpeg,image/png,image/webp" capture="environment" class="visually-hidden">
+                </div>
+                <div class="doc-photo-card">
+                  <span class="doc-photo-label">CC / ID — Verso</span>
+                  <img id="doc-verso-img" class="doc-photo-img" alt="Documento Verso" hidden>
+                  <div id="doc-verso-empty" class="doc-photo-empty">Sem fotografia</div>
+                  <label for="doc-verso-input" class="btn btn-secondary doc-photo-btn">📷 Fotografar / Alterar</label>
+                  <input type="file" id="doc-verso-input" accept="image/jpeg,image/png,image/webp" capture="environment" class="visually-hidden">
+                </div>
+              </div>
+
+              <div class="btn-row" style="margin-top:0.85rem;">
+                <div class="field">
+                  <label for="perfil-nif">NIF</label>
+                  <input type="text" id="perfil-nif" name="docNif" inputmode="numeric">
+                </div>
+                <div class="field">
+                  <label for="perfil-niss">NISS</label>
+                  <input type="text" id="perfil-niss" name="docNiss" inputmode="numeric">
+                </div>
+              </div>
+
+              <div class="btn-row">
+                <div class="field">
+                  <label for="perfil-ar-num">N.º Autorização Residência</label>
+                  <input type="text" id="perfil-ar-num" name="docArNumero">
+                </div>
+                <div class="field">
+                  <label for="perfil-ar-val">Validade AR</label>
+                  <input type="date" id="perfil-ar-val" name="docArValidade">
+                </div>
+              </div>
+
+              <div class="doc-photo-card">
+                <span class="doc-photo-label">Foto Autorização de Residência (AR)</span>
+                <img id="doc-ar-img" class="doc-photo-img" alt="Autorização de Residência" hidden>
+                <div id="doc-ar-empty" class="doc-photo-empty">Sem fotografia</div>
+                <label for="doc-ar-input" class="btn btn-secondary doc-photo-btn">📷 Fotografar / Alterar AR</label>
+                <input type="file" id="doc-ar-input" accept="image/jpeg,image/png,image/webp" capture="environment" class="visually-hidden">
+              </div>
             </div>
-            <div class="field">
-              <label for="perfil-emerg-nome">Contacto de Emergência</label>
-              <input type="text" id="perfil-emerg-nome" name="contactoEmergencia" placeholder="Nome do contacto de emergência">
+          </details>
+
+          <!-- ACCORDION 4: SAÚDE, EMERGÊNCIA & EXAME MÉDICO -->
+          <details class="perfil-acc" name="perfil-acc">
+            <summary>🏥 Saúde, Emergência &amp; Exame Médico</summary>
+            <div class="perfil-acc-body">
+              <div class="field">
+                <label for="perfil-emerg-nome">Contacto de Emergência (Nome)</label>
+                <input type="text" id="perfil-emerg-nome" name="contactoEmergencia" placeholder="Nome e grau de parentesco">
+              </div>
+              <div class="field">
+                <label for="perfil-emerg-tel">Telefone de Emergência</label>
+                <input type="text" id="perfil-emerg-tel" name="telefoneEmergencia" inputmode="tel" placeholder="910 000 000">
+              </div>
+              <div class="btn-row">
+                <div class="field">
+                  <label for="perfil-sangue">Tipo Sanguíneo</label>
+                  <select id="perfil-sangue" name="tipoSanguineo">
+                    <option value="">—</option>
+                    <option value="A+">A+</option><option value="A-">A-</option>
+                    <option value="B+">B+</option><option value="B-">B-</option>
+                    <option value="AB+">AB+</option><option value="AB-">AB-</option>
+                    <option value="O+">O+</option><option value="O-">O-</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="perfil-em-val">Validade Exame Médico</label>
+                  <input type="date" id="perfil-em-val" name="docEmValidade">
+                </div>
+              </div>
+              <div class="field">
+                <label for="perfil-alergias">Alergias / Condições Médicas</label>
+                <textarea id="perfil-alergias" name="alergias" placeholder="Ex: Nenhuma, alergia a penicilina..."></textarea>
+              </div>
+              <div class="doc-photo-card">
+                <span class="doc-photo-label">Ficha de Aptidão / Exame Médico</span>
+                <img id="doc-em-img" class="doc-photo-img" alt="Exame Médico" hidden>
+                <div id="doc-em-empty" class="doc-photo-empty">Sem fotografia</div>
+                <label for="doc-em-input" class="btn btn-secondary doc-photo-btn">📷 Fotografar / Alterar Ficha</label>
+                <input type="file" id="doc-em-input" accept="image/jpeg,image/png,image/webp" capture="environment" class="visually-hidden">
+              </div>
             </div>
-            <div class="field">
-              <label for="perfil-emerg-tel">Telefone de Emergência</label>
-              <input type="text" id="perfil-emerg-tel" name="telefoneEmergencia" inputmode="tel" placeholder="Número de emergência">
+          </details>
+
+          <!-- ACCORDION 5: FARDAMENTO & EPI -->
+          <details class="perfil-acc" name="perfil-acc">
+            <summary>🦺 Fardamento &amp; Tamanhos EPI</summary>
+            <div class="perfil-acc-body">
+              <div class="btn-row">
+                <div class="field">
+                  <label for="perfil-camisa">Camisa / T-Shirt</label>
+                  <select id="perfil-camisa" name="tamanhoCamisa">
+                    <option value="">—</option>
+                    <option value="XS">XS</option><option value="S">S</option>
+                    <option value="M">M</option><option value="L">L</option>
+                    <option value="XL">XL</option><option value="XXL">XXL</option>
+                    <option value="3XL">3XL</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="perfil-calca">Calças</label>
+                  <input type="text" id="perfil-calca" name="tamanhoCalca" placeholder="Ex: 42 / L">
+                </div>
+              </div>
+              <div class="field">
+                <label for="perfil-calcado">Calçado de Segurança (N.º)</label>
+                <input type="text" id="perfil-calcado" name="tamanhoCalcado" inputmode="numeric" placeholder="Ex: 43">
+              </div>
             </div>
-            <div class="field">
-              <label for="perfil-new-pin">Alterar PIN (deixe vazio para manter)</label>
-              <input type="password" id="perfil-new-pin" name="pin" inputmode="numeric" autocomplete="new-password" placeholder="Novo PIN">
-            </div>
-            <button type="submit" id="perfil-submit-btn" class="btn btn-primary">Guardar Alterações</button>
+          </details>
+
+          <div class="card" style="margin-top:0.85rem;">
+            <button type="submit" id="perfil-submit-btn" class="btn btn-primary">💾 Guardar Todas as Alterações</button>
             <p id="perfil-feedback" class="form-success" role="status" aria-live="polite" hidden></p>
-          </form>
-        </div>
+          </div>
+        </form>
       </section>
 
       <!-- TAB 5: FILA OFFLINE / SINCRONIZAÇÃO -->
