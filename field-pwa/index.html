@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0056b3">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>ConcreteCare Terreno</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- Live Connectivity & Sync Status Banner -->
+  <div id="status-bar" class="status-bar" data-state="online" role="status" aria-live="polite">
+    <span id="status-text">🟢 Online • Pronto para Offline</span>
+    <button type="button" id="status-sync-btn" class="status-bar-btn" hidden>Sincronizar</button>
+  </div>
+
+  <!-- LOGIN VIEW -->
+  <section id="view-login" class="login-wrap" aria-labelledby="login-heading">
+    <div class="login-hero">
+      <img src="/icon.svg" alt="ConcreteCare Terreno">
+      <h1 id="login-heading">ConcreteCare Terreno</h1>
+      <p class="muted">Assiduidade, Obras e Diário — funciona sem rede</p>
+    </div>
+
+    <div class="card">
+      <form id="login-form" aria-labelledby="login-heading" novalidate>
+        <div class="field">
+          <label for="login-nome">Colaborador <span aria-hidden="true">*</span></label>
+          <select id="login-nome" name="nome" required autocomplete="username">
+            <option value="">A carregar colaboradores...</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="login-pin">PIN de Acesso <span aria-hidden="true">*</span></label>
+          <input
+            type="password"
+            id="login-pin"
+            name="pin"
+            inputmode="numeric"
+            autocomplete="current-password"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="done"
+            required
+            placeholder="Introduza o seu PIN"
+          >
+          <span class="hint">Após o 1.º login com rede, o PIN funciona também em Modo Offline.</span>
+        </div>
+
+        <button type="submit" id="login-submit-btn" class="btn btn-primary">Entrar no Terreno</button>
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- MAIN APP SHELL (VISIBLE AFTER LOGIN) -->
+  <div id="app-shell" hidden>
+    <header class="app-header">
+      <div class="app-header-brand">
+        <img src="/icon.svg" alt="">
+        <div>
+          <p class="app-header-title">ConcreteCare Terreno</p>
+          <p id="header-user" class="app-header-user"></p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="btn-refresh-data" class="icon-btn" title="Atualizar obras e missões">↻ Dados</button>
+        <button type="button" id="btn-logout" class="icon-btn">Sair</button>
+      </div>
+    </header>
+
+    <main class="main-container">
+      <!-- TAB 1: ASSIDUIDADE (PONTO) -->
+      <section id="tab-ponto" aria-labelledby="ponto-heading">
+        <div class="card">
+          <h2 id="ponto-heading">Registo de Assiduidade (Ponto)</h2>
+
+          <div class="punch-state">
+            <div>
+              <div class="muted">Estado Atual</div>
+              <strong id="ponto-current-obra">Sem registo ativo</strong>
+            </div>
+            <span id="ponto-status-badge" class="badge badge-info">Saída</span>
+          </div>
+
+          <form id="ponto-form" aria-labelledby="ponto-heading">
+            <div class="field">
+              <label for="ponto-obra">Obra / Localização <span aria-hidden="true">*</span></label>
+              <select id="ponto-obra" name="obra" required>
+                <option value="Estaleiro / Sede">Estaleiro / Sede</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="ponto-alocacao">Nota / Alocação (opcional)</label>
+              <input type="text" id="ponto-alocacao" name="alocacao" placeholder="Ex: Equipa A, preparação...">
+            </div>
+
+            <div class="field">
+              <label for="ponto-selfie">Selfie de Validação (opcional)</label>
+              <input type="file" id="ponto-selfie" name="selfie" accept="image/jpeg,image/png,image/webp" capture="user">
+              <img id="ponto-selfie-preview" class="photo-preview" alt="Pré-visualização da selfie" hidden>
+            </div>
+
+            <div class="btn-row">
+              <button type="button" id="btn-punch-in" class="btn btn-success">▶ Entrada</button>
+              <button type="button" id="btn-punch-out" class="btn btn-danger">■ Saída</button>
+            </div>
+
+            <p id="ponto-feedback" class="form-success" role="status" aria-live="polite" hidden></p>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 2: OBRAS / TERRENO -->
+      <section id="tab-obras" aria-labelledby="obras-heading" hidden>
+        <div id="active-task-card" class="active-task-banner" hidden>
+          <div class="item-card-head">
+            <div>
+              <span class="badge badge-ok">● Tarefa Em Curso</span>
+              <h3 id="active-task-title" class="item-title" style="margin-top:0.35rem;"></h3>
+              <p id="active-task-meta" class="item-meta"></p>
+            </div>
+          </div>
+          <div id="active-task-chrono" class="chrono-display">00:00:00</div>
+          <div class="btn-row">
+            <button type="button" id="btn-suspend-active-task" class="btn btn-warn">⏸ Suspender</button>
+            <button type="button" id="btn-finish-active-task" class="btn btn-success">✓ Concluir</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 id="obras-heading">Obras e Tarefas</h2>
+          <div class="subtabs" role="group" aria-label="Filtro de Missões">
+            <button type="button" id="subtab-hoje" class="subtab-btn" aria-pressed="true">🔴 Missões de Hoje</button>
+            <button type="button" id="subtab-proximos" class="subtab-btn" aria-pressed="false">📅 Próximos Destinos</button>
+          </div>
+
+          <div id="missions-list"></div>
+        </div>
+
+        <div class="card">
+          <h2>Tarefas Atribuídas (Playlist)</h2>
+          <div id="playlist-container"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: DIÁRIO DE OBRA -->
+      <section id="tab-diario" aria-labelledby="diario-heading" hidden>
+        <div class="card">
+          <h2 id="diario-heading">Diário de Obra</h2>
+          <form id="diario-form" aria-labelledby="diario-heading" novalidate>
+            <div class="field">
+              <label for="diario-obra">Obra <span aria-hidden="true">*</span></label>
+              <select id="diario-obra" name="obra" required></select>
+            </div>
+
+            <div class="btn-row">
+              <div class="field">
+                <label for="diario-tempo-manha">Tempo Manhã</label>
+                <select id="diario-tempo-manha" name="tempoManha">
+                  <option value="Sol">☀️ Sol</option>
+                  <option value="Nublado">⛅ Nublado</option>
+                  <option value="Chuva">🌧️ Chuva</option>
+                  <option value="Vento Forte">💨 Vento Forte</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="diario-tempo-tarde">Tempo Tarde</label>
+                <select id="diario-tempo-tarde" name="tempoTarde">
+                  <option value="Sol">☀️ Sol</option>
+                  <option value="Nublado">⛅ Nublado</option>
+                  <option value="Chuva">🌧️ Chuva</option>
+                  <option value="Vento Forte">💨 Vento Forte</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="diario-ocorrencias">Trabalhos Realizados / Ocorrências <span aria-hidden="true">*</span></label>
+              <textarea id="diario-ocorrencias" name="ocorrencias" required placeholder="Descreva o progresso do dia, equipa, observações..."></textarea>
+            </div>
+
+            <div class="field">
+              <label for="diario-paragem">Motivo de Paragem / Atraso (se aplicável)</label>
+              <input type="text" id="diario-paragem" name="motivoParagem" placeholder="Ex: Falta de frente de obra, chuva...">
+            </div>
+
+            <div class="field">
+              <label for="diario-foto">Fotografia do Dia (opcional)</label>
+              <input type="file" id="diario-foto" name="foto" accept="image/jpeg,image/png,image/webp" capture="environment">
+              <img id="diario-foto-preview" class="photo-preview" alt="Pré-visualização da fotografia do diário" hidden>
+            </div>
+
+            <button type="submit" id="diario-submit-btn" class="btn btn-primary">Guardar Diário de Obra</button>
+            <p id="diario-feedback" class="form-success" role="status" aria-live="polite" hidden></p>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 4: FILA OFFLINE / SINCRONIZAÇÃO -->
+      <section id="tab-sync" aria-labelledby="sync-heading" hidden>
+        <div class="card">
+          <h2 id="sync-heading">Sincronização Offline</h2>
+          <p id="last-sync-info" class="muted">Última sincronização de dados: —</p>
+          <div class="btn-row" style="margin-block-end: 1rem;">
+            <button type="button" id="btn-sync-now" class="btn btn-primary">↻ Sincronizar Agora</button>
+            <button type="button" id="btn-clear-synced" class="btn btn-secondary">Limpar Enviados</button>
+          </div>
+          <div id="outbox-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Navegação Principal">
+      <button type="button" class="nav-btn" data-tab="ponto" aria-current="page">
+        <span aria-hidden="true">⏱️</span>
+        <span>Ponto</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="obras">
+        <span aria-hidden="true">🏗️</span>
+        <span>Obras</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="diario">
+        <span aria-hidden="true">📋</span>
+        <span>Diário</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="sync">
+        <span aria-hidden="true">🔄</span>
+        <span>Sync</span>
+        <span id="nav-pending-badge" class="nav-badge" hidden>0</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: INICIAR TAREFA (Native <dialog>, no role/aria-modal) -->
+  <dialog id="dialog-start-task" aria-labelledby="dialog-start-title" closedby="any">
+    <h1 id="dialog-start-title">Iniciar Tarefa</h1>
+    <p id="dialog-start-desc" class="muted" style="margin:0;"></p>
+    <form id="form-start-task" method="dialog">
+      <div class="field">
+        <label for="start-foto-input">Fotografia ANTES (opcional)</label>
+        <input type="file" id="start-foto-input" name="fotoAntes" accept="image/jpeg,image/png,image/webp" capture="environment">
+        <img id="start-foto-preview" class="photo-preview" alt="Pré-visualização foto antes" hidden>
+      </div>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn btn-secondary" formnovalidate>Cancelar</button>
+        <button type="submit" value="confirm" class="btn btn-success" autofocus>Iniciar Agora</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: CONCLUIR / SUSPENDER TAREFA -->
+  <dialog id="dialog-finish-task" aria-labelledby="dialog-finish-title" closedby="any">
+    <h1 id="dialog-finish-title">Concluir Tarefa</h1>
+    <p id="dialog-finish-desc" class="muted" style="margin:0;"></p>
+    <form id="form-finish-task" method="dialog">
+      <div class="field">
+        <label for="finish-perc-input">Progresso Concluído (%): <strong id="finish-perc-val">100%</strong></label>
+        <input type="range" id="finish-perc-input" name="percentagem" min="0" max="100" step="5" value="100" style="accent-color: var(--brand); min-height: 44px;">
+      </div>
+      <div class="field">
+        <label for="finish-notas-input">Notas / Motivo</label>
+        <textarea id="finish-notas-input" name="notas" placeholder="Observações ou motivo de suspensão..."></textarea>
+      </div>
+      <div class="field">
+        <label for="finish-foto-input">Fotografia DEPOIS (opcional)</label>
+        <input type="file" id="finish-foto-input" name="fotoDepois" accept="image/jpeg,image/png,image/webp" capture="environment">
+        <img id="finish-foto-preview" class="photo-preview" alt="Pré-visualização foto depois" hidden>
+      </div>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn btn-secondary" formnovalidate>Cancelar</button>
+        <button type="submit" value="confirm" id="finish-confirm-btn" class="btn btn-success" autofocus>Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

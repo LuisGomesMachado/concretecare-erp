@@ -1,0 +1,19 @@
+{
+  "name": "ConcreteCare Terreno",
+  "short_name": "CC Terreno",
+  "description": "App Offline de Terreno — Assiduidade, Obras e Diário de Obra",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0056b3",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,469 @@
+// =========================================================================
+// 🚀 CONCRETECARE ERP — OFFLINE FIELD PWA SYNC API (v1)
+// =========================================================================
+// Headless JSON API for the standalone ConcreteCare Terreno PWA (/field-pwa).
+// - All actions start with "field_" and are routed from 1_Router.js.
+// - Write events use durable event_id idempotency via "DB-FieldSync_Log"
+//   so flaky job-site retries NEVER create duplicate punches, tasks, or photos.
+// - Supports offline TASK_START -> TASK_FINISH chaining via client_task_id.
+// =========================================================================
+
+const FIELD_SYNC_API_VERSION = "2026-12-18.v1";
+const FIELD_SYNC_LOG_SHEET = "DB-FieldSync_Log";
+
+/**
+ * Optional: Run once in Apps Script editor to set a shared API secret
+ * that matches FIELD_SYNC_SECRET in Cloudflare Pages environment variables.
+ */
+function setFieldSyncSecret(secret) {
+  PropertiesService.getScriptProperties().setProperty("FIELD_SYNC_SECRET", String(secret || "").trim());
+  return { ok: true };
+}
+
+function getFieldSyncSecret_() {
+  try {
+    return (PropertiesService.getScriptProperties().getProperty("FIELD_SYNC_SECRET") || "").trim();
+  } catch (e) {
+    return "";
+  }
+}
+
+function fieldJsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * Main entrypoint for both GET and POST requests where action starts with "field_"
+ */
+function handleFieldSyncRequest(e) {
+  let action = "";
+  try {
+    let body = {};
+    if (e && e.postData && e.postData.contents) {
+      try {
+        body = JSON.parse(e.postData.contents);
+      } catch (parseErr) {
+        return fieldJsonResponse_({ ok: false, error: "INVALID_JSON", message: parseErr.message });
+      }
+    }
+    const params = (e && e.parameter) ? e.parameter : {};
+    action = String(body.action || params.action || "").trim();
+
+    // Shared-secret check (enforced whenever FIELD_SYNC_SECRET is configured in ScriptProperties)
+    const configuredSecret = getFieldSyncSecret_();
+    if (configuredSecret) {
+      const providedSecret = String(body.apiSecret || params.apiSecret || "").trim();
+      if (providedSecret !== configuredSecret) {
+        return fieldJsonResponse_({ ok: false, error: "UNAUTHORIZED", action: action, message: "Invalid API secret." });
+      }
+    }
+
+    switch (action) {
+      case "field_ping":
+        return fieldJsonResponse_({
+          ok: true,
+          version: FIELD_SYNC_API_VERSION,
+          serverTime: new Date().toISOString()
+        });
+
+      case "field_names":
+        return fieldJsonResponse_({
+          ok: true,
+          names: typeof getAuthDropdownNomes === "function" ? getAuthDropdownNomes() : [],
+          serverTime: new Date().toISOString()
+        });
+
+      case "field_login":
+        return fieldJsonResponse_(handleFieldLogin_(body));
+
+      case "field_bootstrap":
+        return fieldJsonResponse_(handleFieldBootstrap_(body, params));
+
+      case "field_push":
+        return fieldJsonResponse_(handleFieldPushEvent_(body));
+
+      default:
+        return fieldJsonResponse_({
+          ok: false,
+          error: "UNKNOWN_ACTION",
+          action: action,
+          message: "Unsupported field sync action: " + action
+        });
+    }
+  } catch (err) {
+    return fieldJsonResponse_({
+      ok: false,
+      action: action,
+      error: "SERVER_ERROR",
+      message: (err && err.message) ? err.message : String(err)
+    });
+  }
+}
+
+// =========================================================================
+// 1. AUTHENTICATION
+// =========================================================================
+function handleFieldLogin_(body) {
+  const nome = String(body.nome || "").trim();
+  const pin = String(body.pin || "").trim();
+  const deviceId = String(body.deviceId || "").trim();
+
+  if (!nome) {
+    return { ok: false, success: false, message: "Selecione o seu nome." };
+  }
+
+  const res = validarLoginColaborador(nome, pin, deviceId);
+  if (!res || !res.success) {
+    return {
+      ok: false,
+      success: false,
+      message: (res && res.message) ? res.message : "Credenciais inválidas."
+    };
+  }
+
+  return {
+    ok: true,
+    success: true,
+    user: {
+      nome: res.nome,
+      cargo: res.cargo,
+      email: res.email,
+      zona: res.zona,
+      isLeader: Boolean(res.isLeader),
+      financialCloak: Boolean(res.financialCloak),
+      method: res.method || "pin"
+    },
+    serverTime: new Date().toISOString()
+  };
+}
+
+// =========================================================================
+// 2. BOOTSTRAP (OFFLINE CACHE SNAPSHOT)
+// =========================================================================
+function handleFieldBootstrap_(body, params) {
+  const nome = String(body.nome || params.nome || "").trim();
+  const email = String(body.email || params.email || "").trim();
+
+  if (!nome && !email) {
+    return { ok: false, error: "MISSING_USER", message: "Nome ou email obrigatório para sincronizar." };
+  }
+
+  // 1. Assiduidade current status + active obras list for Ponto dropdown
+  let userStatus = { status: "Saída", obra: "" };
+  try {
+    if (typeof getUserStatus === "function" && nome) {
+      userStatus = getUserStatus(nome) || userStatus;
+    }
+  } catch (e) {}
+
+  // 2. Field App Data (obras + playlist tasks)
+  let fieldData = { success: false, playlist: [], obras: [] };
+  try {
+    if (typeof getFieldAppData === "function" && email) {
+      fieldData = getFieldAppData(email) || fieldData;
+    }
+  } catch (e) {}
+
+  // 3. Worker Dashboard Jobs (todayJobs + upcomingJobs)
+  let dashboardJobs = { todayJobs: [], upcomingJobs: [], microTasks: [], isLeader: false };
+  try {
+    if (typeof getWorkerDashboardJobs === "function" && nome) {
+      const dj = getWorkerDashboardJobs(nome);
+      if (dj && dj.success !== false) {
+        dashboardJobs = {
+          todayJobs: dj.todayJobs || [],
+          upcomingJobs: dj.upcomingJobs || [],
+          microTasks: dj.microTasks || [],
+          isLeader: Boolean(dj.isLeader)
+        };
+      }
+    }
+  } catch (e) {}
+
+  // 4. Active Obras list (for Ponto dropdown even if not assigned to playlist)
+  let allActiveObras = [];
+  try {
+    const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+    const obrasSheet = ss.getSheetByName("DB-Obras");
+    if (obrasSheet && obrasSheet.getLastRow() > 1) {
+      const oData = obrasSheet.getDataRange().getValues();
+      for (let i = 1; i < oData.length; i++) {
+        const status = String(oData[i][19] || oData[i][20] || "").trim();
+        if (status !== "Concluída" && status !== "Terminada" && status !== "Cancelada") {
+          const oId = String(oData[i][5] || "").trim();
+          const proj = String(oData[i][3] || "").trim();
+          if (oId || proj) {
+            allActiveObras.push({
+              id: oId,
+              nome: proj,
+              label: oId ? (oId + " - " + proj) : proj,
+              gps: String(oData[i][20] || "").trim()
+            });
+          }
+        }
+      }
+    }
+  } catch (e) {}
+
+  return {
+    ok: true,
+    version: FIELD_SYNC_API_VERSION,
+    serverTime: new Date().toISOString(),
+    userStatus: userStatus,
+    obras: fieldData.obras || [],
+    allActiveObras: allActiveObras,
+    playlist: fieldData.playlist || [],
+    todayJobs: dashboardJobs.todayJobs || [],
+    upcomingJobs: dashboardJobs.upcomingJobs || [],
+    isLeader: dashboardJobs.isLeader
+  };
+}
+
+// =========================================================================
+// 3. IDEMPOTENT OFFLINE EVENT SYNC
+// =========================================================================
+function getOrCreateFieldSyncLogSheet_() {
+  const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+  let sheet = ss.getSheetByName(FIELD_SYNC_LOG_SHEET);
+  if (!sheet) {
+    sheet = ss.insertSheet(FIELD_SYNC_LOG_SHEET);
+    sheet.appendRow([
+      "Event_ID",
+      "Event_Type",
+      "User_Name",
+      "Recorded_At",
+      "Synced_At",
+      "Client_Task_ID",
+      "Server_Row_Index",
+      "Status",
+      "Result_JSON"
+    ]);
+  }
+  return sheet;
+}
+
+function findSyncedEvent_(sheet, eventId) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return null;
+  const data = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
+  for (let i = data.length - 1; i >= 0; i--) {
+    if (String(data[i][0]).trim() === eventId) {
+      let parsed = {};
+      try { parsed = JSON.parse(data[i][8] || "{}"); } catch (e) {}
+      return {
+        row: i + 2,
+        eventId: data[i][0],
+        serverRowIndex: data[i][6],
+        status: data[i][7],
+        result: parsed
+      };
+    }
+  }
+  return null;
+}
+
+function resolveClientTaskRowIndex_(sheet, clientTaskId) {
+  if (!clientTaskId) return null;
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return null;
+  const data = sheet.getRange(2, 6, lastRow - 1, 2).getValues();
+  for (let i = data.length - 1; i >= 0; i--) {
+    if (String(data[i][0]).trim() === String(clientTaskId).trim()) {
+      const idx = parseInt(data[i][1], 10);
+      if (!isNaN(idx) && idx > 0) return idx;
+    }
+  }
+  return null;
+}
+
+function handleFieldPushEvent_(body) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const eventId = String(body.event_id || "").trim();
+    const type = String(body.type || "").trim().toUpperCase();
+    const recordedAt = String(body.recorded_at || new Date().toISOString()).trim();
+    const payload = body.payload || {};
+    const userName = String(payload.nome || payload.colab || body.userName || "").trim();
+
+    if (!eventId || !type) {
+      return { ok: false, error: "INVALID_EVENT", message: "event_id e type são obrigatórios." };
+    }
+
+    const logSheet = getOrCreateFieldSyncLogSheet_();
+
+    // 1. Idempotency guard: if already synced, return cached success without duplicating
+    const existing = findSyncedEvent_(logSheet, eventId);
+    if (existing && existing.status === "OK") {
+      return {
+        ok: true,
+        duplicate: true,
+        event_id: eventId,
+        result: existing.result
+      };
+    }
+
+    // 2. Dispatch by event type
+    let result = null;
+    let serverRowIndex = "";
+    const clientTaskId = String(payload.client_task_id || "").trim();
+
+    if (type === "PUNCH") {
+      result = processOfflinePunch_(payload, recordedAt);
+    } else if (type === "TASK_START") {
+      result = processOfflineTaskStart_(payload, recordedAt);
+      if (result && result.rowIndex) serverRowIndex = result.rowIndex;
+    } else if (type === "TASK_FINISH") {
+      if ((!payload.rowIndex || Number(payload.rowIndex) <= 0) && clientTaskId) {
+        const resolvedIdx = resolveClientTaskRowIndex_(logSheet, clientTaskId);
+        if (resolvedIdx) payload.rowIndex = resolvedIdx;
+      }
+      result = processOfflineTaskFinish_(payload, recordedAt);
+      if (payload.rowIndex) serverRowIndex = payload.rowIndex;
+    } else if (type === "DIARIO") {
+      result = processOfflineDiario_(payload, recordedAt);
+    } else {
+      return { ok: false, event_id: eventId, error: "UNKNOWN_EVENT_TYPE", message: "Tipo desconhecido: " + type };
+    }
+
+    const isSuccess = Boolean(result && result.success !== false);
+    logSheet.appendRow([
+      eventId,
+      type,
+      userName,
+      recordedAt,
+      new Date().toISOString(),
+      clientTaskId,
+      serverRowIndex,
+      isSuccess ? "OK" : "ERROR",
+      JSON.stringify(result || {})
+    ]);
+
+    return {
+      ok: isSuccess,
+      duplicate: false,
+      event_id: eventId,
+      result: result
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// --- Event Processors (Preserve Offline Device Timestamp) ---
+
+function processOfflinePunch_(payload, recordedAt) {
+  const res = registerPunch(payload);
+  // If recorded offline earlier, patch the timestamp cell on DB-Registos to the true offline time
+  // and append a note in Alocacao if delayed by > 5 minutes.
+  try {
+    if (res && res.success && recordedAt) {
+      const recDate = new Date(recordedAt);
+      if (!isNaN(recDate.getTime())) {
+        const diffMs = Math.abs(Date.now() - recDate.getTime());
+        if (diffMs > 60000) {
+          const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+          const sheet = ss.getSheetByName("DB-Registos");
+          const lastRow = sheet.getLastRow();
+          if (lastRow >= 2 && String(sheet.getRange(lastRow, 2).getValue()).trim() === String(payload.nome).trim()) {
+            const offlineTs = Utilities.formatDate(recDate, "Europe/Lisbon", "MM/dd/yyyy HH:mm:ss");
+            sheet.getRange(lastRow, 1).setValue(offlineTs);
+            const curAloc = String(sheet.getRange(lastRow, 10).getValue() || "").trim();
+            const syncTag = "[Sync Offline]";
+            if (!curAloc.includes(syncTag)) {
+              sheet.getRange(lastRow, 10).setValue(curAloc ? (curAloc + " " + syncTag) : syncTag);
+            }
+          }
+        }
+      }
+    }
+  } catch (e) {}
+  return res;
+}
+
+function processOfflineTaskStart_(payload, recordedAt) {
+  const res = startTaskRow(payload);
+  try {
+    if (res && res.success && res.rowIndex && recordedAt) {
+      const recDate = new Date(recordedAt);
+      if (!isNaN(recDate.getTime())) {
+        const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+        const sheet = ss.getSheetByName("DB-Registo_Obra");
+        sheet.getRange(res.rowIndex, 1).setValue(recDate);
+        sheet.getRange(res.rowIndex, 4).setValue(Utilities.formatDate(recDate, "Europe/Lisbon", "dd/MM/yyyy"));
+        sheet.getRange(res.rowIndex, 9).setValue(Utilities.formatDate(recDate, "Europe/Lisbon", "HH:mm"));
+      }
+    }
+  } catch (e) {}
+  return res;
+}
+
+function processOfflineTaskFinish_(payload, recordedAt) {
+  if (!payload.rowIndex || Number(payload.rowIndex) <= 0) {
+    // Fallback: create a completed row directly if start row wasn't found
+    const startRes = startTaskRow({
+      obraId: payload.obraId,
+      obraName: payload.obraName,
+      nome: payload.nome,
+      cargo: payload.cargo || "Operacional",
+      area: payload.area,
+      atividade: payload.atividade,
+      fotoAntes: ""
+    });
+    if (startRes && startRes.success && startRes.rowIndex) {
+      payload.rowIndex = startRes.rowIndex;
+    }
+  }
+  const res = finishTaskRow(payload);
+  try {
+    if (res && res.success && payload.rowIndex && recordedAt) {
+      const recDate = new Date(recordedAt);
+      if (!isNaN(recDate.getTime())) {
+        const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+        const sheet = ss.getSheetByName("DB-Registo_Obra");
+        sheet.getRange(payload.rowIndex, 10).setValue(Utilities.formatDate(recDate, "Europe/Lisbon", "HH:mm"));
+      }
+    }
+  } catch (e) {}
+  return res;
+}
+
+function processOfflineDiario_(payload, recordedAt) {
+  // Supports both standard submitDiarioObra and Kiosk-style salvarDiarioESaidaKiosk
+  if (payload.mode === "kiosk") {
+    return salvarDiarioESaidaKiosk(payload);
+  }
+  const erpSs = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+  const diarioSheet = erpSs.getSheetByName("DB-Diario_Obra");
+  if (!diarioSheet) {
+    return { success: false, message: "Aba DB-Diario_Obra não encontrada." };
+  }
+
+  let fotoUrl = "";
+  if (payload.fotoBase64 && payload.fotoBase64.includes("base64,")) {
+    fotoUrl = uploadTerrenoPhoto(payload.fotoBase64, payload.obraId || "", payload.obraName || payload.obraFull || "Obra", "DIARIO");
+  }
+
+  const recDate = recordedAt ? new Date(recordedAt) : new Date();
+  const safeDate = isNaN(recDate.getTime()) ? new Date() : recDate;
+  const ocorrenciasFinal = fotoUrl
+    ? ((payload.ocorrencias || "") + (payload.ocorrencias ? " | " : "") + "Foto: " + fotoUrl)
+    : (payload.ocorrencias || "");
+
+  diarioSheet.appendRow([
+    safeDate,
+    payload.obraFull || payload.obraName || "",
+    payload.nome || "",
+    payload.tempoManha || "Sol",
+    payload.tempoTarde || "Sol",
+    "Sync Offline PWA",
+    JSON.stringify(payload.atividades || []),
+    JSON.stringify(payload.materiais || []),
+    ocorrenciasFinal,
+    payload.motivoParagem || ""
+  ]);
+
+  return { success: true, fotoUrl: fotoUrl, message: "Diário de Obra registado com sucesso." };
+}

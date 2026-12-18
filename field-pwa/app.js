@@ -1,0 +1,801 @@
+// ConcreteCare Terreno — Offline-First Field PWA Controller (v1)
+import {
+  kvGet,
+  kvSet,
+  kvDelete,
+  generateUUID,
+  hashPin,
+  enqueueOutboxEvent,
+  getAllOutboxEvents,
+  clearSyncedOutboxEvents,
+  compressImageFile
+} from "./db.js";
+import { SyncAdapter, syncOutbox } from "./sync.js";
+
+// --- App State ---
+const state = {
+  session: null,      // { user, pin, pinHash, loggedInAt }
+  bootstrap: null,    // { userStatus, obras, allActiveObras, playlist, todayJobs, upcomingJobs, lastSyncedAt }
+  activeTask: null,   // { client_task_id, obraId, obraNome, atividade, zona, startedAt }
+  activeTab: "ponto",
+  missionFilter: "hoje",
+  pendingStartTask: null,
+  finishMode: "Concluída", // "Concluída" | "Suspensa"
+  tempPhotos: {
+    selfie: "",
+    diario: "",
+    startAntes: "",
+    finishDepois: ""
+  },
+  chronoTimer: null
+};
+
+// --- DOM Helpers ---
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatDuration(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = String(Math.floor(totalSec / 3600)).padStart(2, "0");
+  const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0");
+  const s = String(totalSec % 60).padStart(2, "0");
+  return `${h}:${m}:${s}`;
+}
+
+function formatShortTime(isoStr) {
+  if (!isoStr) return "—";
+  try {
+    return new Date(isoStr).toLocaleString("pt-PT", {
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  } catch {
+    return isoStr;
+  }
+}
+
+function getCurrentGPS(timeoutMs = 7000) {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      return resolve({ lat: 0, lng: 0 });
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => resolve({ lat: 0, lng: 0 }),
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60000 }
+    );
+  });
+}
+
+async function getOrCreateDeviceId() {
+  let id = await kvGet("deviceId");
+  if (!id) {
+    id = "pwa-" + generateUUID();
+    await kvSet("deviceId", id);
+  }
+  return id;
+}
+
+// --- Fallback for <dialog closedby="any"> on Safari ---
+function installDialogLightDismissFallback() {
+  if ("closedBy" in HTMLDialogElement.prototype) return;
+  const outside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", (e) => {
+      pressedOutside = outside(e, dialog);
+    });
+    dialog.addEventListener("pointerup", (e) => {
+      if (pressedOutside && outside(e, dialog)) dialog.close();
+    });
+  }
+}
+
+// --- Service Worker Registration ---
+function registerSW() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+}
+
+// --- Status Banner & Outbox Badge ---
+async function updateStatusBanner() {
+  const bar = $("status-bar");
+  const text = $("status-text");
+  const btn = $("status-sync-btn");
+  const badge = $("nav-pending-badge");
+
+  const events = await getAllOutboxEvents();
+  const pending = events.filter((e) => e.status === "pending" || e.status === "failed");
+  const syncing = events.filter((e) => e.status === "syncing");
+
+  if (pending.length > 0) {
+    badge.textContent = String(pending.length);
+    badge.hidden = false;
+  } else {
+    badge.hidden = true;
+  }
+
+  if (!navigator.onLine) {
+    bar.dataset.state = "offline";
+    text.textContent = pending.length > 0
+      ? `🔴 Modo Offline • ${pending.length} registo(s) guardados no telemóvel`
+      : "🔴 Modo Offline • Pode continuar a trabalhar";
+    btn.hidden = true;
+  } else if (syncing.length > 0) {
+    bar.dataset.state = "syncing";
+    text.textContent = `🟡 A sincronizar (${pending.length + syncing.length} pendentes)...`;
+    btn.hidden = true;
+  } else if (pending.length > 0) {
+    bar.dataset.state = "pending";
+    text.textContent = `🟡 Online • ${pending.length} registo(s) por enviar`;
+    btn.hidden = false;
+  } else {
+    bar.dataset.state = "online";
+    text.textContent = "🟢 Online • Tudo sincronizado";
+    btn.hidden = true;
+  }
+}
+
+// --- Login Flow (Online + Offline Cached Unlock) ---
+async function loadCollaboratorNames() {
+  const select = $("login-nome");
+  let names = (await kvGet("names")) || [];
+
+  const renderNames = (list) => {
+    select.innerHTML = `<option value="">Selecione o seu nome...</option>` +
+      list.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+  };
+
+  if (names.length > 0) {
+    renderNames(names);
+  }
+
+  if (navigator.onLine) {
+    try {
+      const res = await SyncAdapter.fetchNames();
+      if (res && res.ok && Array.isArray(res.names) && res.names.length > 0) {
+        names = res.names;
+        await kvSet("names", names);
+        renderNames(names);
+      }
+    } catch {
+      if (names.length === 0) {
+        select.innerHTML = `<option value="">Sem rede — ligue-se uma vez para carregar nomes</option>`;
+      }
+    }
+  } else if (names.length === 0) {
+    select.innerHTML = `<option value="">Sem rede — ligue-se uma vez para carregar nomes</option>`;
+  }
+}
+
+async function handleLoginSubmit(e) {
+  e.preventDefault();
+  const errEl = $("login-error");
+  errEl.hidden = true;
+
+  const nome = $("login-nome").value.trim();
+  const pin = $("login-pin").value.trim();
+  if (!nome || !pin) {
+    errEl.textContent = "Selecione o colaborador e introduza o PIN.";
+    errEl.hidden = false;
+    (!nome ? $("login-nome") : $("login-pin")).focus();
+    return;
+  }
+
+  const btn = $("login-submit-btn");
+  btn.disabled = true;
+  btn.textContent = "A validar...";
+
+  try {
+    const pinHash = await hashPin(nome, pin);
+    const deviceId = await getOrCreateDeviceId();
+
+    if (navigator.onLine) {
+      const res = await SyncAdapter.login(nome, pin, deviceId);
+      if (!res || !res.ok || !res.user) {
+        throw new Error((res && res.message) || "PIN incorreto.");
+      }
+      state.session = { user: res.user, pin, pinHash, loggedInAt: new Date().toISOString() };
+      await kvSet("session", state.session);
+      await enterApp(true);
+    } else {
+      // Offline unlock against last saved session
+      const saved = await kvGet("session");
+      if (saved && saved.user && saved.user.nome === nome && saved.pinHash === pinHash) {
+        state.session = saved;
+        await enterApp(false);
+      } else {
+        throw new Error("Sem ligação à internet. Só é possível entrar offline com o último utilizador validado neste telemóvel.");
+      }
+    }
+  } catch (err) {
+    errEl.textContent = err.message || "Falha no login.";
+    errEl.hidden = false;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Entrar no Terreno";
+  }
+}
+
+async function enterApp(fetchFresh) {
+  $("view-login").hidden = true;
+  $("app-shell").hidden = false;
+  $("header-user").textContent = `${state.session.user.nome} • ${state.session.user.cargo || "Operacional"}`;
+
+  state.bootstrap = (await kvGet("bootstrap")) || {
+    userStatus: { status: "Saída", obra: "" },
+    obras: [],
+    allActiveObras: [],
+    playlist: [],
+    todayJobs: [],
+    upcomingJobs: [],
+    lastSyncedAt: null
+  };
+  state.activeTask = await kvGet("activeTask");
+
+  renderAll();
+  if (fetchFresh && navigator.onLine) {
+    await refreshBootstrap();
+    await triggerSync();
+  }
+}
+
+async function refreshBootstrap() {
+  if (!navigator.onLine || !state.session?.user) return;
+  const btn = $("btn-refresh-data");
+  btn.disabled = true;
+  btn.textContent = "↻ ...";
+  try {
+    const res = await SyncAdapter.bootstrap(state.session.user);
+    if (res && res.ok) {
+      state.bootstrap = {
+        userStatus: res.userStatus || { status: "Saída", obra: "" },
+        obras: res.obras || [],
+        allActiveObras: res.allActiveObras || [],
+        playlist: res.playlist || [],
+        todayJobs: res.todayJobs || [],
+        upcomingJobs: res.upcomingJobs || [],
+        lastSyncedAt: new Date().toISOString()
+      };
+      await kvSet("bootstrap", state.bootstrap);
+      renderAll();
+    }
+  } catch {
+    // Keep cached bootstrap when offline/flaky
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "↻ Dados";
+  }
+}
+
+// --- Render Functions ---
+function renderAll() {
+  renderPonto();
+  renderObras();
+  renderDiarioObras();
+  renderOutbox();
+  updateStatusBanner();
+}
+
+function getObraOptions() {
+  const map = new Map();
+  const add = (label) => {
+    if (label && !map.has(label)) map.set(label, label);
+  };
+  (state.bootstrap?.todayJobs || []).forEach((j) => add(j.obraId ? `${j.obraId} - ${j.projeto}` : j.projeto));
+  (state.bootstrap?.obras || []).forEach((o) => add(o.id ? `${o.id} - ${o.nome || o.projeto}` : (o.nome || o.projeto)));
+  (state.bootstrap?.allActiveObras || []).forEach((o) => add(o.label));
+  return Array.from(map.values());
+}
+
+function renderPonto() {
+  const st = state.bootstrap?.userStatus || { status: "Saída", obra: "" };
+  const isIn = st.status === "Entrada";
+  $("ponto-status-badge").textContent = isIn ? "Em Serviço (Entrada)" : "Fora de Serviço (Saída)";
+  $("ponto-status-badge").className = `badge ${isIn ? "badge-ok" : "badge-info"}`;
+  $("ponto-current-obra").textContent = isIn && st.obra ? st.obra : "Sem obra ativa";
+
+  const select = $("ponto-obra");
+  const prev = select.value;
+  const options = ["Estaleiro / Sede", ...getObraOptions()];
+  select.innerHTML = options.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
+  if (isIn && st.obra && options.includes(st.obra)) {
+    select.value = st.obra;
+  } else if (prev && options.includes(prev)) {
+    select.value = prev;
+  }
+}
+
+function renderObras() {
+  // Active Task Banner + Chronometer
+  const activeCard = $("active-task-card");
+  if (state.activeTask) {
+    activeCard.hidden = false;
+    $("active-task-title").textContent = state.activeTask.atividade;
+    $("active-task-meta").textContent = `${state.activeTask.obraNome} • Zona: ${state.activeTask.zona || "Geral"}`;
+    startChronoLoop();
+  } else {
+    activeCard.hidden = true;
+    stopChronoLoop();
+  }
+
+  // Missions (Today vs Upcoming)
+  const listEl = $("missions-list");
+  const jobs = state.missionFilter === "hoje"
+    ? (state.bootstrap?.todayJobs || [])
+    : (state.bootstrap?.upcomingJobs || []);
+
+  if (jobs.length === 0) {
+    listEl.innerHTML = `<p class="muted">Sem missões agendadas nesta categoria.</p>`;
+  } else {
+    listEl.innerHTML = jobs.map((j) => `
+      <div class="item-card">
+        <div class="item-card-head">
+          <h3 class="item-title">${escapeHtml(j.obraId ? `${j.obraId} — ${j.projeto}` : j.projeto)}</h3>
+          <span class="badge badge-info">${escapeHtml(j.papel || "Operacional")}</span>
+        </div>
+        ${j.localidade || j.morada ? `<p class="item-meta">📍 ${escapeHtml(j.morada || j.localidade)}</p>` : ""}
+        ${j.start ? `<p class="item-meta">📅 ${formatShortTime(j.start)}</p>` : ""}
+      </div>
+    `).join("");
+  }
+
+  // Playlist Tasks
+  const plEl = $("playlist-container");
+  const playlist = state.bootstrap?.playlist || [];
+  if (playlist.length === 0) {
+    plEl.innerHTML = `<p class="muted">Nenhuma tarefa atribuída. Prima "↻ Dados" quando tiver rede.</p>`;
+  } else {
+    plEl.innerHTML = playlist.map((t, idx) => {
+      const done = t.estado === "Concluída" || Number(t.perc) >= 100;
+      const badgeClass = done ? "badge-ok" : (t.estado === "Em Curso" ? "badge-warn" : "badge-info");
+      return `
+        <div class="item-card">
+          <div class="item-card-head">
+            <div>
+              <h3 class="item-title">${escapeHtml(t.atividade)}</h3>
+              <p class="item-meta">${escapeHtml(t.obraNome)} • Zona: ${escapeHtml(t.zona || "Geral")}</p>
+              ${t.qty ? `<p class="item-meta">Qtd: ${escapeHtml(t.qty)} ${escapeHtml(t.un || "")}</p>` : ""}
+            </div>
+            <span class="badge ${badgeClass}">${escapeHtml(t.estado || "Por Iniciar")} (${Math.round(t.perc || 0)}%)</span>
+          </div>
+          <button type="button" class="btn btn-primary" data-start-task-idx="${idx}" ${state.activeTask ? "disabled" : ""}>
+            ${state.activeTask ? "Termine a tarefa ativa primeiro" : "▶ Iniciar Tarefa"}
+          </button>
+        </div>
+      `;
+    }).join("");
+  }
+}
+
+function renderDiarioObras() {
+  const select = $("diario-obra");
+  const prev = select.value;
+  const options = getObraOptions();
+  if (options.length === 0) {
+    select.innerHTML = `<option value="Estaleiro / Sede">Estaleiro / Sede</option>`;
+  } else {
+    select.innerHTML = options.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
+  }
+  if (prev && options.includes(prev)) select.value = prev;
+}
+
+async function renderOutbox() {
+  $("last-sync-info").textContent = `Última atualização de obras: ${formatShortTime(state.bootstrap?.lastSyncedAt)}`;
+  const events = await getAllOutboxEvents();
+  const listEl = $("outbox-list");
+
+  if (events.length === 0) {
+    listEl.innerHTML = `<p class="muted">Sem registos na fila. Tudo limpo!</p>`;
+    return;
+  }
+
+  const labels = {
+    PUNCH: "⏱️ Assiduidade",
+    TASK_START: "▶ Início Tarefa",
+    TASK_FINISH: "✓ Fim Tarefa",
+    DIARIO: "📋 Diário de Obra"
+  };
+
+  listEl.innerHTML = [...events].reverse().map((evt) => {
+    const badgeClass = evt.status === "synced" ? "badge-ok"
+      : evt.status === "failed" ? "badge-danger"
+      : "badge-warn";
+    const statusLabel = evt.status === "synced" ? "Enviado"
+      : evt.status === "syncing" ? "A enviar..."
+      : evt.status === "failed" ? "Erro (vai tentar)"
+      : "Pendente Offline";
+    const summary = evt.payload?.evento
+      ? `${evt.payload.evento} — ${evt.payload.obra}`
+      : (evt.payload?.atividade ? `${evt.payload.atividade} (${evt.payload.obraName || ""})` : (evt.payload?.obraFull || ""));
+
+    return `
+      <div class="item-card">
+        <div class="item-card-head">
+          <h3 class="item-title">${labels[evt.type] || evt.type}</h3>
+          <span class="badge ${badgeClass}">${statusLabel}</span>
+        </div>
+        <p class="item-meta">${escapeHtml(summary)}</p>
+        <p class="item-meta">Registado: ${formatShortTime(evt.recorded_at)}</p>
+        ${evt.lastError ? `<p class="form-error" style="margin-top:0.4rem;">${escapeHtml(evt.lastError)}</p>` : ""}
+      </div>
+    `;
+  }).join("");
+}
+
+// --- Chronometer ---
+function startChronoLoop() {
+  stopChronoLoop();
+  const tick = () => {
+    if (!state.activeTask) return;
+    const elapsed = Date.now() - new Date(state.activeTask.startedAt).getTime();
+    $("active-task-chrono").textContent = formatDuration(elapsed);
+  };
+  tick();
+  state.chronoTimer = setInterval(tick, 1000);
+}
+
+function stopChronoLoop() {
+  if (state.chronoTimer) {
+    clearInterval(state.chronoTimer);
+    state.chronoTimer = null;
+  }
+}
+
+// --- Actions: Punch (Assiduidade) ---
+async function handlePunch(evento) {
+  const feedback = $("ponto-feedback");
+  feedback.hidden = true;
+
+  const obra = $("ponto-obra").value;
+  const alocacao = $("ponto-alocacao").value.trim();
+  const btnIn = $("btn-punch-in");
+  const btnOut = $("btn-punch-out");
+  btnIn.disabled = true;
+  btnOut.disabled = true;
+
+  try {
+    const gps = await getCurrentGPS();
+    await enqueueOutboxEvent("PUNCH", {
+      nome: state.session.user.nome,
+      pin: state.session.pin,
+      obra,
+      evento,
+      lat: gps.lat,
+      lng: gps.lng,
+      alocacao,
+      fotoBase64: state.tempPhotos.selfie || ""
+    });
+
+    // Optimistic local state update
+    state.bootstrap.userStatus = { status: evento, obra };
+    await kvSet("bootstrap", state.bootstrap);
+
+    // Clear selfie & note
+    state.tempPhotos.selfie = "";
+    $("ponto-selfie").value = "";
+    $("ponto-selfie-preview").hidden = true;
+    $("ponto-alocacao").value = "";
+
+    feedback.textContent = navigator.onLine
+      ? `✅ ${evento} registada! A sincronizar com o servidor...`
+      : `🔴 ${evento} guardada offline no telemóvel! Será enviada assim que houver rede.`;
+    feedback.hidden = false;
+
+    renderAll();
+    triggerSync();
+  } finally {
+    btnIn.disabled = false;
+    btnOut.disabled = false;
+  }
+}
+
+// --- Actions: Start / Finish Task ---
+function openStartTaskDialog(idx) {
+  const task = (state.bootstrap?.playlist || [])[idx];
+  if (!task) return;
+  state.pendingStartTask = task;
+  state.tempPhotos.startAntes = "";
+  $("start-foto-input").value = "";
+  $("start-foto-preview").hidden = true;
+  $("dialog-start-desc").textContent = `${task.atividade} — ${task.obraNome} (${task.zona || "Geral"})`;
+  $("dialog-start-task").showModal();
+}
+
+async function onStartDialogClose() {
+  const dialog = $("dialog-start-task");
+  const choice = dialog.returnValue;
+  dialog.returnValue = ""; // Reset per modern-web-guidance dialog rule
+  if (choice !== "confirm" || !state.pendingStartTask) return;
+
+  const task = state.pendingStartTask;
+  const clientTaskId = generateUUID();
+  const startedAt = new Date().toISOString();
+
+  await enqueueOutboxEvent("TASK_START", {
+    client_task_id: clientTaskId,
+    obraId: task.obraId,
+    obraName: task.obraNome,
+    nome: state.session.user.nome,
+    cargo: state.session.user.cargo || "Operacional",
+    area: task.zona || "Geral",
+    atividade: task.atividade,
+    fotoAntes: state.tempPhotos.startAntes || ""
+  });
+
+  state.activeTask = {
+    client_task_id: clientTaskId,
+    obraId: task.obraId,
+    obraNome: task.obraNome,
+    atividade: task.atividade,
+    zona: task.zona || "Geral",
+    startedAt
+  };
+  await kvSet("activeTask", state.activeTask);
+
+  task.estado = "Em Curso";
+  await kvSet("bootstrap", state.bootstrap);
+
+  renderAll();
+  triggerSync();
+}
+
+function openFinishTaskDialog(mode) {
+  if (!state.activeTask) return;
+  state.finishMode = mode;
+  state.tempPhotos.finishDepois = "";
+  $("finish-foto-input").value = "";
+  $("finish-foto-preview").hidden = true;
+  $("finish-notas-input").value = "";
+
+  const isSuspend = mode === "Suspensa";
+  $("dialog-finish-title").textContent = isSuspend ? "Suspender Tarefa" : "Concluir Tarefa";
+  $("dialog-finish-desc").textContent = `${state.activeTask.atividade} — ${state.activeTask.obraNome}`;
+  $("finish-perc-input").value = isSuspend ? "50" : "100";
+  $("finish-perc-val").textContent = isSuspend ? "50%" : "100%";
+  $("finish-confirm-btn").textContent = isSuspend ? "Suspender" : "Concluir";
+  $("finish-confirm-btn").className = `btn ${isSuspend ? "btn-warn" : "btn-success"}`;
+
+  $("dialog-finish-task").showModal();
+}
+
+async function onFinishDialogClose() {
+  const dialog = $("dialog-finish-task");
+  const choice = dialog.returnValue;
+  dialog.returnValue = ""; // Reset per modern-web-guidance dialog rule
+  if (choice !== "confirm" || !state.activeTask) return;
+
+  const t = state.activeTask;
+  const perc = Number($("finish-perc-input").value) || 0;
+  const notas = $("finish-notas-input").value.trim();
+
+  await enqueueOutboxEvent("TASK_FINISH", {
+    client_task_id: t.client_task_id,
+    obraId: t.obraId,
+    obraName: t.obraNome,
+    nome: state.session.user.nome,
+    cargo: state.session.user.cargo || "Operacional",
+    area: t.zona,
+    atividade: t.atividade,
+    estado: state.finishMode,
+    percentagem: perc,
+    notas,
+    fotoDepois: state.tempPhotos.finishDepois || ""
+  });
+
+  // Optimistic update on playlist
+  const match = (state.bootstrap?.playlist || []).find(
+    (p) => p.obraId === t.obraId && p.atividade === t.atividade && (p.zona || "Geral") === t.zona
+  );
+  if (match) {
+    match.estado = state.finishMode;
+    match.perc = perc;
+    await kvSet("bootstrap", state.bootstrap);
+  }
+
+  state.activeTask = null;
+  await kvDelete("activeTask");
+
+  renderAll();
+  triggerSync();
+}
+
+// --- Actions: Diário de Obra ---
+async function handleDiarioSubmit(e) {
+  e.preventDefault();
+  const feedback = $("diario-feedback");
+  feedback.hidden = true;
+
+  const obraFull = $("diario-obra").value;
+  const ocorrencias = $("diario-ocorrencias").value.trim();
+  if (!obraFull || !ocorrencias) {
+    (!obraFull ? $("diario-obra") : $("diario-ocorrencias")).focus();
+    return;
+  }
+
+  const obraId = obraFull.includes(" - ") ? obraFull.split(" - ")[0].trim() : "";
+  const obraName = obraFull.includes(" - ") ? obraFull.split(" - ").slice(1).join(" - ").trim() : obraFull;
+
+  await enqueueOutboxEvent("DIARIO", {
+    obraId,
+    obraName,
+    obraFull,
+    nome: state.session.user.nome,
+    tempoManha: $("diario-tempo-manha").value,
+    tempoTarde: $("diario-tempo-tarde").value,
+    ocorrencias,
+    motivoParagem: $("diario-paragem").value.trim(),
+    atividades: [],
+    materiais: [],
+    fotoBase64: state.tempPhotos.diario || ""
+  });
+
+  $("diario-ocorrencias").value = "";
+  $("diario-paragem").value = "";
+  $("diario-foto").value = "";
+  $("diario-foto-preview").hidden = true;
+  state.tempPhotos.diario = "";
+
+  feedback.textContent = navigator.onLine
+    ? "✅ Diário de Obra guardado! A sincronizar..."
+    : "🔴 Diário de Obra guardado offline! Será enviado assim que houver rede.";
+  feedback.hidden = false;
+
+  renderAll();
+  triggerSync();
+}
+
+// --- Sync Trigger ---
+async function triggerSync() {
+  await syncOutbox(async () => {
+    await updateStatusBanner();
+    await renderOutbox();
+  });
+  await updateStatusBanner();
+  await renderOutbox();
+}
+
+// --- Photo Compression Bindings ---
+function bindPhotoInput(inputId, previewId, tempKey) {
+  $(inputId).addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) {
+      state.tempPhotos[tempKey] = "";
+      $(previewId).hidden = true;
+      return;
+    }
+    try {
+      const compressed = await compressImageFile(file);
+      state.tempPhotos[tempKey] = compressed;
+      $(previewId).src = compressed;
+      $(previewId).hidden = false;
+    } catch {
+      state.tempPhotos[tempKey] = "";
+      $(previewId).hidden = true;
+    }
+  });
+}
+
+// --- Navigation ---
+function switchTab(tabName) {
+  state.activeTab = tabName;
+  for (const name of ["ponto", "obras", "diario", "sync"]) {
+    $(`tab-${name}`).hidden = name !== tabName;
+  }
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    if (btn.dataset.tab === tabName) {
+      btn.setAttribute("aria-current", "page");
+    } else {
+      btn.removeAttribute("aria-current");
+    }
+  });
+  if (tabName === "sync") renderOutbox();
+}
+
+// --- Init ---
+async function init() {
+  registerSW();
+  installDialogLightDismissFallback();
+
+  // Bind Login
+  $("login-form").addEventListener("submit", handleLoginSubmit);
+
+  // Bind Header
+  $("btn-refresh-data").addEventListener("click", async () => {
+    await refreshBootstrap();
+    await triggerSync();
+  });
+  $("btn-logout").addEventListener("click", async () => {
+    state.session = null;
+    $("app-shell").hidden = true;
+    $("view-login").hidden = false;
+    $("login-pin").value = "";
+    stopChronoLoop();
+  });
+
+  // Bind Bottom Nav
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  // Bind Ponto
+  $("btn-punch-in").addEventListener("click", () => handlePunch("Entrada"));
+  $("btn-punch-out").addEventListener("click", () => handlePunch("Saída"));
+  bindPhotoInput("ponto-selfie", "ponto-selfie-preview", "selfie");
+
+  // Bind Obras
+  $("subtab-hoje").addEventListener("click", () => {
+    state.missionFilter = "hoje";
+    $("subtab-hoje").setAttribute("aria-pressed", "true");
+    $("subtab-proximos").setAttribute("aria-pressed", "false");
+    renderObras();
+  });
+  $("subtab-proximos").addEventListener("click", () => {
+    state.missionFilter = "proximos";
+    $("subtab-hoje").setAttribute("aria-pressed", "false");
+    $("subtab-proximos").setAttribute("aria-pressed", "true");
+    renderObras();
+  });
+  $("playlist-container").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-start-task-idx]");
+    if (btn) openStartTaskDialog(Number(btn.dataset.startTaskIdx));
+  });
+  $("btn-suspend-active-task").addEventListener("click", () => openFinishTaskDialog("Suspensa"));
+  $("btn-finish-active-task").addEventListener("click", () => openFinishTaskDialog("Concluída"));
+  $("dialog-start-task").addEventListener("close", onStartDialogClose);
+  $("dialog-finish-task").addEventListener("close", onFinishDialogClose);
+  $("finish-perc-input").addEventListener("input", (e) => {
+    $("finish-perc-val").textContent = `${e.target.value}%`;
+  });
+  bindPhotoInput("start-foto-input", "start-foto-preview", "startAntes");
+  bindPhotoInput("finish-foto-input", "finish-foto-preview", "finishDepois");
+
+  // Bind Diário
+  $("diario-form").addEventListener("submit", handleDiarioSubmit);
+  bindPhotoInput("diario-foto", "diario-foto-preview", "diario");
+
+  // Bind Sync Tab & Status Bar
+  $("btn-sync-now").addEventListener("click", triggerSync);
+  $("status-sync-btn").addEventListener("click", triggerSync);
+  $("btn-clear-synced").addEventListener("click", async () => {
+    await clearSyncedOutboxEvents();
+    await renderOutbox();
+    await updateStatusBanner();
+  });
+
+  // Connectivity Listeners + Periodic Auto-Sync
+  window.addEventListener("online", async () => {
+    await updateStatusBanner();
+    await triggerSync();
+    await refreshBootstrap();
+  });
+  window.addEventListener("offline", updateStatusBanner);
+  setInterval(() => {
+    if (navigator.onLine && state.session) triggerSync();
+  }, 60000);
+
+  // Restore saved session automatically if present
+  await loadCollaboratorNames();
+  const savedSession = await kvGet("session");
+  if (savedSession && savedSession.user) {
+    state.session = savedSession;
+    await enterApp(navigator.onLine);
+  } else {
+    await updateStatusBanner();
+  }
+}
+
+init();

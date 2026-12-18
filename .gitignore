@@ -1,0 +1,20 @@
+# OS & Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Local backups, logs, and scratch dumps
+backup/
+backup390/
+backup.zip
+scratch_pull/
+full_log.txt
+diff*.txt
+old_diff.txt
+crud_diff.txt
+CONCRETEcare_ERP_MASTER.txt
+
+# Node / Cloudflare local
+node_modules/
+.wrangler/
+.dev.vars

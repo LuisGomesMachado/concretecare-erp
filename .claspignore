@@ -5,3 +5,6 @@
 .claspignore
 clean_*.js
 backup/**
+field-pwa/**
+.gitignore
+wrangler.jsonc
