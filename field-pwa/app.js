@@ -21,11 +21,10 @@ const state = {
   missionFilter: "hoje",
   smartGateMode: "auto", // "auto" | "other"
   pendingStartTask: null,
+  pendingPunch: null, // { evento, obra, alocacao, openObrasAfter, gpsPromise }
+  cameraStream: null,
   finishMode: "Concluída", // "Concluída" | "Suspensa"
   tempPhotos: {
-    selfie: "",
-    otherSelfie: "",
-    outSelfie: "",
     diario: "",
     startAntes: "",
     finishDepois: ""
@@ -106,9 +105,15 @@ function installDialogLightDismissFallback() {
   }
 }
 
-// --- Service Worker Registration ---
+// --- Service Worker Registration (with automatic update reload) ---
 function registerSW() {
   if ("serviceWorker" in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 }
@@ -531,57 +536,157 @@ function stopChronoLoop() {
   }
 }
 
-// --- Actions: Punch (Assiduidade + Smart Gate) ---
-async function handlePunch(evento, customObra = null, photoKey = "selfie", alocacaoInputId = "ponto-alocacao", openObrasAfter = false) {
-  const feedback = $("ponto-feedback");
-  feedback.hidden = true;
+// --- Actions: Punch (Assiduidade + Smart Gate + Mandatory Pre-17h Reason + Live Camera Selfie) ---
+function stopCameraStream() {
+  if (state.cameraStream) {
+    state.cameraStream.getTracks().forEach((track) => track.stop());
+    state.cameraStream = null;
+  }
+  const video = $("selfie-video");
+  if (video) video.srcObject = null;
+}
 
-  const obra = customObra || (evento === "Saída" ? (state.bootstrap?.userStatus?.obra || "Estaleiro / Sede") : $("ponto-obra").value);
-  const alocEl = alocacaoInputId ? $(alocacaoInputId) : null;
-  const alocacao = alocEl ? alocEl.value.trim() : "";
+function initiatePunchFlow(evento, customObra = null, openObrasAfter = false) {
+  const obra = customObra || (evento === "Saída"
+    ? (state.bootstrap?.userStatus?.obra || "Estaleiro / Sede")
+    : $("ponto-obra").value);
 
-  const buttons = ["btn-smartgate-yes", "btn-punch-in", "btn-punch-out"].map((id) => $(id)).filter(Boolean);
-  buttons.forEach((b) => { b.disabled = true; });
+  state.pendingPunch = {
+    evento,
+    obra,
+    alocacao: "",
+    openObrasAfter
+  };
+
+  // Early exit rule: if clocking out BEFORE 17:00, require mandatory Nota de Saída
+  if (evento === "Saída" && new Date().getHours() < 17) {
+    $("early-exit-reason").value = "";
+    $("early-exit-error").hidden = true;
+    $("dialog-early-exit").showModal();
+    return;
+  }
+
+  // Otherwise (Clock-In, or Clock-Out at/after 17:00) go straight to Live GPS + Selfie Camera
+  openSelfieCameraForPunch();
+}
+
+async function openSelfieCameraForPunch() {
+  if (!state.pendingPunch) return;
+  const { evento, obra } = state.pendingPunch;
+
+  const dialog = $("dialog-selfie-camera");
+  const video = $("selfie-video");
+  const gpsStatus = $("selfie-gps-status");
+  const errEl = $("selfie-camera-error");
+  const captureBtn = $("btn-selfie-capture");
+
+  $("dialog-selfie-title").textContent = evento === "Entrada" ? "Selfie de Entrada" : "Selfie de Saída";
+  $("dialog-selfie-desc").textContent = `${evento} — ${obra}`;
+  errEl.hidden = true;
+  captureBtn.disabled = true;
+  gpsStatus.textContent = "📍 A obter localização GPS...";
+
+  // Start GPS collection immediately in parallel with camera
+  state.pendingPunch.gpsPromise = getCurrentGPS(8000).then((coords) => {
+    if (coords.lat || coords.lng) {
+      gpsStatus.textContent = `📍 GPS capturado (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`;
+    } else {
+      gpsStatus.textContent = "⚠️ GPS indisponível (será registado sem coordenadas)";
+    }
+    return coords;
+  });
+
+  dialog.showModal();
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    errEl.textContent = "Câmara não disponível neste navegador. É necessária câmara em direto para registar ponto.";
+    errEl.hidden = false;
+    return;
+  }
 
   try {
-    const gps = await getCurrentGPS();
+    stopCameraStream();
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 960 } },
+      audio: false
+    });
+    state.cameraStream = stream;
+    video.srcObject = stream;
+    await video.play();
+    captureBtn.disabled = false;
+  } catch (camErr) {
+    errEl.textContent = "Não foi possível abrir a câmara frontal. Autorize o acesso à câmara para registar o ponto.";
+    errEl.hidden = false;
+  }
+}
+
+async function captureSelfieAndSubmitPunch() {
+  if (!state.pendingPunch || !state.cameraStream) return;
+  const captureBtn = $("btn-selfie-capture");
+  captureBtn.disabled = true;
+  captureBtn.textContent = "A guardar...";
+
+  try {
+    const video = $("selfie-video");
+    const vw = video.videoWidth || 640;
+    const vh = video.videoHeight || 480;
+    const maxDim = 960;
+    let w = vw;
+    let h = vh;
+    if (w > maxDim || h > maxDim) {
+      if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+      else { w = Math.round((w * maxDim) / h); h = maxDim; }
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(video, 0, 0, w, h);
+    const selfieBase64 = canvas.toDataURL("image/jpeg", 0.72);
+
+    const punch = state.pendingPunch;
+    const gps = await (punch.gpsPromise || Promise.resolve({ lat: 0, lng: 0 }));
+
+    stopCameraStream();
+    $("dialog-selfie-camera").close();
+
     await enqueueOutboxEvent("PUNCH", {
       nome: state.session.user.nome,
       pin: state.session.pin,
-      obra,
-      evento,
+      obra: punch.obra,
+      evento: punch.evento,
       lat: gps.lat,
       lng: gps.lng,
-      alocacao,
-      fotoBase64: state.tempPhotos[photoKey] || ""
+      alocacao: punch.alocacao || "",
+      fotoBase64: selfieBase64
     });
 
     // Optimistic local state update
-    state.bootstrap.userStatus = { status: evento, obra: evento === "Entrada" ? obra : "" };
+    state.bootstrap.userStatus = {
+      status: punch.evento,
+      obra: punch.evento === "Entrada" ? punch.obra : ""
+    };
     state.smartGateMode = "auto";
     await kvSet("bootstrap", state.bootstrap);
 
-    // Clear selfies & notes
-    state.tempPhotos.selfie = "";
-    state.tempPhotos.otherSelfie = "";
-    state.tempPhotos.outSelfie = "";
-    ["ponto-selfie", "ponto-other-selfie", "ponto-out-selfie"].forEach((id) => { if ($(id)) $(id).value = ""; });
-    ["ponto-selfie-preview", "ponto-other-selfie-preview", "ponto-out-selfie-preview"].forEach((id) => { if ($(id)) $(id).hidden = true; });
-    if (alocEl) alocEl.value = "";
-
+    const feedback = $("ponto-feedback");
     feedback.textContent = navigator.onLine
-      ? `✅ ${evento} em "${obra}" registada! A sincronizar...`
-      : `🔴 ${evento} em "${obra}" guardada offline! Será enviada assim que houver rede.`;
+      ? `✅ ${punch.evento} em "${punch.obra}" registada com selfie e GPS! A sincronizar...`
+      : `🔴 ${punch.evento} em "${punch.obra}" guardada offline com selfie e GPS!`;
     feedback.hidden = false;
+
+    const shouldOpenObras = punch.openObrasAfter && punch.evento === "Entrada";
+    state.pendingPunch = null;
 
     renderAll();
     triggerSync();
 
-    if (openObrasAfter && evento === "Entrada") {
+    if (shouldOpenObras) {
       setTimeout(() => switchTab("obras"), 600);
     }
   } finally {
-    buttons.forEach((b) => { b.disabled = false; });
+    captureBtn.disabled = false;
+    captureBtn.textContent = "📸 Tirar Selfie";
   }
 }
 
@@ -813,11 +918,11 @@ async function init() {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  // Bind Ponto + Smart Gate
+  // Bind Ponto + Smart Gate + Early Exit + Live Selfie Camera
   $("btn-smartgate-yes").addEventListener("click", () => {
     const sg = getSmartGateData();
     if (sg.programmedToday) {
-      handlePunch("Entrada", sg.programmedToday.label, "selfie", null, true);
+      initiatePunchFlow("Entrada", sg.programmedToday.label, true);
     }
   });
   $("btn-smartgate-other").addEventListener("click", () => {
@@ -828,12 +933,43 @@ async function init() {
     state.smartGateMode = "auto";
     renderPonto();
   });
-  $("btn-punch-in").addEventListener("click", () => handlePunch("Entrada", null, "otherSelfie", "ponto-alocacao", true));
-  $("btn-punch-out").addEventListener("click", () => handlePunch("Saída", null, "outSelfie", "ponto-out-alocacao", false));
+  $("btn-punch-in").addEventListener("click", () => initiatePunchFlow("Entrada", null, true));
+  $("btn-punch-out").addEventListener("click", () => initiatePunchFlow("Saída", null, false));
   $("btn-consult-only").addEventListener("click", () => switchTab("obras"));
-  bindPhotoInput("ponto-selfie", "ponto-selfie-preview", "selfie");
-  bindPhotoInput("ponto-other-selfie", "ponto-other-selfie-preview", "otherSelfie");
-  bindPhotoInput("ponto-out-selfie", "ponto-out-selfie-preview", "outSelfie");
+
+  // Early Exit (<17:00) mandatory reason modal
+  $("btn-early-exit-cancel").addEventListener("click", () => {
+    state.pendingPunch = null;
+    $("dialog-early-exit").close();
+  });
+  $("form-early-exit").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const reason = $("early-exit-reason").value.trim();
+    const errEl = $("early-exit-error");
+    if (reason.length < 3) {
+      errEl.textContent = "Por favor indique o motivo da saída antecipada.";
+      errEl.hidden = false;
+      $("early-exit-reason").focus();
+      return;
+    }
+    errEl.hidden = true;
+    if (state.pendingPunch) {
+      state.pendingPunch.alocacao = `Saída Antecipada: ${reason}`;
+    }
+    $("dialog-early-exit").close();
+    openSelfieCameraForPunch();
+  });
+
+  // Live Selfie Camera modal (no gallery upload allowed)
+  $("btn-selfie-capture").addEventListener("click", captureSelfieAndSubmitPunch);
+  $("btn-selfie-cancel").addEventListener("click", () => {
+    stopCameraStream();
+    state.pendingPunch = null;
+    $("dialog-selfie-camera").close();
+  });
+  $("dialog-selfie-camera").addEventListener("close", () => {
+    stopCameraStream();
+  });
 
   // Bind Obras
   $("subtab-hoje").addEventListener("click", () => {

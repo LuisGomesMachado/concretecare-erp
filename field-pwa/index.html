@@ -82,7 +82,7 @@
         <div class="card">
           <h2 id="ponto-heading">Assiduidade (Ponto)</h2>
 
-          <!-- STATE A: ALREADY CLOCKED IN -->
+          <!-- STATE A: ALREADY CLOCKED IN (CLEAN: LOCATION + CLOCK OUT ONLY) -->
           <div id="ponto-clocked-in-panel" hidden>
             <div class="punch-state">
               <div>
@@ -90,17 +90,6 @@
                 <strong id="ponto-current-obra">—</strong>
               </div>
               <span class="badge badge-ok">● Entrada Ativa</span>
-            </div>
-
-            <div class="field">
-              <label for="ponto-out-alocacao">Nota de Saída (opcional)</label>
-              <input type="text" id="ponto-out-alocacao" name="outAlocacao" placeholder="Ex: Fim de turno, deslocação...">
-            </div>
-
-            <div class="field">
-              <label for="ponto-out-selfie">Selfie de Saída (opcional)</label>
-              <input type="file" id="ponto-out-selfie" name="outSelfie" accept="image/jpeg,image/png,image/webp" capture="user">
-              <img id="ponto-out-selfie-preview" class="photo-preview" alt="Pré-visualização da selfie de saída" hidden>
             </div>
 
             <button type="button" id="btn-punch-out" class="btn btn-danger">■ Registar Saída</button>
@@ -115,12 +104,6 @@
               <p id="smartgate-job-loc" class="item-meta" hidden></p>
             </div>
             <p class="smartgate-question">Já chegou ao local?</p>
-
-            <div class="field">
-              <label for="ponto-selfie">Selfie de Validação (opcional)</label>
-              <input type="file" id="ponto-selfie" name="selfie" accept="image/jpeg,image/png,image/webp" capture="user">
-              <img id="ponto-selfie-preview" class="photo-preview" alt="Pré-visualização da selfie" hidden>
-            </div>
 
             <div class="smartgate-actions">
               <button type="button" id="btn-smartgate-yes" class="btn btn-success">✅ Sim — Registar Entrada</button>
@@ -137,17 +120,6 @@
               <div class="field">
                 <label for="ponto-obra">Obra Atribuída <span aria-hidden="true">*</span></label>
                 <select id="ponto-obra" name="obra" required></select>
-              </div>
-
-              <div class="field">
-                <label for="ponto-alocacao">Nota / Motivo (opcional)</label>
-                <input type="text" id="ponto-alocacao" name="alocacao" placeholder="Ex: Apoio de equipa, recolha de material...">
-              </div>
-
-              <div class="field">
-                <label for="ponto-other-selfie">Selfie de Validação (opcional)</label>
-                <input type="file" id="ponto-other-selfie" name="otherSelfie" accept="image/jpeg,image/png,image/webp" capture="user">
-                <img id="ponto-other-selfie-preview" class="photo-preview" alt="Pré-visualização da selfie" hidden>
               </div>
 
               <button type="button" id="btn-punch-in" class="btn btn-success">✅ Registar Entrada</button>
@@ -321,6 +293,38 @@
         <button type="submit" value="confirm" id="finish-confirm-btn" class="btn btn-success" autofocus>Guardar</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- MODAL: MOTIVO DE SAÍDA ANTECIPADA (ANTES DAS 17:00 — OBRIGATÓRIO) -->
+  <dialog id="dialog-early-exit" aria-labelledby="dialog-early-exit-title">
+    <h1 id="dialog-early-exit-title">Saída Antecipada (antes das 17:00)</h1>
+    <p class="muted" style="margin:0;">Como está a sair antes das 17:00, é obrigatório indicar o motivo da saída.</p>
+    <form id="form-early-exit">
+      <div class="field">
+        <label for="early-exit-reason">Motivo de Saída <span aria-hidden="true">*</span></label>
+        <textarea id="early-exit-reason" name="reason" required minlength="3" placeholder="Ex: Obra concluída, deslocação a outra obra, consulta médica..."></textarea>
+      </div>
+      <p id="early-exit-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="btn-early-exit-cancel" class="btn btn-secondary">Cancelar</button>
+        <button type="submit" class="btn btn-danger" autofocus>Continuar para Selfie</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: CÂMARA SELFIE EM DIRETO (SEM UPLOAD DE GALERIA) -->
+  <dialog id="dialog-selfie-camera" aria-labelledby="dialog-selfie-title">
+    <h1 id="dialog-selfie-title">Validação por Selfie</h1>
+    <p id="dialog-selfie-desc" class="muted" style="margin:0;"></p>
+    <div class="camera-stage">
+      <video id="selfie-video" autoplay playsinline muted></video>
+      <div id="selfie-gps-status" class="camera-status">📍 A obter localização GPS...</div>
+    </div>
+    <p id="selfie-camera-error" class="form-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" id="btn-selfie-cancel" class="btn btn-secondary">Cancelar</button>
+      <button type="button" id="btn-selfie-capture" class="btn btn-success" disabled>📸 Tirar Selfie</button>
+    </div>
   </dialog>
 
   <script type="module" src="/app.js"></script>
