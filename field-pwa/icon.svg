@@ -1,6 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0056b3"/>
-  <rect x="44" y="44" width="424" height="424" rx="84" fill="none" stroke="#38bdf8" stroke-width="14" opacity="0.35"/>
-  <text x="256" y="295" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="210" font-weight="800" fill="#ffffff" letter-spacing="-8">CC</text>
-  <text x="256" y="380" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="54" font-weight="700" fill="#bae6fd" letter-spacing="6">TERRENO</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <rect width="1000" height="1000" rx="200" fill="#212529"/>
+  <rect x="36" y="36" width="928" height="928" rx="170" fill="none" stroke="#ffc107" stroke-width="18" opacity="0.85"/>
+  <!-- ConcreteCare 3 Pillars (inverted crisp light tones on corporate charcoal) -->
+  <g transform="translate(0, 75)">
+    <path d="M 303 85 L 365 52 L 433 86 L 433 720 L 367 755 L 367 122 Z" fill="#ffffff" />
+    <polygon points="504,126 569,159 569,647 504,680" fill="#cccccc" />
+    <polygon points="640,194 705,227 705,574 640,607" fill="#999999" />
+  </g>
 </svg>

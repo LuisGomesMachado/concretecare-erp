@@ -1,5 +1,5 @@
 // ConcreteCare Terreno — Offline-First Service Worker
-const CACHE_NAME = "cc-terreno-shell-v1";
+const CACHE_NAME = "cc-terreno-shell-v2";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
@@ -8,7 +8,8 @@ const SHELL_ASSETS = [
   "/db.js",
   "/sync.js",
   "/manifest.json",
-  "/icon.svg"
+  "/icon.svg",
+  "/logo.svg"
 ];
 
 self.addEventListener("install", (event) => {
