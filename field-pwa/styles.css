@@ -480,6 +480,44 @@ textarea:user-invalid {
   color: var(--muted);
 }
 
+.location-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin: 0.35rem 0;
+}
+
+.location-text {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+  word-break: break-word;
+  flex: 1;
+}
+
+.go-maps-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 38px;
+  padding: 0.35rem 0.85rem;
+  border-radius: 10px;
+  background: var(--brand-dark);
+  color: #ffffff;
+  border: 1.5px solid var(--brand-accent);
+  font-size: 0.85rem;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.go-maps-btn:active {
+  transform: scale(0.97);
+}
+
 .active-task-banner {
   background: #ecfdf5;
   border: 2px solid var(--ok);

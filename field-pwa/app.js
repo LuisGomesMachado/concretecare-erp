@@ -300,6 +300,46 @@ function renderAll() {
   updateStatusBanner();
 }
 
+function parseLocationAndMapsUrl(job) {
+  const raw = [job?.morada, job?.localidade].filter(Boolean).join(" • ").trim();
+  let label = raw;
+  let embeddedUrl = "";
+
+  if (raw.includes("|||")) {
+    const parts = raw.split("|||").map((p) => p.trim()).filter(Boolean);
+    const urlPart = parts.find((p) => /^https?:\/\//i.test(p));
+    const textParts = parts.filter((p) => !/^https?:\/\//i.test(p));
+    label = textParts.join(" • ") || "Ver localização";
+    embeddedUrl = urlPart || "";
+  } else if (/^https?:\/\//i.test(raw)) {
+    embeddedUrl = raw;
+    label = "Ver localização";
+  }
+
+  // Look up GPS coordinates from job, obras, or allActiveObras
+  let gps = String(job?.gps || "").trim();
+  if (!gps && job?.obraId) {
+    const oid = String(job.obraId).trim();
+    const matchObra = (state.bootstrap?.obras || []).find((o) => String(o.id || "").trim() === oid)
+      || (state.bootstrap?.allActiveObras || []).find((o) => String(o.id || "").trim() === oid);
+    if (matchObra && matchObra.gps) gps = String(matchObra.gps).trim();
+  }
+
+  // Extract lat,lng if present (e.g. "38.7223, -9.1393")
+  const coordMatch = gps.match(/(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+  let mapsUrl = "";
+  if (coordMatch) {
+    const coords = `${coordMatch[1]},${coordMatch[2]}`;
+    mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(coords)}`;
+  } else if (embeddedUrl) {
+    mapsUrl = embeddedUrl;
+  } else if (label && label !== "Ver localização") {
+    mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(label)}`;
+  }
+
+  return { label, mapsUrl };
+}
+
 function getSmartGateData() {
   const sg = state.bootstrap?.smartGate;
   if (sg && (sg.programmedToday || (Array.isArray(sg.assignedJobs) && sg.assignedJobs.length > 0))) {
@@ -366,7 +406,7 @@ function renderPonto() {
     panelProg.hidden = false;
     panelOther.hidden = true;
     $("smartgate-job-title").textContent = sg.programmedToday.label;
-    const loc = [sg.programmedToday.morada, sg.programmedToday.localidade].filter(Boolean).join(" • ");
+    const { label: loc } = parseLocationAndMapsUrl(sg.programmedToday);
     const locEl = $("smartgate-job-loc");
     if (loc) {
       locEl.textContent = `📍 ${loc}`;
@@ -422,16 +462,24 @@ function renderObras() {
   if (jobs.length === 0) {
     listEl.innerHTML = `<p class="muted">Sem missões agendadas nesta categoria.</p>`;
   } else {
-    listEl.innerHTML = jobs.map((j) => `
+    listEl.innerHTML = jobs.map((j) => {
+      const { label: locLabel, mapsUrl } = parseLocationAndMapsUrl(j);
+      return `
       <div class="item-card">
         <div class="item-card-head">
           <h3 class="item-title">${escapeHtml(j.obraId ? `${j.obraId} — ${j.projeto}` : j.projeto)}</h3>
           <span class="badge badge-info">${escapeHtml(j.papel || "Operacional")}</span>
         </div>
-        ${j.localidade || j.morada ? `<p class="item-meta">📍 ${escapeHtml(j.morada || j.localidade)}</p>` : ""}
+        ${(locLabel || mapsUrl) ? `
+          <div class="location-row">
+            <p class="location-text">📍 ${escapeHtml(locLabel || "Localização da obra")}</p>
+            ${mapsUrl ? `<a class="go-maps-btn" href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir direções no Google Maps">🧭 Ir</a>` : ""}
+          </div>
+        ` : ""}
         ${j.start ? `<p class="item-meta">📅 ${formatShortTime(j.start)}</p>` : ""}
       </div>
-    `).join("");
+    `;
+    }).join("");
   }
 
   // Playlist Tasks
