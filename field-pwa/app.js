@@ -277,6 +277,10 @@ async function refreshBootstrap() {
         todayJobs: res.todayJobs || [],
         upcomingJobs: res.upcomingJobs || [],
         smartGate: res.smartGate || { programmedToday: null, assignedJobs: [] },
+        isStarredLeader: Boolean(res.isStarredLeader),
+        leaderJobs: res.leaderJobs || [],
+        leaderTeamByObra: res.leaderTeamByObra || {},
+        leaderAlerts: res.leaderAlerts || [],
         lastSyncedAt: new Date().toISOString()
       };
       state.smartGateMode = "auto";
@@ -522,16 +526,96 @@ function renderObras() {
   }
 }
 
+function isCurrentUserStarredLeader() {
+  return Boolean(state.bootstrap?.isStarredLeader);
+}
+
+function renderLeaderNavigationAndAlerts() {
+  const isLeader = isCurrentUserStarredLeader();
+  const nav = $("bottom-nav");
+  const diarioNavBtn = $("nav-btn-diario");
+  const diarioBadge = $("nav-diario-badge");
+  const alertBanner = $("leader-alert-banner");
+
+  diarioNavBtn.hidden = !isLeader;
+  nav.dataset.hasDiario = isLeader ? "true" : "false";
+
+  if (!isLeader && state.activeTab === "diario") {
+    switchTab("ponto");
+  }
+
+  const alerts = isLeader ? (state.bootstrap?.leaderAlerts || []) : [];
+  if (alerts.length > 0) {
+    diarioBadge.textContent = String(alerts.length);
+    diarioBadge.hidden = false;
+    $("leader-alert-banner-text").textContent = alerts.length === 1
+      ? `🔔 ${alerts[0].workerName} registou Saída (${alerts[0].clockOutTime}) — preencher Diário de Obra`
+      : `🔔 ${alerts.length} membros da equipa registaram Saída — preencher Diário de Obra`;
+    alertBanner.hidden = state.activeTab === "diario";
+  } else {
+    diarioBadge.hidden = true;
+    alertBanner.hidden = true;
+  }
+}
+
+function renderDiarioTeamList() {
+  const obraLabel = $("diario-obra").value;
+  const teamContainer = $("diario-team-list");
+  const teamMap = state.bootstrap?.leaderTeamByObra || {};
+  let team = teamMap[obraLabel] || [];
+  if (team.length === 0 && state.session?.user?.nome) {
+    team = [{ nome: state.session.user.nome, isLeader: true, clockedInToday: false, clockedOutToday: false, clockOutTime: "" }];
+  }
+
+  teamContainer.innerHTML = team.map((m, i) => {
+    const statusBadge = m.clockedOutToday
+      ? `<span class="badge badge-warn">Saiu ${escapeHtml(m.clockOutTime || "")}</span>`
+      : (m.clockedInToday ? `<span class="badge badge-ok">Em Obra</span>` : `<span class="badge badge-info">Equipa</span>`);
+    const leaderStar = m.isLeader ? " ⭐" : "";
+    return `
+      <div class="team-member-row">
+        <div class="team-member-head">
+          <span class="team-member-name">${escapeHtml(m.nome)}${leaderStar}</span>
+          ${statusBadge}
+        </div>
+        <input
+          type="text"
+          class="team-activity-input"
+          data-worker-name="${escapeHtml(m.nome)}"
+          id="team-act-${i}"
+          placeholder="Atividade diária de ${escapeHtml(m.nome)}..."
+        >
+      </div>
+    `;
+  }).join("");
+}
+
 function renderDiarioObras() {
+  renderLeaderNavigationAndAlerts();
+  if (!isCurrentUserStarredLeader()) return;
+
+  // Alerts inside Diário tab
+  const alerts = state.bootstrap?.leaderAlerts || [];
+  const alertsBox = $("diario-alerts-box");
+  if (alerts.length > 0) {
+    alertsBox.hidden = false;
+    $("diario-alerts-list").innerHTML = alerts.map((a) => `
+      <p class="item-meta" style="color:#92400e; font-weight:700; margin:0.35rem 0;">
+        • ${escapeHtml(a.message)}
+      </p>
+    `).join("");
+  } else {
+    alertsBox.hidden = true;
+  }
+
   const select = $("diario-obra");
   const prev = select.value;
-  const options = getObraOptions();
-  if (options.length === 0) {
-    select.innerHTML = `<option value="Estaleiro / Sede">Estaleiro / Sede</option>`;
-  } else {
-    select.innerHTML = options.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
-  }
+  const leaderJobs = (state.bootstrap?.leaderJobs || []).map((j) => j.label).filter(Boolean);
+  const options = leaderJobs.length > 0 ? leaderJobs : getObraOptions();
+  select.innerHTML = options.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
   if (prev && options.includes(prev)) select.value = prev;
+
+  renderDiarioTeamList();
 }
 
 async function renderOutbox() {
@@ -876,6 +960,16 @@ async function handleDiarioSubmit(e) {
   const obraId = obraFull.includes(" - ") ? obraFull.split(" - ")[0].trim() : "";
   const obraName = obraFull.includes(" - ") ? obraFull.split(" - ").slice(1).join(" - ").trim() : obraFull;
 
+  // Collect daily activity per team member (entire team + leader)
+  const equipaAtividades = [];
+  document.querySelectorAll(".team-activity-input").forEach((inp) => {
+    const worker = inp.dataset.workerName;
+    const val = inp.value.trim();
+    if (worker) {
+      equipaAtividades.push({ nome: worker, atividade: val || "Conforme registo geral do Diário" });
+    }
+  });
+
   await enqueueOutboxEvent("DIARIO", {
     obraId,
     obraName,
@@ -885,16 +979,24 @@ async function handleDiarioSubmit(e) {
     tempoTarde: $("diario-tempo-tarde").value,
     ocorrencias,
     motivoParagem: $("diario-paragem").value.trim(),
-    atividades: [],
+    equipaAtividades,
+    atividades: equipaAtividades,
     materiais: [],
     fotoBase64: state.tempPhotos.diario || ""
   });
+
+  // Clear local clock-out alerts for this obra now that Diário is submitted
+  if (Array.isArray(state.bootstrap?.leaderAlerts)) {
+    state.bootstrap.leaderAlerts = state.bootstrap.leaderAlerts.filter((a) => a.obraLabel !== obraFull);
+    await kvSet("bootstrap", state.bootstrap);
+  }
 
   $("diario-ocorrencias").value = "";
   $("diario-paragem").value = "";
   $("diario-foto").value = "";
   $("diario-foto-preview").hidden = true;
   state.tempPhotos.diario = "";
+  document.querySelectorAll(".team-activity-input").forEach((inp) => { inp.value = ""; });
 
   feedback.textContent = navigator.onLine
     ? "✅ Diário de Obra guardado! A sincronizar..."
@@ -938,6 +1040,9 @@ function bindPhotoInput(inputId, previewId, tempKey) {
 
 // --- Navigation ---
 function switchTab(tabName) {
+  if (tabName === "diario" && !isCurrentUserStarredLeader()) {
+    tabName = "ponto";
+  }
   state.activeTab = tabName;
   for (const name of ["ponto", "obras", "diario", "sync"]) {
     $(`tab-${name}`).hidden = name !== tabName;
@@ -949,6 +1054,7 @@ function switchTab(tabName) {
       btn.removeAttribute("aria-current");
     }
   });
+  renderLeaderNavigationAndAlerts();
   if (tabName === "sync") renderOutbox();
 }
 
@@ -1058,8 +1164,10 @@ async function init() {
   bindPhotoInput("start-foto-input", "start-foto-preview", "startAntes");
   bindPhotoInput("finish-foto-input", "finish-foto-preview", "finishDepois");
 
-  // Bind Diário
+  // Bind Diário (Starred Team Leader)
   $("diario-form").addEventListener("submit", handleDiarioSubmit);
+  $("diario-obra").addEventListener("change", renderDiarioTeamList);
+  $("leader-alert-banner").addEventListener("click", () => switchTab("diario"));
   bindPhotoInput("diario-foto", "diario-foto-preview", "diario");
 
   // Bind Sync Tab & Status Bar
@@ -1079,7 +1187,10 @@ async function init() {
   });
   window.addEventListener("offline", updateStatusBanner);
   setInterval(() => {
-    if (navigator.onLine && state.session) triggerSync();
+    if (navigator.onLine && state.session) {
+      triggerSync();
+      if (isCurrentUserStarredLeader()) refreshBootstrap();
+    }
   }, 60000);
 
   // Restore saved session automatically if present

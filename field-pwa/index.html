@@ -77,6 +77,11 @@
     </header>
 
     <main class="main-container">
+      <!-- TEAM LEADER CLOCK-OUT ALERT PILL (VISIBLE ONLY TO STARRED LEADERS WHEN CREW CLOCKS OUT) -->
+      <button type="button" id="leader-alert-banner" class="leader-alert-banner" hidden>
+        <span id="leader-alert-banner-text">🔔 Membro da equipa registou Saída — preencher Diário de Obra</span>
+      </button>
+
       <!-- TAB 1: ASSIDUIDADE (PONTO + SMART GATE) -->
       <section id="tab-ponto" aria-labelledby="ponto-heading">
         <div class="card">
@@ -164,14 +169,24 @@
         </div>
       </section>
 
-      <!-- TAB 3: DIÁRIO DE OBRA -->
+      <!-- TAB 3: DIÁRIO DE OBRA (STARRED TEAM LEADER ONLY) -->
       <section id="tab-diario" aria-labelledby="diario-heading" hidden>
+        <div id="diario-alerts-box" class="card leader-alerts-card" hidden>
+          <h2>🔔 Alertas de Saída da Equipa</h2>
+          <div id="diario-alerts-list"></div>
+        </div>
+
         <div class="card">
-          <h2 id="diario-heading">Diário de Obra</h2>
+          <h2 id="diario-heading">Diário de Obra (Líder de Equipa)</h2>
           <form id="diario-form" aria-labelledby="diario-heading" novalidate>
             <div class="field">
-              <label for="diario-obra">Obra <span aria-hidden="true">*</span></label>
+              <label for="diario-obra">Obra (onde é Líder ⭐) <span aria-hidden="true">*</span></label>
               <select id="diario-obra" name="obra" required></select>
+            </div>
+
+            <div class="field">
+              <label>Atividade Diária da Equipa (incluindo o Líder)</label>
+              <div id="diario-team-list" class="team-activity-list"></div>
             </div>
 
             <div class="btn-row">
@@ -232,7 +247,7 @@
     </main>
 
     <!-- Bottom Navigation -->
-    <nav class="bottom-nav" aria-label="Navegação Principal">
+    <nav id="bottom-nav" class="bottom-nav" aria-label="Navegação Principal">
       <button type="button" class="nav-btn" data-tab="ponto" aria-current="page">
         <span aria-hidden="true">⏱️</span>
         <span>Ponto</span>
@@ -241,9 +256,10 @@
         <span aria-hidden="true">🏗️</span>
         <span>Obras</span>
       </button>
-      <button type="button" class="nav-btn" data-tab="diario">
+      <button type="button" id="nav-btn-diario" class="nav-btn" data-tab="diario" hidden>
         <span aria-hidden="true">📋</span>
         <span>Diário</span>
+        <span id="nav-diario-badge" class="nav-badge" hidden>0</span>
       </button>
       <button type="button" class="nav-btn" data-tab="sync">
         <span aria-hidden="true">🔄</span>

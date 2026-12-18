@@ -266,6 +266,14 @@ function handleFieldBootstrap_(body, params) {
   if (smartGate.programmedToday) enrichJobLocation(smartGate.programmedToday);
   (smartGate.assignedJobs || []).forEach(enrichJobLocation);
 
+  // 5. Starred Team Leader Info ("Líder de Equipa" in DB-Alocacoes) + Clock-Out Alerts for Diário de Obra
+  let leaderInfo = { isStarredLeader: false, leaderJobs: [], leaderTeamByObra: {}, leaderAlerts: [] };
+  try {
+    if (nome) {
+      leaderInfo = getStarredLeaderInfo_(nome, allActiveObras);
+    }
+  } catch (e) {}
+
   return {
     ok: true,
     version: FIELD_SYNC_API_VERSION,
@@ -277,7 +285,180 @@ function handleFieldBootstrap_(body, params) {
     todayJobs: dashboardJobs.todayJobs || [],
     upcomingJobs: dashboardJobs.upcomingJobs || [],
     smartGate: smartGate,
-    isLeader: dashboardJobs.isLeader
+    isLeader: leaderInfo.isStarredLeader,
+    isStarredLeader: leaderInfo.isStarredLeader,
+    leaderJobs: leaderInfo.leaderJobs,
+    leaderTeamByObra: leaderInfo.leaderTeamByObra,
+    leaderAlerts: leaderInfo.leaderAlerts
+  };
+}
+
+/**
+ * Resolves jobs where userName is explicitly starred ("Líder de Equipa" in DB-Alocacoes),
+ * builds the full team list per job (including the leader), and generates clock-out alerts
+ * whenever a crew member clocks out today and hasn't had a Diário submitted yet today.
+ */
+function getStarredLeaderInfo_(userName, allActiveObras) {
+  const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+  const normId = (val) => String(val || "").trim().toUpperCase().replace(/^(OBRA-|OBR-|PC-)/i, "");
+  const normName = (val) => String(val || "").trim().toLowerCase();
+
+  // Map collaborator IDs <-> Names & check Admin/Office role
+  const idToName = {};
+  const nameToId = {};
+  const nameToEmail = {};
+  let isAdminUser = false;
+  const colabSheet = ss.getSheetByName("DB-Colaboradores");
+  if (colabSheet && colabSheet.getLastRow() > 1) {
+    const cData = colabSheet.getDataRange().getValues();
+    for (let i = 1; i < cData.length; i++) {
+      const cId = String(cData[i][0] || "").trim();
+      const cName = String(cData[i][1] || "").trim();
+      const cCargo = String(cData[i][2] || "").trim().toLowerCase();
+      const cEmail = String(cData[i][4] || "").trim();
+      if (cId && cName) {
+        idToName[cId] = cName;
+        nameToId[normName(cName)] = cId;
+      }
+      if (cName && cEmail) nameToEmail[normName(cName)] = cEmail;
+      if (normName(cName) === normName(userName)) {
+        isAdminUser = cCargo.includes("admin") || cCargo.includes("dire") || cCargo.includes("coord");
+      }
+    }
+  }
+
+  const resolveName = (raw) => {
+    const s = String(raw || "").trim();
+    return idToName[s] || s;
+  };
+
+  // Build active obra label map
+  const obraByNormId = {};
+  (allActiveObras || []).forEach((o) => {
+    if (o.id) obraByNormId[normId(o.id)] = o;
+  });
+
+  // Parse DB-Alocacoes: group teams by normalized obraId and identify starred "Líder de Equipa"
+  const teamByObraNormId = {};
+  const starredObraNormIds = {};
+  const alocSheet = ss.getSheetByName("DB-Alocacoes");
+  if (alocSheet && alocSheet.getLastRow() > 1) {
+    const aData = alocSheet.getDataRange().getValues();
+    for (let i = 1; i < aData.length; i++) {
+      const oNorm = normId(aData[i][0]);
+      if (!oNorm || !obraByNormId[oNorm]) continue;
+      const wName = resolveName(aData[i][2]);
+      const role = String(aData[i][3] || "").trim();
+      if (!wName) continue;
+      const isStarred = role === "Líder de Equipa";
+
+      if (!teamByObraNormId[oNorm]) teamByObraNormId[oNorm] = [];
+      if (!teamByObraNormId[oNorm].some((m) => normName(m.nome) === normName(wName))) {
+        teamByObraNormId[oNorm].push({ nome: wName, isLeader: isStarred });
+      }
+      if (isStarred && normName(wName) === normName(userName)) {
+        starredObraNormIds[oNorm] = true;
+      }
+    }
+  }
+
+  const leaderObraNormIds = Object.keys(starredObraNormIds);
+  const isStarredLeader = leaderObraNormIds.length > 0 || isAdminUser;
+
+  if (!isStarredLeader) {
+    return { isStarredLeader: false, leaderJobs: [], leaderTeamByObra: {}, leaderAlerts: [] };
+  }
+
+  // If Admin with no explicit starred jobs, show all active obras that have teams; otherwise strictly starred jobs
+  const targetNormIds = leaderObraNormIds.length > 0
+    ? leaderObraNormIds
+    : Object.keys(obraByNormId);
+
+  const todayStr = Utilities.formatDate(new Date(), "Europe/Lisbon", "dd/MM/yyyy");
+
+  // Check today's punches in DB-Registos
+  const punchesToday = {}; // normName -> { in: bool, out: bool, outTime: string, obra: string }
+  const regSheet = ss.getSheetByName("DB-Registos");
+  if (regSheet && regSheet.getLastRow() > 1) {
+    const rData = regSheet.getDataRange().getValues();
+    for (let i = Math.max(1, rData.length - 400); i < rData.length; i++) {
+      const ts = rData[i][0];
+      let dObj = (ts instanceof Date) ? ts : new Date(ts);
+      if (isNaN(dObj.getTime())) continue;
+      if (Utilities.formatDate(dObj, "Europe/Lisbon", "dd/MM/yyyy") !== todayStr) continue;
+      const wKey = normName(rData[i][1]);
+      const obraVal = String(rData[i][3] || "").trim();
+      const evt = String(rData[i][4] || "").trim();
+      if (!punchesToday[wKey]) punchesToday[wKey] = { in: false, out: false, outTime: "", obra: obraVal };
+      if (evt === "Entrada") {
+        punchesToday[wKey].in = true;
+        punchesToday[wKey].obra = obraVal;
+      } else if (evt === "Saída") {
+        punchesToday[wKey].out = true;
+        punchesToday[wKey].outTime = Utilities.formatDate(dObj, "Europe/Lisbon", "HH:mm");
+        punchesToday[wKey].obra = obraVal;
+      }
+    }
+  }
+
+  // Check if a Diário was already submitted today for each obra
+  const diarioSubmittedToday = {};
+  const diarioSheet = ss.getSheetByName("DB-Diario_Obra");
+  if (diarioSheet && diarioSheet.getLastRow() > 1) {
+    const dData = diarioSheet.getDataRange().getValues();
+    for (let i = Math.max(1, dData.length - 100); i < dData.length; i++) {
+      const ts = dData[i][0];
+      let dObj = (ts instanceof Date) ? ts : new Date(ts);
+      if (isNaN(dObj.getTime())) continue;
+      if (Utilities.formatDate(dObj, "Europe/Lisbon", "dd/MM/yyyy") !== todayStr) continue;
+      const oFull = String(dData[i][1] || "").trim();
+      if (oFull) diarioSubmittedToday[oFull.toLowerCase()] = true;
+    }
+  }
+
+  const leaderJobs = [];
+  const leaderTeamByObra = {};
+  const leaderAlerts = [];
+
+  targetNormIds.forEach((oNorm) => {
+    const obra = obraByNormId[oNorm];
+    if (!obra) return;
+    leaderJobs.push({ obraId: obra.id, projeto: obra.nome, label: obra.label });
+
+    const team = (teamByObraNormId[oNorm] || []).slice();
+    // Ensure the leader himself is always included in the team list
+    if (!team.some((m) => normName(m.nome) === normName(userName))) {
+      team.unshift({ nome: userName, isLeader: true });
+    }
+
+    const hasDiarioToday = Boolean(diarioSubmittedToday[obra.label.toLowerCase()]);
+
+    leaderTeamByObra[obra.label] = team.map((m) => {
+      const p = punchesToday[normName(m.nome)] || { in: false, out: false, outTime: "" };
+      if (p.out && !hasDiarioToday && normName(m.nome) !== normName(userName)) {
+        leaderAlerts.push({
+          id: `${obra.id}_${m.nome}_${p.outTime}`,
+          workerName: m.nome,
+          obraLabel: obra.label,
+          clockOutTime: p.outTime,
+          message: `${m.nome} registou Saída (${p.outTime}) em ${obra.label}. Preencha a atividade diária de toda a equipa no Diário de Obra.`
+        });
+      }
+      return {
+        nome: m.nome,
+        isLeader: m.isLeader,
+        clockedInToday: p.in,
+        clockedOutToday: p.out,
+        clockOutTime: p.outTime
+      };
+    });
+  });
+
+  return {
+    isStarredLeader: true,
+    leaderJobs: leaderJobs,
+    leaderTeamByObra: leaderTeamByObra,
+    leaderAlerts: leaderAlerts
   };
 }
 
@@ -440,7 +621,59 @@ function processOfflinePunch_(payload, recordedAt) {
       }
     }
   } catch (e) {}
+
+  // Notify the starred "Líder de Equipa" for this Obra when a crew member clocks out
+  try {
+    if (res && res.success && payload.evento === "Saída" && payload.obra && payload.obra !== "Estaleiro / Sede") {
+      notifyStarredLeaderOfClockOut_(payload.nome, payload.obra, recordedAt);
+    }
+  } catch (e) {}
+
   return res;
+}
+
+function notifyStarredLeaderOfClockOut_(workerName, obraLabel, recordedAt) {
+  const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+  const normId = (val) => String(val || "").trim().toUpperCase().replace(/^(OBRA-|OBR-|PC-)/i, "");
+  const obraIdPart = String(obraLabel).includes(" - ") ? String(obraLabel).split(" - ")[0].trim() : String(obraLabel).trim();
+  const targetNorm = normId(obraIdPart);
+  if (!targetNorm) return;
+
+  const idToColab = {};
+  const colabSheet = ss.getSheetByName("DB-Colaboradores");
+  if (colabSheet && colabSheet.getLastRow() > 1) {
+    const cData = colabSheet.getDataRange().getValues();
+    for (let i = 1; i < cData.length; i++) {
+      const cId = String(cData[i][0] || "").trim();
+      const cName = String(cData[i][1] || "").trim();
+      const cEmail = String(cData[i][4] || "").trim();
+      if (cId) idToColab[cId] = { nome: cName, email: cEmail };
+      if (cName) idToColab[cName.toLowerCase()] = { nome: cName, email: cEmail };
+    }
+  }
+
+  const alocSheet = ss.getSheetByName("DB-Alocacoes");
+  if (!alocSheet || alocSheet.getLastRow() < 2) return;
+  const aData = alocSheet.getDataRange().getValues();
+  const recDate = recordedAt ? new Date(recordedAt) : new Date();
+  const timeStr = isNaN(recDate.getTime()) ? "" : Utilities.formatDate(recDate, "Europe/Lisbon", "HH:mm");
+
+  for (let i = 1; i < aData.length; i++) {
+    if (normId(aData[i][0]) === targetNorm && String(aData[i][3] || "").trim() === "Líder de Equipa") {
+      const rawLeader = String(aData[i][2] || "").trim();
+      const info = idToColab[rawLeader] || idToColab[rawLeader.toLowerCase()] || { nome: rawLeader, email: "" };
+      if (info.nome && info.nome.toLowerCase() !== String(workerName || "").trim().toLowerCase()) {
+        if (typeof createNotification === "function") {
+          createNotification(
+            info.email || info.nome,
+            "🔔 Saída de Equipa — Preencher Diário de Obra",
+            `${workerName} registou Saída às ${timeStr} em ${obraLabel}. Preencha a atividade diária de ${workerName} e de toda a equipa no Diário de Obra.`,
+            "obras"
+          );
+        }
+      }
+    }
+  }
 }
 
 function processOfflineTaskStart_(payload, recordedAt) {
@@ -512,6 +745,10 @@ function processOfflineDiario_(payload, recordedAt) {
     ? ((payload.ocorrencias || "") + (payload.ocorrencias ? " | " : "") + "Foto: " + fotoUrl)
     : (payload.ocorrencias || "");
 
+  const atividadesToSave = (Array.isArray(payload.equipaAtividades) && payload.equipaAtividades.length > 0)
+    ? payload.equipaAtividades
+    : (payload.atividades || []);
+
   diarioSheet.appendRow([
     safeDate,
     payload.obraFull || payload.obraName || "",
@@ -519,7 +756,7 @@ function processOfflineDiario_(payload, recordedAt) {
     payload.tempoManha || "Sol",
     payload.tempoTarde || "Sol",
     "Sync Offline PWA",
-    JSON.stringify(payload.atividades || []),
+    JSON.stringify(atividadesToSave),
     JSON.stringify(payload.materiais || []),
     ocorrenciasFinal,
     payload.motivoParagem || ""
