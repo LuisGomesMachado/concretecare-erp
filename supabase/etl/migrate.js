@@ -654,6 +654,13 @@ async function main() {
   const empDb = await sbSelectAll("employees", "id,employee_number,full_name,email");
   const empByNum = new Map(empDb.map((e) => [String(e.employee_number), e.id]));
   const empByName = new Map(empDb.map((e) => [norm(e.full_name), e.id]));
+  const empByRawId = new Map();
+  for (const r of erp["DB-Colaboradores"].rows) {
+    const rawId = str(r[0]).toUpperCase();
+    const fullName = str(r[1]);
+    const id = empByName.get(norm(fullName));
+    if (rawId && id) empByRawId.set(rawId, id);
+  }
   const empByFirstName = new Map();
   for (const e of empDb) {
     const fn = norm(e.full_name).split(" ")[0];
@@ -662,7 +669,7 @@ async function main() {
   const resolveEmp = (raw) => {
     const s = str(raw);
     if (!s) return null;
-    return empByNum.get(s) || empByName.get(norm(s)) || empByFirstName.get(norm(s).split(" ")[0]) || null;
+    return empByRawId.get(s.toUpperCase()) || empByNum.get(s) || empByName.get(norm(s)) || empByFirstName.get(norm(s).split(" ")[0]) || null;
   };
 
   // Auto-register "Coordenação" system record + historical former workers (status = 'terminated')

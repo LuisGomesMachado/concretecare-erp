@@ -287,14 +287,16 @@ async function handleBootstrap(sb, body, params) {
     ? `full_name=eq.${encodeURIComponent(nome)}`
     : `email=eq.${encodeURIComponent(email.toLowerCase())}`;
 
-  const [emps, allActiveEmps, obras, allocs, zones, todayPunches, todayDiarios] = await Promise.all([
+  const [emps, allActiveEmps, obras, allocs, zones, todayPunches, todayDiarios, recipes, obraMovements] = await Promise.all([
     sb.rest(`employees?select=*,job_titles(name,is_team_leader),zones(name)&${empFilter}&limit=1`),
     sb.rest("employees?select=id,full_name,app_role,kpi_atp_score,kpi_assiduidade_pct,kpi_performance_pct,job_titles(name)&status=eq.active"),
     sb.rest("obras?select=id,obra_code,project_name,status,progress_pct,latitude,longitude,address,city,proposal_id,processes(address,city,latitude,longitude,maps_url),proposals(proposal_code)&status=not.in.(concluida,pago,cancelada)&order=obra_code.desc"),
     sb.rest("obra_allocations?select=obra_id,employee_id,role,start_date,end_date,employees(full_name)"),
-    sb.rest("obra_zones?select=id,obra_id,activity_name,area_name,unit,planned_qty,executed_qty,progress_pct,planned_start_date,planned_end_date,notes,employees(full_name)"),
+    sb.rest("obra_zones?select=id,obra_id,activity_id,activity_name,area_name,unit,planned_qty,executed_qty,progress_pct,assigned_employee_id,planned_start_date,planned_end_date,notes,employees(full_name)"),
     sb.rest(`attendance_punches?select=employee_id,obra_id,event_type,recorded_at,is_hq_or_remote,obras(obra_code,project_name)&recorded_at=gte.${lisbonDateStr()}T00:00:00Z&order=recorded_at.desc`),
-    sb.rest(`daily_site_reports?select=obra_id,report_date&report_date=eq.${lisbonDateStr()}`)
+    sb.rest(`daily_site_reports?select=obra_id,report_date&report_date=eq.${lisbonDateStr()}`),
+    sb.rest("activity_recipes?select=activity_id,qty_per_unit,activities(name),resources(id,resource_code,name,unit,category)"),
+    sb.rest("stock_movements?select=obra_id,movement_type,quantity,resources(id,resource_code,name,unit,category)&obra_id=not.is.null&is_confirmed=eq.true")
   ]);
 
   const emp = emps[0];
@@ -406,6 +408,7 @@ async function handleBootstrap(sb, body, params) {
 
       const oZones = zones.filter((z) => z.obra_id === oid).map((z) => ({
         zoneId: z.id,
+        activityId: z.activity_id || null,
         obraId: o.id,
         projeto: o.projeto,
         atividade: z.activity_name,
@@ -421,15 +424,91 @@ async function handleBootstrap(sb, body, params) {
         obs: z.notes || ""
       }));
 
+      // Compute consumable BOM products for this Obra from activity_recipes + stock_movements
+      const bomMap = new Map();
+      const usedByResId = new Map();
+      for (const mv of obraMovements) {
+        if (mv.obra_id !== oid || !mv.resources) continue;
+        if (mv.resources.category !== "consumable_material") continue;
+        const r = mv.resources;
+        const q = Number(mv.quantity || 0);
+        if (mv.movement_type === "site_consumption") {
+          usedByResId.set(r.id, (usedByResId.get(r.id) || 0) + q);
+        } else if (mv.movement_type === "transfer" && q > 0) {
+          if (!bomMap.has(r.id)) {
+            bomMap.set(r.id, { id: r.resource_code, resUuid: r.id, name: r.name, unit: r.unit || "un", plannedQty: 0 });
+          }
+          if (bomMap.get(r.id).plannedQty === 0) bomMap.get(r.id).plannedQty += q;
+        }
+      }
+
+      for (const z of oZones) {
+        if (!z.qty || z.qty <= 0) continue;
+        const zNorm = norm(z.atividade);
+        const zCompact = zNorm.replace(/\bde\b/g, "").replace(/\s+/g, " ").trim();
+        for (const rec of recipes) {
+          const r = rec.resources;
+          if (!r || r.category !== "consumable_material") continue;
+          const rActNorm = norm(rec.activities?.name);
+          const rActCompact = rActNorm.replace(/\bde\b/g, "").replace(/\s+/g, " ").trim();
+          const matched = (z.activityId && rec.activity_id === z.activityId) ||
+            (rActNorm && (rActNorm === zNorm || rActCompact === zCompact ||
+              (zCompact.length >= 6 && (rActCompact.includes(zCompact) || zCompact.includes(rActCompact)))));
+          if (!matched) continue;
+          const addQty = z.qty * Number(rec.qty_per_unit || 0);
+          if (addQty <= 0) continue;
+          if (!bomMap.has(r.id)) {
+            bomMap.set(r.id, { id: r.resource_code, resUuid: r.id, name: r.name, unit: r.unit || "un", plannedQty: 0 });
+          }
+          bomMap.get(r.id).plannedQty += addQty;
+        }
+      }
+
+      const bomProducts = [...bomMap.values()].map((item) => {
+        const planned = Math.round(item.plannedQty * 100) / 100;
+        const used = Math.round((usedByResId.get(item.resUuid) || 0) * 100) / 100;
+        return {
+          id: item.id,
+          name: item.name,
+          unit: item.unit,
+          plannedQty: planned,
+          usedSoFar: used,
+          remainingQty: Math.round(Math.max(0, planned - used) * 100) / 100
+        };
+      });
+
       leaderDiarioByObra[o.label] = {
         obraId: o.id,
         projeto: o.projeto,
         pcRef: o.pcRef,
         activities: oZones,
-        products: []
+        products: bomProducts
       };
     }
   }
+
+  // Build Assigned Tasks Playlist for the Obras tab
+  const myAllocObraIds = new Set(myAllocs.map((a) => a.obra_id));
+  const playlist = zones
+    .filter((z) => obraMap.has(z.obra_id) && (z.assigned_employee_id === emp.id || starredObraIds.has(z.obra_id) || myAllocObraIds.has(z.obra_id)))
+    .map((z) => {
+      const o = obraMap.get(z.obra_id);
+      const perc = Number(z.progress_pct || 0);
+      return {
+        zoneId: z.id,
+        obraId: o.id,
+        obraNome: o.projeto,
+        atividade: z.activity_name,
+        zona: z.area_name || "Zona Única",
+        qty: Number(z.planned_qty || 0),
+        un: z.unit || "m2",
+        perc,
+        estado: perc >= 100 ? "Concluída" : perc > 0 ? "Em Curso" : "Por Iniciar",
+        startDate: z.planned_start_date || "",
+        endDate: z.planned_end_date || "",
+        responsavel: z.employees?.full_name || emp.full_name
+      };
+    });
 
   // Profile & Leaderboard
   const fmtPct = (v) => (v == null ? "N/A" : `${Math.round(Number(v))}%`);
@@ -491,7 +570,7 @@ async function handleBootstrap(sb, body, params) {
     userStatus,
     obras: assignedJobs,
     allActiveObras,
-    playlist: [],
+    playlist,
     todayJobs,
     upcomingJobs,
     smartGate: { programmedToday: todayJobs[0] || null, assignedJobs },
@@ -681,13 +760,14 @@ async function handlePushEvent(sb, body) {
         ? Math.max(0, Math.round(((new Date(recordedAt) - new Date(log.started_at)) / 3600000) * 100) / 100)
         : 0;
 
+      const finPerc = Number(payload.percentagem ?? payload.progresso ?? 0);
       await sb.rest(`field_work_logs?id=eq.${log.id}`, {
         method: "PATCH",
         body: {
           finished_at: recordedAt,
           duration_hours: durHours,
-          status: Number(payload.progresso || 0) >= 100 ? "concluida" : "em_curso",
-          progress_pct: Math.max(0, Math.min(100, Number(payload.progresso || 0))),
+          status: finPerc >= 100 ? "concluida" : "em_curso",
+          progress_pct: Math.max(0, Math.min(100, finPerc)),
           qty_produced: Number(payload.qtdProduzida || 0),
           notes: payload.notas || null,
           synced_at: new Date().toISOString()
