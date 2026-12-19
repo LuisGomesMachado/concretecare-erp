@@ -173,10 +173,16 @@
               </select>
               <input id="obras-search" type="search" placeholder="Pesquisar obra ou cliente...">
             </div>
-            <button id="btn-toggle-view" type="button" class="btn-purple">
-              <span class="material-symbols-outlined" style="font-size:17px;">view_list</span>
-              <span>Vista Lista / Kanban</span>
-            </button>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button id="btn-toggle-view" type="button" class="btn-secondary">
+                <span class="material-symbols-outlined" style="font-size:17px;">view_list</span>
+                <span>Vista Lista</span>
+              </button>
+              <button id="btn-new-obra-manual" type="button" class="btn-purple">
+                <span class="material-symbols-outlined" style="font-size:17px;">add_task</span>
+                <span>Nova Obra / Garantia / Amostra</span>
+              </button>
+            </div>
           </div>
 
           <div id="obras-kanban" class="kanban-board"></div>
@@ -1416,6 +1422,51 @@
       <footer class="modal-foot">
         <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
         <button type="submit" class="btn-primary">Registar Movimento</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: NOVA OBRA / GARANTIA / AMOSTRA (LEGACY / MANUAL) -->
+  <dialog id="dlg-new-obra-manual" class="modal" closedby="any">
+    <form id="form-new-obra-manual" method="dialog">
+      <header class="modal-head">
+        <h3><span class="material-symbols-outlined" style="color:#6f42c1;">add_task</span> Nova Obra / Garantia / Amostra</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <div class="grid-2">
+          <label>Tipo de Registo
+            <select id="om-type">
+              <option value="OBRA">Obra Manual / Legado</option>
+              <option value="GAR">Garantia (Obra Antiga)</option>
+              <option value="AMO">Amostra / Teste</option>
+            </select>
+          </label>
+          <label>Cliente *<select id="om-client" required></select></label>
+        </div>
+        <div class="grid-3">
+          <label>Nome da Obra *<input id="om-name" type="text" placeholder="Ex: Garantia Fachada Sul" required></label>
+          <label>Zona<select id="om-zone"><option value="">-- Selecionar Zona --</option></select></label>
+          <label>Localidade<input id="om-city" type="text" placeholder="Ex: Lisboa"></label>
+        </div>
+        <div class="grid-3">
+          <label>Estado Inicial
+            <select id="om-status">
+              <option value="em_preparacao">1. Em preparação</option>
+              <option value="planeada">2. Planeado</option>
+              <option value="em_execucao">3. Em Execução</option>
+              <option value="termo_entrega_pendente">4. Termo p/ Executar</option>
+              <option value="concluida">Concluída</option>
+            </select>
+          </label>
+          <label>Progresso (%)<input id="om-progress" type="number" min="0" max="100" value="0"></label>
+          <label>Coordenadas GPS (Lat, Lng)<input id="om-gps" type="text" placeholder="Ex: 38.7223, -9.1393" style="border-color:#dc3545;"></label>
+        </div>
+        <label>Observações<input id="om-notes" type="text" placeholder="Referência obra antiga, âmbito da garantia/amostra..."></label>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-purple">💾 Guardar Obra</button>
       </footer>
     </form>
   </dialog>

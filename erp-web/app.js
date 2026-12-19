@@ -493,6 +493,46 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+$("btn-new-obra-manual")?.addEventListener("click", async () => {
+  const [clRes, zRes] = await Promise.all([
+    supabase.from("clients").select("id,name").order("name"),
+    supabase.from("zones").select("id,name").order("name")
+  ]);
+  $("form-new-obra-manual").reset();
+  $("om-client").innerHTML = `<option value="">-- Selecionar Cliente --</option>` +
+    (clRes.data || []).map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+  $("om-zone").innerHTML = `<option value="">-- Selecionar Zona --</option>` +
+    (zRes.data || []).map((z) => `<option value="${z.id}">${esc(z.name)}</option>`).join("");
+  $("dlg-new-obra-manual").showModal();
+});
+
+$("form-new-obra-manual")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const prefix = $("om-type").value || "OBRA";
+  const code = `${prefix}-${new Date().getFullYear().toString().slice(-2)}${Date.now().toString().slice(-3)}`;
+  let latitude = null, longitude = null;
+  const gpsRaw = $("om-gps").value.trim();
+  if (gpsRaw.includes(",")) {
+    const [la, lo] = gpsRaw.split(",").map((v) => parseFloat(v.trim()));
+    if (isFinite(la) && isFinite(lo)) { latitude = la; longitude = lo; }
+  }
+  const { error } = await supabase.from("obras").insert({
+    obra_code: code,
+    client_id: $("om-client").value,
+    project_name: $("om-name").value.trim(),
+    zone_id: $("om-zone").value || null,
+    city: $("om-city").value.trim() || null,
+    status: $("om-status").value,
+    progress_pct: Math.max(0, Math.min(100, Number($("om-progress").value || 0))),
+    latitude,
+    longitude,
+    notes: $("om-notes").value.trim() || null
+  });
+  if (error) { alert("Erro ao criar obra: " + error.message); return; }
+  $("dlg-new-obra-manual").close();
+  await loadAllData();
+});
+
 const crmModules = initCrmAndWarehouseModules(supabase, state);
 const wave2dModules = initWave2dModules(supabase, state);
 const finModules = initFinanceAndAdminModules(supabase, state);
