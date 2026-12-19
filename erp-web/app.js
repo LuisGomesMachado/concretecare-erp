@@ -211,12 +211,12 @@ function renderObras() {
         </div>
         <div class="obra-prog-track"><div class="obra-prog-fill" style="width:${pct}%"></div></div>
         <div class="obra-actions-4">
-          <button type="button" class="qbtn qbtn-blue" data-open-obra="${o.id}"><span class="material-symbols-outlined">timeline</span>Timeline</button>
-          <button type="button" class="qbtn qbtn-purple" data-open-obra="${o.id}"><span class="material-symbols-outlined">checklist</span>Atividades</button>
-          <button type="button" class="qbtn qbtn-green" data-open-obra="${o.id}"><span class="material-symbols-outlined">account_balance</span>Financeiro</button>
-          <button type="button" class="qbtn qbtn-gray" data-open-obra="${o.id}"><span class="material-symbols-outlined">edit_square</span>Editar</button>
+          <button type="button" class="qbtn qbtn-blue" data-open-obra="${o.id}" data-open-tab="timeline"><span class="material-symbols-outlined">timeline</span>Timeline</button>
+          <button type="button" class="qbtn qbtn-purple" data-open-obra="${o.id}" data-open-tab="atividades"><span class="material-symbols-outlined">checklist</span>Atividades</button>
+          <button type="button" class="qbtn qbtn-green" data-open-obra="${o.id}" data-open-tab="financeiro"><span class="material-symbols-outlined">account_balance</span>Financeiro</button>
+          <button type="button" class="qbtn qbtn-gray" data-open-obra="${o.id}" data-open-tab="editar"><span class="material-symbols-outlined">edit_square</span>Editar</button>
         </div>
-        ${isPrep ? `<button type="button" class="btn-preparar" data-open-obra="${o.id}"><span class="material-symbols-outlined">build</span>Preparar Planeamento</button>` : ""}
+        ${isPrep ? `<button type="button" class="btn-preparar" data-open-obra="${o.id}" data-open-tab="editar"><span class="material-symbols-outlined">build</span>Preparar Planeamento</button>` : ""}
       </article>`;
     }).join("");
 
@@ -325,7 +325,30 @@ if (!("closedBy" in HTMLDialogElement.prototype)) {
 }
 dlgObra.addEventListener("close", () => { dlgObra.returnValue = ""; });
 
-function openObraDialog(obraId) {
+function switchObraModalTab(tab) {
+  ["editar", "atividades", "financeiro", "timeline"].forEach((t) => {
+    const panel = $(`obra-tab-${t}`);
+    if (panel) panel.hidden = t !== tab;
+  });
+  document.querySelectorAll("[data-obra-tab]").forEach((b) => {
+    const active = b.dataset.obraTab === tab;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-selected", String(active));
+  });
+}
+
+document.querySelectorAll("[data-obra-tab]").forEach((b) => {
+  b.addEventListener("click", () => switchObraModalTab(b.dataset.obraTab));
+});
+
+// Universal backdrop-click-to-close fallback for all <dialog> modals
+document.querySelectorAll("dialog").forEach((dlg) => {
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) dlg.close();
+  });
+});
+
+async function openObraDialog(obraId, initialTab = "editar") {
   const obra = state.obras.find((o) => o.id === obraId);
   if (!obra) return;
   state.activeObraId = obraId;
@@ -335,7 +358,42 @@ function openObraDialog(obraId) {
   $("dlg-obra-progress").value = Math.round(Number(obra.progress_pct || 0));
   $("alloc-emp").innerHTML = state.employees.map((e) => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
   renderObraDialogSublists();
+  switchObraModalTab(initialTab);
   dlgObra.showModal();
+
+  // Load live Financial + Timeline tabs in background
+  const eur = (v) => new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR" }).format(Number(v || 0));
+  const [finSumRes, invRes, diarioRes] = await Promise.all([
+    supabase.from("v_obra_financial_summary").select("*").eq("obra_id", obraId).maybeSingle(),
+    supabase.from("invoices").select("invoice_code,description,amount,issued_at,status").eq("obra_id", obraId).order("issued_at", { ascending: false }),
+    supabase.from("daily_site_reports").select("report_date,work_summary,weather,created_by_name").eq("obra_id", obraId).order("report_date", { ascending: false }).limit(20)
+  ]);
+
+  const fs = finSumRes.data || {};
+  const rev = Number(fs.contracted_value || 0);
+  const cost = Number(fs.total_expenses || 0) + Number(fs.actual_indirect_costs || 0);
+  $("dlg-obra-fin-kpis").innerHTML = `
+    <div class="card"><strong>Adjudicado</strong><div style="font-size:1.25rem;color:#0056b3;font-weight:800;">${eur(rev)}</div></div>
+    <div class="card"><strong>Faturado / Pago</strong><div style="font-size:1.1rem;color:#15803d;font-weight:800;">${eur(fs.total_invoiced)} / ${eur(fs.total_paid)}</div></div>
+    <div class="card"><strong>Despesas Alocadas</strong><div style="font-size:1.1rem;color:#b91c1c;font-weight:800;">${eur(cost)}</div></div>
+    <div class="card"><strong>Margem Estimada</strong><div style="font-size:1.1rem;font-weight:800;">${rev > 0 ? Math.round(((rev - cost) / rev) * 100) + "%" : "—"}</div></div>
+  `;
+  $("dlg-obra-fin-inv").innerHTML = (invRes.data || []).map((i) => `
+    <div class="alloc-row">
+      <span><strong>${esc(i.invoice_code)}</strong> — ${esc(i.description)}</span>
+      <span><strong>${eur(i.amount)}</strong> <span class="badge ${i.status === "pago" ? "badge-ok" : "badge-warn"}">${esc(i.status)}</span></span>
+    </div>
+  `).join("") || `<p class="muted">Sem faturas emitidas para esta obra.</p>`;
+
+  $("dlg-obra-timeline").innerHTML = (diarioRes.data || []).map((d) => `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+        <strong>${esc(d.report_date)}</strong>
+        <span class="muted">${esc(d.created_by_name || "")} ${d.weather ? "• " + esc(d.weather) : ""}</span>
+      </div>
+      <div style="font-size:0.86rem;">${esc(d.work_summary || "Sem resumo.")}</div>
+    </div>
+  `).join("") || `<p class="muted">Sem diários de obra registados para esta obra.</p>`;
 }
 
 function renderObraDialogSublists() {
@@ -415,7 +473,7 @@ $("stock-search").addEventListener("input", renderStock);
 
 document.addEventListener("click", async (e) => {
   const openBtn = e.target.closest("[data-open-obra]");
-  if (openBtn) return openObraDialog(openBtn.dataset.openObra);
+  if (openBtn) return openObraDialog(openBtn.dataset.openObra, openBtn.dataset.openTab || "editar");
 
   const delBtn = e.target.closest("[data-del-alloc]");
   if (delBtn) {

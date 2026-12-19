@@ -670,8 +670,8 @@
     </div>
   </div>
 
-  <!-- NATIVE MODAL DIALOG -->
-  <dialog id="dlg-obra" closedby="any" aria-labelledby="dlg-obra-title">
+  <!-- NATIVE MODAL DIALOG: OBRA (4 GAS TABS) -->
+  <dialog id="dlg-obra" closedby="any" aria-labelledby="dlg-obra-title" style="width:min(780px,95vw);">
     <div class="dlg-header">
       <div>
         <h1 id="dlg-obra-title">Gestão de Obra</h1>
@@ -682,47 +682,72 @@
       </form>
     </div>
 
+    <div class="dlg-tabs" role="tablist" aria-label="Secções da Obra">
+      <button type="button" role="tab" class="dlg-tab active" data-obra-tab="editar" aria-selected="true">✎ Editar &amp; Equipa</button>
+      <button type="button" role="tab" class="dlg-tab" data-obra-tab="atividades" aria-selected="false">✓ Atividades</button>
+      <button type="button" role="tab" class="dlg-tab" data-obra-tab="financeiro" aria-selected="false">€ Financeiro</button>
+      <button type="button" role="tab" class="dlg-tab" data-obra-tab="timeline" aria-selected="false">⏱ Timeline / Diários</button>
+    </div>
+
     <div class="dlg-body stack">
-      <div class="grid-2">
-        <label class="field">
-          <span>Coluna / Estado</span>
-          <select id="dlg-obra-status">
-            <option value="adjudicada">1. Em preparação (Adjudicada)</option>
-            <option value="em_preparacao">1. Em preparação</option>
-            <option value="planeada">2. Planeado</option>
-            <option value="em_execucao">3. Em Execução</option>
-            <option value="termo_entrega_pendente">4. Termo p/ Executar</option>
-            <option value="termo_entrega_enviado">5. Termo Enviado</option>
-            <option value="termo_entrega_assinado">6. Termo Assinado</option>
-            <option value="concluida">Concluída</option>
-            <option value="pago">Pago</option>
+      <!-- TAB 1: EDITAR & EQUIPA -->
+      <div id="obra-tab-editar" class="stack">
+        <div class="grid-2">
+          <label class="field">
+            <span>Coluna / Estado</span>
+            <select id="dlg-obra-status">
+              <option value="adjudicada">1. Em preparação (Adjudicada)</option>
+              <option value="em_preparacao">1. Em preparação</option>
+              <option value="planeada">2. Planeado</option>
+              <option value="em_execucao">3. Em Execução</option>
+              <option value="termo_entrega_pendente">4. Termo p/ Executar</option>
+              <option value="termo_entrega_enviado">5. Termo Enviado</option>
+              <option value="termo_entrega_assinado">6. Termo Assinado</option>
+              <option value="concluida">Concluída</option>
+              <option value="pago">Pago</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Progresso Execução (%)</span>
+            <input id="dlg-obra-progress" type="number" min="0" max="100" step="1">
+          </label>
+        </div>
+
+        <button id="btn-save-obra" type="button" class="btn-blue">Guardar Estado &amp; Progresso</button>
+
+        <hr>
+        <h3>Equipa Alocada (sincroniza imediatamente com Terreno PWA)</h3>
+        <div id="dlg-alloc-list" class="stack-sm"></div>
+
+        <form id="form-add-alloc" class="grid-3">
+          <select id="alloc-emp" required aria-label="Colaborador"></select>
+          <select id="alloc-role" aria-label="Papel">
+            <option value="operacional">Operacional</option>
+            <option value="lider_equipa">⭐ Líder de Equipa</option>
+            <option value="encarregado">Encarregado</option>
           </select>
-        </label>
-        <label class="field">
-          <span>Progresso Execução (%)</span>
-          <input id="dlg-obra-progress" type="number" min="0" max="100" step="1">
-        </label>
+          <button type="submit" class="btn-purple-sm">+ Alocar</button>
+        </form>
       </div>
 
-      <button id="btn-save-obra" type="button" class="btn-blue">Guardar Estado &amp; Progresso</button>
+      <!-- TAB 2: ATIVIDADES -->
+      <div id="obra-tab-atividades" class="stack" hidden>
+        <h3 style="margin:0;">Atividades &amp; Zonas Planeadas</h3>
+        <div id="dlg-zones-list" class="stack-sm"></div>
+      </div>
 
-      <hr>
-      <h3>Equipa Alocada (sincroniza imediatamente com Terreno PWA)</h3>
-      <div id="dlg-alloc-list" class="stack-sm"></div>
+      <!-- TAB 3: FINANCEIRO -->
+      <div id="obra-tab-financeiro" class="stack" hidden>
+        <div id="dlg-obra-fin-kpis" class="grid-2"></div>
+        <h3 style="margin:6px 0 0;">Faturas &amp; Autos</h3>
+        <div id="dlg-obra-fin-inv" class="stack-sm"></div>
+      </div>
 
-      <form id="form-add-alloc" class="grid-3">
-        <select id="alloc-emp" required aria-label="Colaborador"></select>
-        <select id="alloc-role" aria-label="Papel">
-          <option value="operacional">Operacional</option>
-          <option value="lider_equipa">⭐ Líder de Equipa</option>
-          <option value="encarregado">Encarregado</option>
-        </select>
-        <button type="submit" class="btn-purple-sm">+ Alocar</button>
-      </form>
-
-      <hr>
-      <h3>Atividades &amp; Zonas Planeadas</h3>
-      <div id="dlg-zones-list" class="stack-sm"></div>
+      <!-- TAB 4: TIMELINE / DIÁRIOS -->
+      <div id="obra-tab-timeline" class="stack" hidden>
+        <h3 style="margin:0;">Diários de Obra &amp; Registos Recentes</h3>
+        <div id="dlg-obra-timeline" class="stack-sm"></div>
+      </div>
     </div>
   </dialog>
 
@@ -818,7 +843,7 @@
   </dialog>
 
   <!-- MODAL: BIDDING / MULTI-PROPOSAL STACK -->
-  <dialog id="dlg-bidding" class="modal" style="max-width:760px;">
+  <dialog id="dlg-bidding" class="modal" closedby="any" style="max-width:760px;">
     <header class="modal-head">
       <div>
         <h3 id="dlg-bid-title">Propostas do Projeto</h3>
@@ -830,7 +855,7 @@
   </dialog>
 
   <!-- MODAL: EDIT PIPELINE CARD -->
-  <dialog id="dlg-edit-pipe" class="modal">
+  <dialog id="dlg-edit-pipe" class="modal" closedby="any">
     <form id="form-edit-pipe" method="dialog">
       <header class="modal-head">
         <h3 id="dlg-ep-title">Editar Cartão Pipeline</h3>
@@ -891,7 +916,7 @@
   </dialog>
 
   <!-- MODAL: ACTIVITY BOM RECIPE -->
-  <dialog id="dlg-bom" class="modal" style="max-width:640px;">
+  <dialog id="dlg-bom" class="modal" closedby="any" style="max-width:640px;">
     <header class="modal-head">
       <h3 id="dlg-bom-title">Receita (BOM)</h3>
       <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
@@ -900,7 +925,7 @@
   </dialog>
 
   <!-- MODAL: EDIT RESOURCE -->
-  <dialog id="dlg-edit-resource" class="modal">
+  <dialog id="dlg-edit-resource" class="modal" closedby="any">
     <form id="form-edit-resource" method="dialog">
       <header class="modal-head">
         <h3 id="dlg-er-title">Editar Recurso</h3>
@@ -923,7 +948,7 @@
   </dialog>
 
   <!-- MODAL: EDIT EMPLOYEE -->
-  <dialog id="dlg-edit-emp" class="modal">
+  <dialog id="dlg-edit-emp" class="modal" closedby="any">
     <form id="form-edit-emp" method="dialog">
       <header class="modal-head">
         <h3 id="dlg-ee-title">Ficha de Colaborador</h3>
@@ -968,7 +993,7 @@
   </dialog>
 
   <!-- MODAL: NEW INVOICE -->
-  <dialog id="dlg-new-invoice" class="modal">
+  <dialog id="dlg-new-invoice" class="modal" closedby="any">
     <form id="form-new-invoice" method="dialog">
       <header class="modal-head">
         <h3>Nova Fatura / Auto de Medição</h3>
@@ -1004,7 +1029,7 @@
   </dialog>
 
   <!-- MODAL: NEW EXPENSE (+ GOOGLE DRIVE VAULT UPLOAD) -->
-  <dialog id="dlg-new-expense" class="modal">
+  <dialog id="dlg-new-expense" class="modal" closedby="any">
     <form id="form-new-expense" method="dialog">
       <header class="modal-head">
         <h3>Nova Despesa</h3>
@@ -1041,7 +1066,7 @@
   </dialog>
 
   <!-- MODAL: NEW STOCK MOVEMENT -->
-  <dialog id="dlg-new-stock-mov" class="modal">
+  <dialog id="dlg-new-stock-mov" class="modal" closedby="any">
     <form id="form-new-stock-mov" method="dialog">
       <header class="modal-head">
         <h3>Novo Movimento de Stock</h3>
