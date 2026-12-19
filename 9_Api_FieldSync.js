@@ -420,7 +420,14 @@ function handleFieldBootstrap_(body, params) {
           const matchLeaderJob = (leaderInfo.leaderJobs || []).find((lj) => lj.obraId === oid);
           if (matchLeaderJob && leaderInfo.leaderDiarioByObra[matchLeaderJob.label]) {
             leaderInfo.leaderDiarioByObra[matchLeaderJob.label].activities = enrichedTasks;
-            leaderInfo.leaderDiarioByObra[matchLeaderJob.label].obraInfo = progRes.obraInfo || null;
+            leaderInfo.leaderDiarioByObra[matchLeaderJob.label].obraInfo = progRes.obra || progRes.obraInfo || null;
+            // Compute accurate BOM products from DB-Orcamentos_Linhas + DB_Master_Recipes + Activities + Shipped Guias
+            leaderInfo.leaderDiarioByObra[matchLeaderJob.label].products = computeObraBomProducts_(
+              matchLeaderJob.pcRef,
+              matchLeaderJob.projeto,
+              matchLeaderJob.obraId,
+              enrichedTasks
+            );
           }
           // Collect tasks assigned to this worker (or all tasks if leader) for pace banner
           enrichedTasks.forEach((t) => {
@@ -677,34 +684,12 @@ function getStarredLeaderInfo_(userName, allActiveObras) {
       };
     });
 
-    // Fetch planned BOM products for this job (for daily consumption tracking)
-    let bomItems = [];
-    try {
-      if (pcRef && typeof getWarehouseBOMvsStock === "function") {
-        const bomRes = getWarehouseBOMvsStock(pcRef);
-        if (bomRes && bomRes.success && Array.isArray(bomRes.items)) {
-          bomItems = bomRes.items.map((item) => {
-            const usedSoFar = consumedByObraProd[`${obra.nome.toLowerCase()}::${item.id}`] || 0;
-            const plannedQty = Math.round((parseFloat(item.qty) || 0) * 100) / 100;
-            return {
-              id: item.id,
-              name: item.name,
-              unit: item.unit || "un",
-              plannedQty: plannedQty,
-              usedSoFar: Math.round(usedSoFar * 100) / 100,
-              remainingQty: Math.round(Math.max(0, plannedQty - usedSoFar) * 100) / 100
-            };
-          });
-        }
-      }
-    } catch (e) {}
-
     leaderDiarioByObra[obra.label] = {
       obraId: obra.id,
       projeto: obra.nome,
       pcRef: pcRef,
       activities: [],
-      products: bomItems
+      products: []
     };
   });
 
@@ -715,6 +700,149 @@ function getStarredLeaderInfo_(userName, allActiveObras) {
     leaderAlerts: leaderAlerts,
     leaderDiarioByObra: leaderDiarioByObra
   };
+}
+
+/**
+ * Computes accurate BOM products for an Obra using the ERP's real data flow:
+ * 1. DB-Propostas_Valores (pcRef -> exactQuoteId) + DB-Orcamentos_Linhas (CRM DB)
+ * 2. Fallback to the Obra's planned activities (DB-Zonas_Obra)
+ * 3. Cross-referenced with Engineering Recipes (DB_Master_Recipes / DB_Receitas) using accent/case-insensitive matching
+ * 4. Merged with any products shipped to the Obra via DB-Movements (Guias de Transporte)
+ * 5. Subtracts already-consumed quantities ("Aplicado/Consumido" in DB-Movements)
+ */
+function computeObraBomProducts_(pcRef, obraName, obraId, fallbackActivities) {
+  const normText = (s) => String(s || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+  const reqs = {}; // key -> { id, name, unit, plannedQty }
+
+  try {
+    const ssCRM = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+    let exactQuoteId = "";
+    if (pcRef && String(pcRef).trim().toUpperCase().startsWith("PC-")) {
+      try {
+        const ssProp = SpreadsheetApp.openById(PROPOSTAS_DB_ID);
+        const pvSheet = ssProp.getSheetByName("DB-Propostas_Valores");
+        if (pvSheet && pvSheet.getLastRow() > 1) {
+          const pvData = pvSheet.getDataRange().getValues();
+          for (let i = 1; i < pvData.length; i++) {
+            if (String(pvData[i][0] || "").trim() === String(pcRef).trim()) {
+              exactQuoteId = String(pvData[i][1] || "").trim();
+              break;
+            }
+          }
+        }
+      } catch (e) {}
+      if (!exactQuoteId) exactQuoteId = String(pcRef).trim().replace(/^PC-/i, "O-");
+    }
+
+    // 1. Collect quote activity lines from DB-Orcamentos_Linhas
+    const quoteLines = [];
+    const digits = String(pcRef || obraId || "").replace(/\D+/g, "");
+    const linSheet = ssCRM.getSheetByName("DB-Orcamentos_Linhas");
+    if (linSheet && linSheet.getLastRow() > 1 && (exactQuoteId || digits)) {
+      const lData = linSheet.getDataRange().getValues();
+      for (let i = 1; i < lData.length; i++) {
+        const refCell = String(lData[i][3] || "").trim();
+        const isMatch = (exactQuoteId && refCell.includes(exactQuoteId)) || (digits && digits.length >= 4 && refCell.includes(digits));
+        if (isMatch) {
+          const ativ = String(lData[i][11] || "").trim();
+          const qtd = parseFloat(String(lData[i][13] || "0").replace(",", ".")) || 0;
+          if (ativ && qtd > 0) quoteLines.push({ atividade: ativ, qty: qtd });
+        }
+      }
+    }
+
+    // Fallback to the Obra's planned activities if DB-Orcamentos_Linhas had no rows
+    const activitySources = quoteLines.length > 0
+      ? quoteLines
+      : (fallbackActivities || []).filter((a) => a.atividade && (parseFloat(a.qty) || 0) > 0).map((a) => ({ atividade: a.atividade, qty: parseFloat(a.qty) || 0 }));
+
+    // 2. Cross-reference with Engineering Recipes (DB_Master_Recipes / DB_Receitas)
+    if (activitySources.length > 0) {
+      const matrizSs = SpreadsheetApp.openById(TABLA_PRECIOS_ID);
+      let sheetRec = matrizSs.getSheetByName("DB_Master_Recipes") || matrizSs.getSheetByName("DB_Receitas") || matrizSs.getSheetByName("Receitas");
+      if (!sheetRec && typeof getBOMSheet === "function") {
+        try { sheetRec = getBOMSheet(matrizSs); } catch (e) {}
+      }
+      if (sheetRec && sheetRec.getLastRow() > 1) {
+        const recipes = sheetRec.getDataRange().getValues();
+        activitySources.forEach((line) => {
+          const targetNorm = normText(line.atividade);
+          const targetCompact = targetNorm.replace(/\bde\b/g, "").replace(/\s+/g, " ").trim();
+          recipes.forEach((r, idx) => {
+            if (idx === 0) return;
+            const recActNorm = normText(r[1]);
+            const recActCompact = recActNorm.replace(/\bde\b/g, "").replace(/\s+/g, " ").trim();
+            if (!recActNorm) return;
+            const matched = recActNorm === targetNorm || recActCompact === targetCompact ||
+              (targetCompact.length >= 6 && (recActCompact.includes(targetCompact) || targetCompact.includes(recActCompact)));
+            if (!matched) return;
+
+            const type = String(r[4] || "").trim().toLowerCase();
+            if (type.includes("mão de obra") || type.includes("mao de obra") || type.includes("labor") || type.includes("equipa")) return;
+            const resId = String(r[2] || r[3] || "").trim();
+            const resName = String(r[3] || resId).trim();
+            const unit = String(r[5] || "un").trim();
+            const unitQty = parseFloat(String(r[6] || "0").replace(",", ".")) || 0;
+            if (resName && unitQty > 0) {
+              if (!reqs[resId]) reqs[resId] = { id: resId, name: resName, unit: unit, plannedQty: 0 };
+              reqs[resId].plannedQty += (line.qty * unitQty);
+            }
+          });
+        });
+      }
+    }
+
+    // 3. Read DB-Movements for shipped (Guias) and already-consumed quantities
+    const usedByIdOrName = {};
+    const invSs = SpreadsheetApp.openById(INVENTORY_DB_ID);
+    const movSheet = invSs.getSheetByName("DB-Movements");
+    if (movSheet && movSheet.getLastRow() > 1) {
+      const mData = movSheet.getDataRange().getValues();
+      const projLow = String(obraName || "").trim().toLowerCase();
+      const pcLow = String(pcRef || "").trim().toLowerCase();
+      const obraLow = String(obraId || "").trim().toLowerCase();
+
+      for (let i = 1; i < mData.length; i++) {
+        const colB = String(mData[i][1] || "").trim().toLowerCase();
+        const colC = String(mData[i][2] || "").trim().toLowerCase();
+        const itemId = String(mData[i][3] || "").trim();
+        const itemName = String(mData[i][4] || "").trim();
+        const qty = parseFloat(mData[i][5]) || 0;
+        if (!itemName || qty <= 0) continue;
+
+        const isConsumedRow = colC.includes("consum") || colC.includes("aplicad");
+        const matchObraOrigin = (projLow && colB.includes(projLow)) || (obraLow && colB.includes(obraLow)) || (pcLow && colB.includes(pcLow));
+        const matchObraDest = (projLow && colC.includes(projLow)) || (obraLow && colC.includes(obraLow)) || (pcLow && colC.includes(pcLow));
+
+        if (isConsumedRow && matchObraOrigin) {
+          if (itemId) usedByIdOrName[itemId.toLowerCase()] = (usedByIdOrName[itemId.toLowerCase()] || 0) + qty;
+          usedByIdOrName[itemName.toLowerCase()] = (usedByIdOrName[itemName.toLowerCase()] || 0) + qty;
+        } else if (!isConsumedRow && matchObraDest) {
+          // Product shipped to this jobsite via Guia -> include in product list if not already in recipe BOM
+          const key = itemId || itemName;
+          if (!reqs[key]) {
+            reqs[key] = { id: itemId || "GUIA", name: itemName, unit: "un", plannedQty: 0 };
+          }
+          if (reqs[key].plannedQty === 0) reqs[key].plannedQty += qty;
+        }
+      }
+    }
+
+    return Object.values(reqs).map((item) => {
+      const planned = Math.round(item.plannedQty * 100) / 100;
+      const used = Math.round((usedByIdOrName[item.id.toLowerCase()] || usedByIdOrName[item.name.toLowerCase()] || 0) * 100) / 100;
+      return {
+        id: item.id,
+        name: item.name,
+        unit: item.unit || "un",
+        plannedQty: planned,
+        usedSoFar: used,
+        remainingQty: Math.round(Math.max(0, planned - used) * 100) / 100
+      };
+    });
+  } catch (e) {
+    return [];
+  }
 }
 
 /**
@@ -760,11 +888,16 @@ function computeSchedulePaceForTasks_(tasks, recipeYieldMap, obraId, projeto) {
 
   return (tasks || []).map((t) => {
     const qty = parseFloat(t.qty) || 0;
-    const prog = Math.max(0, Math.min(100, parseFloat(t.progresso) || 0));
+    const rawProg = t.perc !== undefined ? t.perc : t.progresso;
+    const prog = Math.max(0, Math.min(100, parseFloat(rawProg) || 0));
     const actualQty = Math.round((qty * (prog / 100)) * 10) / 10;
+    const startStr = String(t.start || t.startDate || "").trim();
+    const endStr = String(t.end || t.endDate || "").trim();
+    const workerName = String(t.oficial || t.responsavel || "").trim();
+    const notesStr = String(t.notas || t.obs || "").trim();
 
-    let sDate = t.startDate ? new Date(t.startDate) : null;
-    let eDate = t.endDate ? new Date(t.endDate) : null;
+    let sDate = startStr ? new Date(startStr) : null;
+    let eDate = endStr ? new Date(endStr) : null;
     if (sDate && isNaN(sDate.getTime())) sDate = null;
     if (eDate && isNaN(eDate.getTime())) eDate = null;
 
@@ -823,15 +956,20 @@ function computeSchedulePaceForTasks_(tasks, recipeYieldMap, obraId, projeto) {
       projeto: projeto,
       atividade: t.atividade || "",
       area: t.area || t.zona || "Zona Única",
-      responsavel: t.responsavel || "",
+      responsavel: workerName,
+      oficial: workerName,
       qty: qty,
       un: t.un || "un",
       progresso: prog,
+      perc: prog,
       actualQty: actualQty,
       estado: t.estado || (prog >= 100 ? "Concluída" : prog > 0 ? "Em Curso" : "Por Iniciar"),
-      obs: t.obs || "",
-      startDate: t.startDate || "",
-      endDate: t.endDate || "",
+      obs: notesStr,
+      notas: notesStr,
+      startDate: startStr,
+      endDate: endStr,
+      start: startStr,
+      end: endStr,
       isPlannedToday: isPlannedToday,
       pace: {
         status: status,
