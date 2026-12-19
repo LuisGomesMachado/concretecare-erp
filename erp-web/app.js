@@ -1,0 +1,371 @@
+// ConcreteCare ERP — Wave 2A Standalone Web App (Supabase Auth + Live RLS Queries)
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  user: null,
+  employee: null,
+  employees: [],
+  obras: [],
+  allocations: [],
+  zones: [],
+  punches: [],
+  diarios: [],
+  stock: [],
+  activeObraId: null
+};
+
+const esc = (s) => String(s ?? "")
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const fmtDateTime = (iso) => {
+  if (!iso) return "—";
+  try {
+    return new Intl.DateTimeFormat("pt-PT", {
+      timeZone: "Europe/Lisbon", day: "2-digit", month: "2-digit", year: "numeric",
+      hour: "2-digit", minute: "2-digit"
+    }).format(new Date(iso));
+  } catch { return iso; }
+};
+
+const statusBadge = (st) => {
+  const s = String(st || "");
+  if (["concluida", "pago", "valido", "remoto_sede"].includes(s)) return `<span class="badge badge-ok">${esc(s)}</span>`;
+  if (["em_execucao", "planeada", "em_preparacao", "obra_sem_gps"].includes(s)) return `<span class="badge badge-warn">${esc(s)}</span>`;
+  if (["fora_do_raio", "sem_sinal_gps", "faturado_vencido", "cancelada"].includes(s)) return `<span class="badge badge-danger">${esc(s)}</span>`;
+  return `<span class="badge badge-neutral">${esc(s)}</span>`;
+};
+
+// =============================================================================
+// 1. AUTHENTICATION
+// =============================================================================
+
+async function initAuth() {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session?.user) {
+    await enterErp(session.user);
+  }
+  supabase.auth.onAuthStateChange(async (_evt, sess) => {
+    if (sess?.user && !state.user) {
+      await enterErp(sess.user);
+    } else if (!sess) {
+      state.user = null;
+      $("app-shell").hidden = true;
+      $("view-login").hidden = false;
+    }
+  });
+}
+
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const errEl = $("login-error");
+  errEl.hidden = true;
+  $("btn-login").disabled = true;
+  $("btn-login").textContent = "A entrar...";
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: $("login-email").value.trim(),
+      password: $("login-password").value
+    });
+    if (error) throw error;
+    await enterErp(data.user);
+  } catch (err) {
+    errEl.textContent = err.message || "Credenciais inválidas.";
+    errEl.hidden = false;
+  } finally {
+    $("btn-login").disabled = false;
+    $("btn-login").textContent = "Entrar no ERP";
+  }
+});
+
+$("btn-logout").addEventListener("click", async () => {
+  await supabase.auth.signOut();
+});
+
+async function enterErp(user) {
+  state.user = user;
+  const { data: emps } = await supabase
+    .from("employees")
+    .select("id,full_name,app_role")
+    .eq("auth_user_id", user.id)
+    .limit(1);
+  state.employee = emps?.[0] || null;
+
+  $("sidebar-user").textContent = state.employee
+    ? `${state.employee.full_name} (${state.employee.app_role})`
+    : user.email;
+  $("view-login").hidden = true;
+  $("app-shell").hidden = false;
+  await loadAllData();
+}
+
+// =============================================================================
+// 2. DATA LOADING (PARALLEL RLS-PROTECTED QUERIES)
+// =============================================================================
+
+async function loadAllData() {
+  const btn = $("btn-refresh");
+  btn.disabled = true;
+  btn.textContent = "↻ A carregar...";
+  try {
+    const [empRes, obRes, alRes, znRes, pnRes, drRes, stRes] = await Promise.all([
+      supabase.from("employees").select("id,full_name,app_role,status").eq("status", "active").order("full_name"),
+      supabase.from("obras").select("id,obra_code,project_name,status,progress_pct,city,clients(name)").order("obra_code", { ascending: false }),
+      supabase.from("obra_allocations").select("id,obra_id,employee_id,role,start_date,end_date,employees(full_name)"),
+      supabase.from("obra_zones").select("id,obra_id,activity_name,area_name,planned_qty,unit,progress_pct,planned_start_date,planned_end_date,employees(full_name)"),
+      supabase.from("attendance_punches").select("id,event_type,gps_status,distance_meters,is_flagged,is_hq_or_remote,recorded_at,employees!attendance_punches_employee_id_fkey(full_name),obras(obra_code,project_name),documents(storage_bucket,storage_path)").order("recorded_at", { ascending: false }).limit(200),
+      supabase.from("daily_site_reports").select("id,report_date,weather_morning,weather_afternoon,occurrences,activities_summary,materials_summary,recorded_at,obras(obra_code,project_name),employees(full_name)").order("recorded_at", { ascending: false }).limit(50),
+      supabase.from("v_stock_balances").select("location_name,resource_code,resource_name,resource_category,unit,qty_on_hand").order("location_name")
+    ]);
+
+    state.employees = empRes.data || [];
+    state.obras = obRes.data || [];
+    state.allocations = alRes.data || [];
+    state.zones = znRes.data || [];
+    state.punches = pnRes.data || [];
+    state.diarios = drRes.data || [];
+    state.stock = stRes.data || [];
+
+    renderKPIs();
+    renderObras();
+    renderPunches();
+    renderDiarios();
+    renderStock();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "↻ Atualizar Dados";
+  }
+}
+
+$("btn-refresh").addEventListener("click", loadAllData);
+
+// =============================================================================
+// 3. RENDERERS
+// =============================================================================
+
+function renderKPIs() {
+  const activeObras = state.obras.filter((o) => !["concluida", "pago", "cancelada"].includes(o.status));
+  const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Lisbon" }).format(new Date());
+  const presentSet = new Set(
+    state.punches
+      .filter((p) => p.event_type === "entrada" && p.recorded_at?.slice(0, 10) === todayStr)
+      .map((p) => p.employees?.full_name)
+      .filter(Boolean)
+  );
+  const weekAgo = Date.now() - 7 * 86400000;
+  const gpsAlerts = state.punches.filter((p) => p.is_flagged && new Date(p.recorded_at).getTime() >= weekAgo).length;
+
+  $("kpi-obras").textContent = String(activeObras.length);
+  $("kpi-presentes").textContent = String(presentSet.size);
+  $("kpi-gps").textContent = String(gpsAlerts);
+  $("kpi-stock").textContent = String(state.stock.length);
+}
+
+function renderObras() {
+  const q = $("obras-search").value.trim().toLowerCase();
+  const filter = $("obras-status-filter").value;
+  const filtered = state.obras.filter((o) => {
+    if (filter === "active" && ["concluida", "pago", "cancelada"].includes(o.status)) return false;
+    if (!q) return true;
+    return `${o.obra_code} ${o.project_name} ${o.clients?.name || ""}`.toLowerCase().includes(q);
+  });
+
+  $("obras-tbody").innerHTML = filtered.map((o) => {
+    const team = state.allocations.filter((a) => a.obra_id === o.id);
+    const teamHtml = team.length
+      ? team.map((a) => `${a.role === "lider_equipa" ? "⭐ " : ""}${esc(a.employees?.full_name || "")}`).join(", ")
+      : `<span class="muted">Sem equipa</span>`;
+    return `<tr>
+      <th>${esc(o.obra_code)}</th>
+      <td data-label="Projeto"><strong>${esc(o.project_name)}</strong></td>
+      <td data-label="Cliente">${esc(o.clients?.name || "—")}</td>
+      <td data-label="Estado">${statusBadge(o.status)}</td>
+      <td data-label="Progresso">${Math.round(Number(o.progress_pct || 0))}%</td>
+      <td data-label="Equipa">${teamHtml}</td>
+      <td data-label="Ação"><button type="button" class="btn-secondary" data-open-obra="${o.id}">Gerir</button></td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="7" class="muted">Nenhuma obra encontrada.</td></tr>`;
+}
+
+function renderPunches() {
+  const q = $("punches-search").value.trim().toLowerCase();
+  const filter = $("punches-filter").value;
+  const filtered = state.punches.filter((p) => {
+    if (filter === "flagged" && !p.is_flagged) return false;
+    if (!q) return true;
+    return `${p.employees?.full_name || ""} ${p.obras?.obra_code || ""} ${p.obras?.project_name || ""}`.toLowerCase().includes(q);
+  });
+
+  $("punches-tbody").innerHTML = filtered.map((p) => {
+    const local = p.is_hq_or_remote ? "Estaleiro / Sede" : (p.obras ? `${p.obras.obra_code} - ${p.obras.project_name}` : "—");
+    const dist = p.distance_meters != null ? (p.distance_meters >= 1000 ? `${(p.distance_meters / 1000).toFixed(1)} km` : `${p.distance_meters} m`) : "—";
+    const photoBtn = p.documents?.storage_path
+      ? `<button type="button" class="btn-secondary" data-view-storage="${esc(p.documents.storage_bucket)}|${esc(p.documents.storage_path)}">📷 Ver</button>`
+      : `<span class="muted">—</span>`;
+    return `<tr>
+      <th>${fmtDateTime(p.recorded_at)}</th>
+      <td data-label="Colaborador">${esc(p.employees?.full_name || "—")}</td>
+      <td data-label="Evento">${p.event_type === "entrada" ? "🟢 Entrada" : "🔴 Saída"}</td>
+      <td data-label="Obra / Local">${esc(local)}</td>
+      <td data-label="GPS">${statusBadge(p.gps_status)}</td>
+      <td data-label="Distância">${dist}</td>
+      <td data-label="Selfie">${photoBtn}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="7" class="muted">Sem registos de ponto.</td></tr>`;
+}
+
+function renderDiarios() {
+  if (!state.diarios.length) {
+    $("diarios-list").innerHTML = `<article class="card"><p class="muted">Ainda sem Diários de Obra submetidos via Supabase. Assim que um Líder de Equipa submeter um Diário no Terreno PWA, aparece aqui em tempo real.</p></article>`;
+    return;
+  }
+  $("diarios-list").innerHTML = state.diarios.map((d) => {
+    const acts = Array.isArray(d.activities_summary) ? d.activities_summary : [];
+    const mats = Array.isArray(d.materials_summary) ? d.materials_summary : [];
+    return `<article class="card stack-sm">
+      <div style="display:flex;justify-content:space-between;gap:0.5rem;">
+        <strong>${esc(d.obras?.obra_code || "")} — ${esc(d.obras?.project_name || "Obra")}</strong>
+        <span class="badge badge-neutral">${esc(d.report_date)}</span>
+      </div>
+      <p class="muted">Submetido por ${esc(d.employees?.full_name || "—")} • ☀️ ${esc(d.weather_morning)} / ${esc(d.weather_afternoon)}</p>
+      <p style="margin:0;"><strong>Atividades (${acts.length}):</strong> ${acts.map((a) => `${esc(a.atividade || a.name)} (${a.progresso ?? a.perc ?? 0}%)`).join(", ") || "—"}</p>
+      <p style="margin:0;"><strong>Consumos (${mats.length}):</strong> ${mats.map((m) => `${esc(m.name)}: ${m.qty} ${esc(m.unit || "")}`).join(", ") || "—"}</p>
+      ${d.occurrences ? `<p class="muted">Notas: ${esc(d.occurrences)}</p>` : ""}
+    </article>`;
+  }).join("");
+}
+
+function renderStock() {
+  const q = $("stock-search").value.trim().toLowerCase();
+  const filtered = state.stock.filter((s) =>
+    !q || `${s.location_name} ${s.resource_code} ${s.resource_name}`.toLowerCase().includes(q)
+  );
+  $("stock-tbody").innerHTML = filtered.map((s) => `<tr>
+    <th>${esc(s.location_name)}</th>
+    <td data-label="Código"><code>${esc(s.resource_code)}</code></td>
+    <td data-label="Recurso">${esc(s.resource_name)}</td>
+    <td data-label="Categoria">${esc(s.resource_category)}</td>
+    <td data-label="Saldo"><strong>${Number(s.qty_on_hand)} ${esc(s.unit)}</strong></td>
+  </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem saldos encontrados.</td></tr>`;
+}
+
+// =============================================================================
+// 4. OBRA DETAIL MODAL (NATIVE <dialog> WITH MODERN WEB GUIDANCE)
+// =============================================================================
+
+const dlgObra = $("dlg-obra");
+
+// Fallback for light-dismiss where <dialog closedby="any"> is unsupported (Safari)
+if (!("closedBy" in HTMLDialogElement.prototype)) {
+  const isOutside = (e, d) => {
+    const r = d.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOut = false;
+  dlgObra.addEventListener("pointerdown", (e) => { pressedOut = isOutside(e, dlgObra); });
+  dlgObra.addEventListener("pointerup", (e) => { if (pressedOut && isOutside(e, dlgObra)) dlgObra.close(); });
+}
+dlgObra.addEventListener("close", () => { dlgObra.returnValue = ""; });
+
+function openObraDialog(obraId) {
+  const obra = state.obras.find((o) => o.id === obraId);
+  if (!obra) return;
+  state.activeObraId = obraId;
+
+  $("dlg-obra-title").textContent = `${obra.obra_code} — ${obra.project_name}`;
+  $("dlg-obra-sub").textContent = `${obra.clients?.name || "Sem cliente"} • ${obra.city || ""}`;
+  $("dlg-obra-status").value = obra.status;
+  $("dlg-obra-progress").value = Math.round(Number(obra.progress_pct || 0));
+
+  $("alloc-emp").innerHTML = state.employees
+    .map((e) => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
+
+  renderObraDialogSublists();
+  dlgObra.showModal();
+}
+
+function renderObraDialogSublists() {
+  const oid = state.activeObraId;
+  const allocs = state.allocations.filter((a) => a.obra_id === oid);
+  $("dlg-alloc-list").innerHTML = allocs.map((a) => `
+    <div class="alloc-row">
+      <span>${a.role === "lider_equipa" ? "⭐ " : ""}<strong>${esc(a.employees?.full_name || "")}</strong> <small class="muted">(${esc(a.role)})</small></span>
+      <button type="button" class="btn-danger-sm" data-del-alloc="${a.id}">Remover</button>
+    </div>
+  `).join("") || `<p class="muted">Nenhum colaborador alocado.</p>`;
+
+  const zones = state.zones.filter((z) => z.obra_id === oid);
+  $("dlg-zones-list").innerHTML = zones.map((z) => `
+    <div class="alloc-row">
+      <span><strong>${esc(z.activity_name)}</strong> (${esc(z.area_name)}) — ${Number(z.planned_qty)} ${esc(z.unit)}</span>
+      <span class="badge badge-neutral">${Math.round(Number(z.progress_pct || 0))}%</span>
+    </div>
+  `).join("") || `<p class="muted">Sem zonas/atividades planeadas.</p>`;
+}
+
+$("btn-save-obra").addEventListener("click", async () => {
+  if (!state.activeObraId) return;
+  const status = $("dlg-obra-status").value;
+  const progress_pct = Math.max(0, Math.min(100, Number($("dlg-obra-progress").value || 0)));
+  const { error } = await supabase.from("obras").update({ status, progress_pct }).eq("id", state.activeObraId);
+  if (error) { alert("Erro ao guardar: " + error.message); return; }
+  await loadAllData();
+  dlgObra.close();
+});
+
+$("form-add-alloc").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!state.activeObraId) return;
+  const employee_id = $("alloc-emp").value;
+  const role = $("alloc-role").value;
+  const { error } = await supabase.from("obra_allocations").insert([{ obra_id: state.activeObraId, employee_id, role }]);
+  if (error) { alert("Erro ao alocar: " + error.message); return; }
+  await loadAllData();
+  renderObraDialogSublists();
+});
+
+// =============================================================================
+// 5. NAVIGATION & EVENT DELEGATION
+// =============================================================================
+
+document.querySelectorAll(".nav-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    const target = btn.dataset.view;
+    document.querySelectorAll(".view-section").forEach((sec) => { sec.hidden = sec.id !== `sec-${target}`; });
+  });
+});
+
+$("obras-search").addEventListener("input", renderObras);
+$("obras-status-filter").addEventListener("change", renderObras);
+$("punches-search").addEventListener("input", renderPunches);
+$("punches-filter").addEventListener("change", renderPunches);
+$("stock-search").addEventListener("input", renderStock);
+
+document.addEventListener("click", async (e) => {
+  const openBtn = e.target.closest("[data-open-obra]");
+  if (openBtn) return openObraDialog(openBtn.dataset.openObra);
+
+  const delBtn = e.target.closest("[data-del-alloc]");
+  if (delBtn) {
+    const { error } = await supabase.from("obra_allocations").delete().eq("id", delBtn.dataset.delAlloc);
+    if (error) { alert(error.message); return; }
+    await loadAllData();
+    renderObraDialogSublists();
+    return;
+  }
+
+  const storageBtn = e.target.closest("[data-view-storage]");
+  if (storageBtn) {
+    const [bucket, path] = storageBtn.dataset.viewStorage.split("|");
+    const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 300);
+    if (error || !data?.signedUrl) { alert("Erro ao abrir foto: " + (error?.message || "")); return; }
+    window.open(data.signedUrl, "_blank", "noopener");
+  }
+});
+
+initAuth();
