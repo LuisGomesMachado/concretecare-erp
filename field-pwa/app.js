@@ -47,9 +47,10 @@ function populateSelectWithValue(selectEl, optionsList, currentVal) {
 
 // --- App State ---
 const state = {
-  session: null,      // { user, pin, pinHash, loggedInAt }
-  pending2SV: null,   // { nome, pin, pinHash, deviceId }
-  bootstrap: null,    // { userStatus, obras, allActiveObras, playlist, todayJobs, upcomingJobs, smartGate, lastSyncedAt }
+  session: null,         // { user, pin, pinHash, loggedInAt }
+  pending2SV: null,      // { nome, pin, pinHash, deviceId }
+  pendingForcePin: null, // { user, currentPin }
+  bootstrap: null,       // { userStatus, obras, allActiveObras, playlist, todayJobs, upcomingJobs, smartGate, lastSyncedAt }
   activeTask: null,   // { client_task_id, obraId, obraNome, atividade, zona, startedAt }
   activeTab: "ponto",
   missionFilter: "hoje",
@@ -268,6 +269,10 @@ async function handleLoginSubmit(e) {
       if (!res.user) {
         throw new Error((res && res.message) || "PIN incorreto.");
       }
+      if (res.user.mustChangePin) {
+        openForcePinChange(res.user, pin);
+        return;
+      }
       state.session = { user: res.user, pin, pinHash, loggedInAt: new Date().toISOString() };
       await kvSet("session", state.session);
       await enterApp(true);
@@ -314,9 +319,13 @@ async function handle2SVSubmit(e) {
     if (!res || !res.ok || !res.user) {
       throw new Error((res && res.message) || "Código 2SV inválido.");
     }
-    state.session = { user: res.user, pin, pinHash, loggedInAt: new Date().toISOString() };
     state.pending2SV = null;
     $("login-2sv-form").hidden = true;
+    if (res.user.mustChangePin) {
+      openForcePinChange(res.user, pin);
+      return;
+    }
+    state.session = { user: res.user, pin, pinHash, loggedInAt: new Date().toISOString() };
     $("login-form").hidden = false;
     await kvSet("session", state.session);
     await enterApp(true);
@@ -326,6 +335,79 @@ async function handle2SVSubmit(e) {
   } finally {
     btn.disabled = false;
     btn.textContent = "✓ Confirmar";
+  }
+}
+
+function isStrongAlphanumericPin(pin) {
+  const s = String(pin || "").trim();
+  return s.length >= 6 && /[a-zA-Z]/.test(s) && /\d/.test(s);
+}
+
+function openForcePinChange(user, currentPin) {
+  state.pendingForcePin = { user, currentPin };
+  $("app-shell").hidden = true;
+  $("view-login").hidden = false;
+  $("login-form").hidden = true;
+  $("login-2sv-form").hidden = true;
+  $("login-force-pin-form").hidden = false;
+  $("force-pin-new").value = "";
+  $("force-pin-confirm").value = "";
+  $("force-pin-error").hidden = true;
+  $("force-pin-new").focus();
+}
+
+async function handleForcePinSubmit(e) {
+  e.preventDefault();
+  if (!state.pendingForcePin) return;
+  const errEl = $("force-pin-error");
+  errEl.hidden = true;
+
+  const newPin = $("force-pin-new").value.trim();
+  const confirmPin = $("force-pin-confirm").value.trim();
+  const { user, currentPin } = state.pendingForcePin;
+
+  if (!isStrongAlphanumericPin(newPin)) {
+    errEl.textContent = "❌ O novo PIN deve ter pelo menos 6 caracteres com letras e números.";
+    errEl.hidden = false;
+    $("force-pin-new").focus();
+    return;
+  }
+  if (newPin !== confirmPin) {
+    errEl.textContent = "❌ Os dois campos de PIN não coincidem.";
+    errEl.hidden = false;
+    $("force-pin-confirm").focus();
+    return;
+  }
+  if (newPin === currentPin) {
+    errEl.textContent = "❌ Escolha um PIN diferente do PIN atual.";
+    errEl.hidden = false;
+    $("force-pin-new").focus();
+    return;
+  }
+
+  const btn = $("btn-force-pin-save");
+  btn.disabled = true;
+  btn.textContent = "A guardar novo PIN...";
+
+  try {
+    const res = await SyncAdapter.changePin(user.nome, currentPin, newPin);
+    if (!res || !res.ok) {
+      throw new Error((res && res.message) || "Erro ao guardar novo PIN.");
+    }
+    user.mustChangePin = false;
+    const newPinHash = await hashPin(user.nome, newPin);
+    state.session = { user, pin: newPin, pinHash: newPinHash, loggedInAt: new Date().toISOString() };
+    state.pendingForcePin = null;
+    $("login-force-pin-form").hidden = true;
+    $("login-form").hidden = false;
+    await kvSet("session", state.session);
+    await enterApp(true);
+  } catch (err) {
+    errEl.textContent = err.message || "Falha ao atualizar PIN.";
+    errEl.hidden = false;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🔒 Guardar Novo PIN e Entrar";
   }
 }
 
@@ -907,104 +989,123 @@ function renderPerfil() {
 async function handlePerfilSubmit(e) {
   e.preventDefault();
   const feedback = $("perfil-feedback");
+  const btn = $("perfil-submit-btn");
   feedback.hidden = true;
 
-  const newPin = $("perfil-new-pin").value.trim();
-  if (newPin && (newPin.length < 6 || !/[a-zA-Z]/.test(newPin) || !/\d/.test(newPin))) {
+  const val = (id) => ($(id) ? String($(id).value || "").trim() : "");
+  const newPin = val("perfil-new-pin");
+  if (newPin && !isStrongAlphanumericPin(newPin)) {
     feedback.className = "form-error";
     feedback.textContent = "❌ O novo PIN deve ser alfanumérico (mín. 6 caracteres, com letras e números).";
     feedback.hidden = false;
-    $("perfil-new-pin").focus();
+    feedback.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $("perfil-new-pin")?.focus();
     return;
   }
-  feedback.className = "form-success";
-  const payload = {
-    rowIndex: state.bootstrap?.profile?.rowIndex || -1,
-    nome: state.session.user.nome,
-    email: $("perfil-email").value.trim(),
-    telefone: $("perfil-telefone").value.trim(),
-    aniversario: $("perfil-aniversario").value.trim(),
-    nacionalidade: $("perfil-nacionalidade").value.trim(),
-    estadoCivil: $("perfil-estado-civil").value,
-    idioma: $("perfil-idioma").value,
-    docIdTipo: $("perfil-doc-tipo").value,
-    docIdNumero: $("perfil-doc-num").value.trim(),
-    docIdValidade: $("perfil-doc-val").value.trim(),
-    docNif: $("perfil-nif").value.trim(),
-    docNiss: $("perfil-niss").value.trim(),
-    docArNumero: $("perfil-ar-num").value.trim(),
-    docArValidade: $("perfil-ar-val").value.trim(),
-    tipoSanguineo: $("perfil-sangue").value,
-    alergias: $("perfil-alergias").value.trim(),
-    contactoEmergencia: $("perfil-emerg-nome").value.trim(),
-    telefoneEmergencia: $("perfil-emerg-tel").value.trim(),
-    docEmValidade: $("perfil-em-val").value.trim(),
-    tamanhoCamisa: $("perfil-camisa").value,
-    tamanhoCalca: $("perfil-calca").value.trim(),
-    tamanhoCalcado: $("perfil-calcado").value.trim()
-  };
-  if (newPin) payload.pin = newPin;
-  if (state.tempPhotos.fotoPerfil) payload.fotoPerfilBase64 = state.tempPhotos.fotoPerfil;
-  if (state.tempPhotos.docFrente) payload.fotoDocFrenteBase64 = state.tempPhotos.docFrente;
-  if (state.tempPhotos.docVerso) payload.fotoDocVersoBase64 = state.tempPhotos.docVerso;
-  if (state.tempPhotos.docAr) payload.docArFicheiroBase64 = state.tempPhotos.docAr;
-  if (state.tempPhotos.docEm) payload.docEmFicheiroBase64 = state.tempPhotos.docEm;
 
-  await enqueueOutboxEvent("PROFILE_UPDATE", payload);
+  btn.disabled = true;
+  btn.textContent = "A guardar...";
 
-  // Optimistic local profile update
-  if (state.bootstrap?.profile) {
-    Object.assign(state.bootstrap.profile, {
-      email: payload.email,
-      telefone: payload.telefone,
-      aniversario: payload.aniversario,
-      nacionalidade: payload.nacionalidade,
-      estadoCivil: payload.estadoCivil,
-      idioma: payload.idioma,
-      docIdTipo: payload.docIdTipo,
-      docIdNumero: payload.docIdNumero,
-      docIdValidade: payload.docIdValidade,
-      docNif: payload.docNif,
-      docNiss: payload.docNiss,
-      docArNumero: payload.docArNumero,
-      docArValidade: payload.docArValidade,
-      tipoSanguineo: payload.tipoSanguineo,
-      alergias: payload.alergias,
-      contactoEmergencia: payload.contactoEmergencia,
-      telefoneEmergencia: payload.telefoneEmergencia,
-      docEmValidade: payload.docEmValidade,
-      tamanhoCamisa: payload.tamanhoCamisa,
-      tamanhoCalca: payload.tamanhoCalca,
-      tamanhoCalcado: payload.tamanhoCalcado
-    });
-    if (state.tempPhotos.fotoPerfil) state.bootstrap.profile.fotoUrl = state.tempPhotos.fotoPerfil;
-    if (state.tempPhotos.docFrente) state.bootstrap.profile.fotoDocFrenteUrl = state.tempPhotos.docFrente;
-    if (state.tempPhotos.docVerso) state.bootstrap.profile.fotoDocVersoUrl = state.tempPhotos.docVerso;
-    if (state.tempPhotos.docAr) state.bootstrap.profile.docArFicheiroUrl = state.tempPhotos.docAr;
-    if (state.tempPhotos.docEm) state.bootstrap.profile.docEmFicheiroUrl = state.tempPhotos.docEm;
-    await kvSet("bootstrap", state.bootstrap);
+  try {
+    feedback.className = "form-success";
+    const payload = {
+      rowIndex: state.bootstrap?.profile?.rowIndex || -1,
+      nome: state.session.user.nome,
+      email: val("perfil-email"),
+      telefone: val("perfil-telefone"),
+      aniversario: val("perfil-aniversario"),
+      nacionalidade: val("perfil-nacionalidade"),
+      estadoCivil: val("perfil-estado-civil"),
+      idioma: val("perfil-idioma"),
+      docIdTipo: val("perfil-doc-tipo"),
+      docIdNumero: val("perfil-doc-num"),
+      docIdValidade: val("perfil-doc-val"),
+      docNif: val("perfil-nif"),
+      docNiss: val("perfil-niss"),
+      docArNumero: val("perfil-ar-num"),
+      docArValidade: val("perfil-ar-val"),
+      tipoSanguineo: val("perfil-sangue"),
+      alergias: val("perfil-alergias"),
+      contactoEmergencia: val("perfil-emerg-nome"),
+      telefoneEmergencia: val("perfil-emerg-tel"),
+      docEmValidade: val("perfil-em-val"),
+      tamanhoCamisa: val("perfil-camisa"),
+      tamanhoCalca: val("perfil-calca"),
+      tamanhoCalcado: val("perfil-calcado")
+    };
+    if (newPin) payload.pin = newPin;
+    if (state.tempPhotos.fotoPerfil) payload.fotoPerfilBase64 = state.tempPhotos.fotoPerfil;
+    if (state.tempPhotos.docFrente) payload.fotoDocFrenteBase64 = state.tempPhotos.docFrente;
+    if (state.tempPhotos.docVerso) payload.fotoDocVersoBase64 = state.tempPhotos.docVerso;
+    if (state.tempPhotos.docAr) payload.docArFicheiroBase64 = state.tempPhotos.docAr;
+    if (state.tempPhotos.docEm) payload.docEmFicheiroBase64 = state.tempPhotos.docEm;
+
+    await enqueueOutboxEvent("PROFILE_UPDATE", payload);
+
+    // Optimistic local profile update
+    if (state.bootstrap?.profile) {
+      Object.assign(state.bootstrap.profile, {
+        email: payload.email,
+        telefone: payload.telefone,
+        aniversario: payload.aniversario,
+        nacionalidade: payload.nacionalidade,
+        estadoCivil: payload.estadoCivil,
+        idioma: payload.idioma,
+        docIdTipo: payload.docIdTipo,
+        docIdNumero: payload.docIdNumero,
+        docIdValidade: payload.docIdValidade,
+        docNif: payload.docNif,
+        docNiss: payload.docNiss,
+        docArNumero: payload.docArNumero,
+        docArValidade: payload.docArValidade,
+        tipoSanguineo: payload.tipoSanguineo,
+        alergias: payload.alergias,
+        contactoEmergencia: payload.contactoEmergencia,
+        telefoneEmergencia: payload.telefoneEmergencia,
+        docEmValidade: payload.docEmValidade,
+        tamanhoCamisa: payload.tamanhoCamisa,
+        tamanhoCalca: payload.tamanhoCalca,
+        tamanhoCalcado: payload.tamanhoCalcado
+      });
+      if (state.tempPhotos.fotoPerfil) state.bootstrap.profile.fotoUrl = state.tempPhotos.fotoPerfil;
+      if (state.tempPhotos.docFrente) state.bootstrap.profile.fotoDocFrenteUrl = state.tempPhotos.docFrente;
+      if (state.tempPhotos.docVerso) state.bootstrap.profile.fotoDocVersoUrl = state.tempPhotos.docVerso;
+      if (state.tempPhotos.docAr) state.bootstrap.profile.docArFicheiroUrl = state.tempPhotos.docAr;
+      if (state.tempPhotos.docEm) state.bootstrap.profile.docEmFicheiroUrl = state.tempPhotos.docEm;
+      await kvSet("bootstrap", state.bootstrap);
+    }
+    if (newPin) {
+      state.session.pin = newPin;
+      state.session.pinHash = await hashPin(state.session.user.nome, newPin);
+      if (state.session.user) state.session.user.mustChangePin = false;
+      await kvSet("session", state.session);
+      $("perfil-new-pin").value = "";
+    }
+
+    // Clear pending upload buffers once queued
+    state.tempPhotos.fotoPerfil = "";
+    state.tempPhotos.docFrente = "";
+    state.tempPhotos.docVerso = "";
+    state.tempPhotos.docAr = "";
+    state.tempPhotos.docEm = "";
+
+    feedback.textContent = navigator.onLine
+      ? "✅ Perfil atualizado! A sincronizar com o servidor..."
+      : "🔴 Alterações guardadas offline! Serão enviadas quando houver rede.";
+    feedback.hidden = false;
+    feedback.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    await renderOutbox();
+    await updateStatusBanner();
+    triggerSync();
+  } catch (err) {
+    feedback.className = "form-error";
+    feedback.textContent = "❌ Erro ao guardar perfil: " + (err.message || err);
+    feedback.hidden = false;
+    feedback.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "💾 Guardar Todas as Alterações";
   }
-  if (newPin) {
-    state.session.pin = newPin;
-    state.session.pinHash = await hashPin(state.session.user.nome, newPin);
-    await kvSet("session", state.session);
-    $("perfil-new-pin").value = "";
-  }
-
-  // Clear pending upload buffers once queued
-  state.tempPhotos.fotoPerfil = "";
-  state.tempPhotos.docFrente = "";
-  state.tempPhotos.docVerso = "";
-  state.tempPhotos.docAr = "";
-  state.tempPhotos.docEm = "";
-
-  feedback.textContent = navigator.onLine
-    ? "✅ Perfil e fotografias atualizados na sua pasta Drive! A sincronizar..."
-    : "🔴 Alterações e fotografias guardadas offline! Serão enviadas para o Drive quando houver rede.";
-  feedback.hidden = false;
-  renderOutbox();
-  updateStatusBanner();
-  triggerSync();
 }
 
 function renderDiarioObras() {
@@ -1520,9 +1621,10 @@ async function init() {
   registerSW();
   installDialogLightDismissFallback();
 
-  // Bind Login + 2SV
+  // Bind Login + 2SV + Forced First-Sign-In PIN Change
   $("login-form").addEventListener("submit", handleLoginSubmit);
   $("login-2sv-form").addEventListener("submit", handle2SVSubmit);
+  $("login-force-pin-form").addEventListener("submit", handleForcePinSubmit);
   $("btn-2sv-back").addEventListener("click", () => {
     state.pending2SV = null;
     $("login-2sv-form").hidden = true;
@@ -1691,8 +1793,12 @@ async function init() {
   await loadCollaboratorNames();
   const savedSession = await kvGet("session");
   if (savedSession && savedSession.user) {
-    state.session = savedSession;
-    await enterApp(navigator.onLine);
+    if (navigator.onLine && savedSession.pin && !isStrongAlphanumericPin(savedSession.pin)) {
+      openForcePinChange(savedSession.user, savedSession.pin);
+    } else {
+      state.session = savedSession;
+      await enterApp(navigator.onLine);
+    }
   } else {
     await updateStatusBanner();
   }

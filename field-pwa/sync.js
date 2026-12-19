@@ -40,6 +40,10 @@ export const SyncAdapter = {
     return apiPost({ action: "field_verify_2sv", nome, deviceId, code });
   },
 
+  async changePin(nome, currentPin, newPin) {
+    return apiPost({ action: "field_change_pin", nome, currentPin, newPin });
+  },
+
   async bootstrap(user) {
     return apiPost({
       action: "field_bootstrap",

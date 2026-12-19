@@ -81,6 +81,23 @@
         </div>
         <p id="login-2sv-error" class="form-error" role="alert" hidden></p>
       </form>
+
+      <!-- FORCED FIRST-SIGN-IN STRONG ALPHANUMERIC PIN CHANGE -->
+      <form id="login-force-pin-form" aria-label="Definir Novo PIN Alfanumérico" novalidate hidden>
+        <p class="form-success" style="margin-top:0; margin-bottom:1rem; background:#fffbeb; color:#92400e;">
+          🔒 Por segurança, no 1.º acesso é obrigatório definir um PIN alfanumérico forte (mín. 6 caracteres com letras e números).
+        </p>
+        <div class="field">
+          <label for="force-pin-new">Novo PIN Alfanumérico <span aria-hidden="true">*</span></label>
+          <input type="password" id="force-pin-new" name="newPin" autocomplete="new-password" minlength="6" required placeholder="Ex: Obra2026">
+        </div>
+        <div class="field">
+          <label for="force-pin-confirm">Confirmar Novo PIN <span aria-hidden="true">*</span></label>
+          <input type="password" id="force-pin-confirm" name="confirmPin" autocomplete="new-password" minlength="6" required placeholder="Repita o novo PIN">
+        </div>
+        <button type="submit" id="btn-force-pin-save" class="btn btn-primary">🔒 Guardar Novo PIN e Entrar</button>
+        <p id="force-pin-error" class="form-error" role="alert" hidden></p>
+      </form>
     </div>
   </section>
 

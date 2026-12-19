@@ -88,6 +88,9 @@ function handleFieldSyncRequest(e) {
       case "field_verify_2sv":
         return fieldJsonResponse_(handleFieldVerify2SV_(body));
 
+      case "field_change_pin":
+        return fieldJsonResponse_(handleFieldChangePin_(body));
+
       case "field_bootstrap":
         return fieldJsonResponse_(handleFieldBootstrap_(body, params));
 
@@ -122,6 +125,46 @@ function maskEmail_(email) {
   const local = parts[0];
   const masked = local.length <= 2 ? (local[0] + "*") : (local[0] + "***" + local[local.length - 1]);
   return masked + "@" + parts[1];
+}
+
+function isStrongAlphanumericPin_(pin) {
+  const s = String(pin || "").trim();
+  return s.length >= 6 && /[a-zA-Z]/.test(s) && /\d/.test(s);
+}
+
+function handleFieldChangePin_(body) {
+  const nome = String(body.nome || "").trim();
+  const currentPin = String(body.currentPin || "").trim();
+  const newPin = String(body.newPin || "").trim();
+
+  if (!nome || !currentPin || !newPin) {
+    return { ok: false, success: false, message: "Preencha todos os campos." };
+  }
+  if (!isStrongAlphanumericPin_(newPin)) {
+    return { ok: false, success: false, message: "O novo PIN deve ter pelo menos 6 caracteres com letras e números." };
+  }
+  if (newPin === currentPin) {
+    return { ok: false, success: false, message: "O novo PIN deve ser diferente do PIN atual." };
+  }
+
+  const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+  const sheet = ss.getSheetByName("DB-Colaboradores");
+  if (!sheet || sheet.getLastRow() < 2) {
+    return { ok: false, success: false, message: "Base de dados de colaboradores indisponível." };
+  }
+
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][1] || "").trim() === nome) {
+      const dbPin = String(data[i][3] || "").trim();
+      if (dbPin !== "" && dbPin !== currentPin) {
+        return { ok: false, success: false, message: "PIN atual incorreto." };
+      }
+      sheet.getRange(i + 1, 4).setValue(newPin); // Col D: Pin
+      return { ok: true, success: true, message: "PIN atualizado com sucesso!" };
+    }
+  }
+  return { ok: false, success: false, message: "Colaborador não encontrado." };
 }
 
 function maskPhone_(phone) {
@@ -254,6 +297,7 @@ function handleFieldLogin_(body) {
     zona: res.zona,
     isLeader: Boolean(res.isLeader),
     financialCloak: Boolean(res.financialCloak),
+    mustChangePin: !isStrongAlphanumericPin_(pin),
     method: res.method || "pin"
   };
 
