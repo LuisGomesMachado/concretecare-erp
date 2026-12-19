@@ -268,22 +268,19 @@
           <div id="dash-kpis" class="dash-kpi-grid"></div>
         </section>
 
-        <!-- VIEW: ENTIDADES (CLIENTS) -->
+        <!-- VIEW: ENTIDADES (EXACT GAS GESTÃO DE ENTIDADES) -->
         <section id="sec-clientes" class="view-section" hidden>
           <div class="page-head">
-            <div>
-              <h1>Entidades &amp; Clientes</h1>
-              <p class="page-sub">Base de dados normalizada de clientes (deduplicada por NIF).</p>
-            </div>
-            <div class="filter-group">
-              <input id="clients-search" type="search" placeholder="Pesquisar empresa, NIF ou cidade...">
-              <button id="btn-new-client" type="button" class="btn-purple">+ Nova Entidade</button>
-            </div>
+            <h1>Gestão de Entidades</h1>
+          </div>
+          <div class="filter-bar">
+            <input id="clients-search" type="search" placeholder="Pesquisar entidade por nome ou NIF..." style="min-width:260px;">
+            <button id="btn-new-client" type="button" class="btn-dark">+ Nova Entidade</button>
           </div>
           <div tabindex="0" role="region" aria-labelledby="clients-caption" class="table-wrapper">
             <table class="data-table">
-              <caption id="clients-caption" class="visually-hidden">Entidades</caption>
-              <thead><tr><th>Código</th><th>Empresa</th><th>NIF</th><th>Localidade</th><th>Email</th><th>Telefone</th><th>Pagamento</th></tr></thead>
+              <caption id="clients-caption" class="visually-hidden">Gestão de Entidades</caption>
+              <thead><tr><th>Cód.</th><th>Empresa</th><th>Classe</th><th>Ranking</th><th>Categorias</th><th>NIF</th><th>Telefone</th><th>Ações</th></tr></thead>
               <tbody id="clients-tbody"></tbody>
             </table>
           </div>
@@ -422,23 +419,37 @@
     </div>
   </dialog>
 
-  <!-- NATIVE MODAL DIALOG: NOVA ENTIDADE -->
+  <!-- NATIVE MODAL DIALOG: NOVA / EDITAR ENTIDADE -->
   <dialog id="dlg-new-client" closedby="any" aria-labelledby="dlg-nc-title">
     <div class="dlg-header">
-      <div><h1 id="dlg-nc-title">Nova Entidade / Cliente</h1></div>
+      <div><h1 id="dlg-nc-title">Nova Entidade</h1></div>
       <form method="dialog"><button type="submit" value="close" class="dlg-close" aria-label="Fechar">✕</button></form>
     </div>
     <form id="form-new-client" class="dlg-body stack">
+      <input id="nc-id" type="hidden">
       <label class="field"><span>Nome da Empresa *</span><input id="nc-name" required autofocus></label>
       <div class="grid-2">
+        <label class="field"><span>Classe</span>
+          <select id="nc-class">
+            <option value="">—</option>
+            <option value="Cliente">Cliente</option>
+            <option value="Potencial">Potencial</option>
+            <option value="Parceiro">Parceiro</option>
+            <option value="Fornecedor">Fornecedor</option>
+          </select>
+        </label>
+        <label class="field"><span>Ranking (0–5)</span><input id="nc-rating" type="number" min="0" max="5" step="1"></label>
+      </div>
+      <label class="field"><span>Categorias (separadas por vírgula)</span><input id="nc-categories" placeholder="Construtora, Promotor..."></label>
+      <div class="grid-2">
         <label class="field"><span>NIF</span><input id="nc-nif"></label>
-        <label class="field"><span>Localidade</span><input id="nc-city"></label>
+        <label class="field"><span>Telefone</span><input id="nc-phone"></label>
       </div>
       <div class="grid-2">
         <label class="field"><span>Email</span><input id="nc-email" type="email"></label>
-        <label class="field"><span>Telefone</span><input id="nc-phone"></label>
+        <label class="field"><span>Localidade</span><input id="nc-city"></label>
       </div>
-      <button type="submit" class="btn-blue">Criar Entidade</button>
+      <button id="btn-save-client" type="submit" class="btn-blue">Guardar Entidade</button>
     </form>
   </dialog>
 

@@ -248,7 +248,17 @@ input, select { padding: 7px 11px; border: 1px solid #ced4da; border-radius: 6px
 .btn-purple:hover { background: #5a32a3; }
 .btn-purple-sm { background: var(--brand-purple); color: #fff; border: 0; padding: 7px 12px; border-radius: 6px; font-weight: 700; cursor: pointer; }
 .btn-blue { background: var(--brand-blue); color: #fff; border: 0; padding: 9px 14px; border-radius: 6px; font-weight: 700; cursor: pointer; }
+.btn-dark { background: var(--primary); color: #fff; border: 0; padding: 9px 16px; border-radius: 7px; font-weight: 700; font-size: 0.85rem; cursor: pointer; }
+.btn-dark:hover { background: #1a1d20; }
 .btn-dark-full { width: 100%; background: var(--primary); color: #fff; border: 0; padding: 10px; border-radius: 6px; font-weight: 700; cursor: pointer; }
+.icon-action { background: transparent; border: 0; padding: 4px; cursor: pointer; display: inline-flex; align-items: center; border-radius: 5px; }
+.icon-action .material-symbols-outlined { font-size: 19px; }
+.icon-edit { color: #2563eb; }
+.icon-edit:hover { background: #eff6ff; }
+.icon-del { color: #dc3545; }
+.icon-del:hover { background: #fee2e2; }
+.stars { color: #f59e0b; letter-spacing: 1px; font-size: 0.9rem; }
+.badge-classe { background: #22c55e; color: #fff; padding: 2px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; }
 .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid #ced4da; padding: 5px 10px; border-radius: 6px; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
 .btn-danger-sm { background: var(--danger-bg); color: var(--danger); border: 0; padding: 4px 8px; border-radius: 5px; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
 .alert-error { background: var(--danger-bg); color: var(--danger); padding: 8px 10px; border-radius: 6px; font-size: 0.84rem; margin: 0; }
