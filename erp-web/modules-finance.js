@@ -324,7 +324,7 @@ export function initFinanceAndAdminModules(supabase, coreState) {
     if (!sel) return;
     const { error } = await supabase.from("obras").update({ status: sel.value }).eq("id", sel.dataset.adminStatus);
     if (error) { alert("Erro ao mudar estado: " + error.message); return; }
-    await loadFinanceData();
+    await (coreState.refreshAll ? coreState.refreshAll() : loadFinanceData());
   });
 
   $("admin-kanban-board")?.addEventListener("click", async (e) => {
@@ -333,7 +333,7 @@ export function initFinanceAndAdminModules(supabase, coreState) {
       const [obraId, nextStatus] = advBtn.dataset.adminAdvance.split(":");
       const { error } = await supabase.from("obras").update({ status: nextStatus }).eq("id", obraId);
       if (error) { alert("Erro: " + error.message); return; }
-      await loadFinanceData();
+      await (coreState.refreshAll ? coreState.refreshAll() : loadFinanceData());
       return;
     }
     const invBtn = e.target.closest("[data-admin-invoice]");
@@ -396,7 +396,7 @@ export function initFinanceAndAdminModules(supabase, coreState) {
     });
     if (error) { alert("Erro: " + error.message); return; }
     $("dlg-new-invoice").close();
-    await loadFinanceData();
+    await (coreState.refreshAll ? coreState.refreshAll() : loadFinanceData());
   });
 
   // Mark Invoice Paid
@@ -408,7 +408,7 @@ export function initFinanceAndAdminModules(supabase, coreState) {
       paid_at: new Date().toISOString().slice(0, 10)
     }).eq("id", btn.dataset.payInv);
     if (error) { alert("Erro: " + error.message); return; }
-    await loadFinanceData();
+    await (coreState.refreshAll ? coreState.refreshAll() : loadFinanceData());
   });
 
   // New Expense modal + Google Drive Vault Upload

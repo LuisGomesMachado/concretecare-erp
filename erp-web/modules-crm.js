@@ -604,7 +604,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     }
     if (err) { alert("Erro ao guardar: " + err.message); return; }
     $("dlg-edit-pipe").close();
-    await loadCrmData();
+    await (coreState.refreshAll ? coreState.refreshAll() : loadCrmData());
   });
 
   function renderGuides() {
@@ -1194,12 +1194,29 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       supervisor_name: isPart ? null : ($("prj-sup-c").value.trim() || null),
       notes: $("prj-notes").value.trim() || null
     };
-    const { error } = editId
-      ? await supabase.from("processes").update(payload).eq("id", editId)
-      : await supabase.from("processes").insert([{ process_code: `PRJ-${Date.now().toString().slice(-5)}`, ...payload }]);
+    const newCode = `PRJ-${Date.now().toString().slice(-5)}`;
+    const { data: insertedRow, error } = editId
+      ? await supabase.from("processes").update(payload).eq("id", editId).select("id,process_code").single()
+      : await supabase.from("processes").insert([{ process_code: newCode, kanban_status: "Não Iniciadas", ...payload }]).select("id,process_code").single();
     if (error) { alert("Erro ao guardar processo: " + error.message); return; }
+
+    // On new Process: auto-create Google Drive Process folder via drive-vault Edge Function
+    if (!editId && insertedRow?.id) {
+      const folderName = `${insertedRow.process_code} - ${payload.name}`.replace(/[\/\\:*?"<>|]/g, " ").trim();
+      supabase.functions.invoke("drive-vault", {
+        body: { action: "ensure_folder", root: "processes", subPath: [folderName] }
+      }).then(({ data: fRes }) => {
+        if (fRes?.folder?.id) {
+          supabase.from("processes").update({
+            drive_folder_id: fRes.folder.id,
+            drive_folder_url: fRes.folder.webViewLink || `https://drive.google.com/drive/folders/${fRes.folder.id}`
+          }).eq("id", insertedRow.id).then(() => {});
+        }
+      }).catch(() => {});
+    }
+
     $("dlg-process").close();
-    await loadCrmData();
+    await (coreState.refreshAll ? coreState.refreshAll() : loadCrmData());
   });
 
   // Accessible Sortable Tables (modern-web-guidance: sortable-table)

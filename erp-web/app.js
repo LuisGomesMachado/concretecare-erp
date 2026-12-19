@@ -533,6 +533,7 @@ $("form-new-obra-manual")?.addEventListener("submit", async (e) => {
   await loadAllData();
 });
 
+state.refreshAll = loadAllData;
 const crmModules = initCrmAndWarehouseModules(supabase, state);
 const wave2dModules = initWave2dModules(supabase, state);
 const finModules = initFinanceAndAdminModules(supabase, state);
