@@ -18,3 +18,10 @@ CONCRETEcare_ERP_MASTER.txt
 node_modules/
 .wrangler/
 .dev.vars
+
+# Secrets & local ETL migration exports
+.env
+.env.*
+supabase/.env
+etl-export/
+google-service-account.json

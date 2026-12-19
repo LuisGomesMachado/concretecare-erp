@@ -6,10 +6,30 @@ import { getAllOutboxEvents, updateOutboxEvent } from "./db.js";
 
 const API_ENDPOINT = "/api/sync";
 
+// Wave 1 Feature Flag: append ?backend=supabase (or ?backend=gas) to URL to toggle backend per-device safely
+function getSelectedBackend() {
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    const fromUrl = (sp.get("backend") || "").toLowerCase();
+    if (fromUrl === "supabase" || fromUrl === "gas") {
+      localStorage.setItem("cc_terreno_backend", fromUrl);
+      return fromUrl;
+    }
+    return localStorage.getItem("cc_terreno_backend") || "";
+  } catch {
+    return "";
+  }
+}
+
+function backendHeaders(extra = {}) {
+  const b = getSelectedBackend();
+  return b ? { ...extra, "X-CC-Backend": b } : extra;
+}
+
 async function apiPost(body) {
   const res = await fetch(API_ENDPOINT, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: backendHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body)
   });
   if (!res.ok) {
@@ -20,7 +40,7 @@ async function apiPost(body) {
 
 async function apiGet(params) {
   const qs = new URLSearchParams(params).toString();
-  const res = await fetch(`${API_ENDPOINT}?${qs}`, { method: "GET" });
+  const res = await fetch(`${API_ENDPOINT}?${qs}`, { method: "GET", headers: backendHeaders() });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }

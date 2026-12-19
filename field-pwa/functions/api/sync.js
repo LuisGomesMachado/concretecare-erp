@@ -1,8 +1,20 @@
 // Cloudflare Pages Function: /api/sync
-// Proxies requests from the Field PWA to Google Apps Script (GAS) cleanly,
-// avoiding browser CORS issues on GAS 302 redirects and injecting FIELD_SYNC_SECRET server-side.
+// Routes to Supabase (when USE_SUPABASE=true or header X-CC-Backend: supabase)
+// or proxies cleanly to Google Apps Script (GAS) as fallback.
+
+import { handleSupabaseFieldSync } from "../../supabase-sync.js";
 
 const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q/exec";
+
+function shouldUseSupabase(request, env) {
+  const incomingUrl = new URL(request.url);
+  const reqBackend = (request.headers.get("X-CC-Backend") || incomingUrl.searchParams.get("backend") || "").toLowerCase();
+  return Boolean(
+    env?.SUPABASE_URL &&
+    env?.SUPABASE_SERVICE_ROLE_KEY &&
+    ((reqBackend === "supabase") || (reqBackend !== "gas" && String(env?.USE_SUPABASE || "").toLowerCase() === "true"))
+  );
+}
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -16,8 +28,13 @@ function jsonResponse(data, status = 200) {
 
 export async function onRequestGet({ request, env }) {
   try {
-    const gasBase = (env && env.GAS_WEBAPP_URL) ? env.GAS_WEBAPP_URL : DEFAULT_GAS_URL;
     const incomingUrl = new URL(request.url);
+    if (shouldUseSupabase(request, env)) {
+      const params = Object.fromEntries(incomingUrl.searchParams.entries());
+      const data = await handleSupabaseFieldSync(String(params.action || "").trim(), {}, params, env);
+      return jsonResponse(data, 200);
+    }
+    const gasBase = (env && env.GAS_WEBAPP_URL) ? env.GAS_WEBAPP_URL : DEFAULT_GAS_URL;
     const targetUrl = new URL(gasBase);
 
     incomingUrl.searchParams.forEach((value, key) => {
@@ -51,13 +68,20 @@ export async function onRequestGet({ request, env }) {
 
 export async function onRequestPost({ request, env }) {
   try {
-    const gasBase = (env && env.GAS_WEBAPP_URL) ? env.GAS_WEBAPP_URL : DEFAULT_GAS_URL;
     let body = {};
     try {
       body = await request.json();
     } catch {
       return jsonResponse({ ok: false, error: "INVALID_JSON", message: "Corpo JSON inválido." }, 400);
     }
+
+    if (shouldUseSupabase(request, env)) {
+      const params = Object.fromEntries(new URL(request.url).searchParams.entries());
+      const data = await handleSupabaseFieldSync(String(body.action || params.action || "").trim(), body, params, env);
+      return jsonResponse(data, 200);
+    }
+
+    const gasBase = (env && env.GAS_WEBAPP_URL) ? env.GAS_WEBAPP_URL : DEFAULT_GAS_URL;
 
     if (env && env.FIELD_SYNC_SECRET) {
       body.apiSecret = env.FIELD_SYNC_SECRET;
