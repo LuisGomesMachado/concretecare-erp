@@ -589,13 +589,15 @@ function renderObras() {
   if (jobs.length === 0) {
     listEl.innerHTML = `<p class="muted">Sem missões agendadas nesta categoria.</p>`;
   } else {
+    const leaderJobIds = new Set((state.bootstrap?.leaderJobs || []).map((lj) => String(lj.obraId || "").trim().toLowerCase()));
     listEl.innerHTML = jobs.map((j) => {
       const { label: locLabel, mapsUrl } = parseLocationAndMapsUrl(j);
+      const isLeaderOnJob = (j.obraId && leaderJobIds.has(String(j.obraId).trim().toLowerCase())) || j.papel === "Líder de Equipa";
       return `
       <div class="item-card">
         <div class="item-card-head">
           <h3 class="item-title">${escapeHtml(j.obraId ? `${j.obraId} — ${j.projeto}` : j.projeto)}</h3>
-          <span class="badge badge-info">${escapeHtml(j.papel || "Operacional")}</span>
+          ${isLeaderOnJob ? `<span class="badge badge-warn">⭐ Líder de Equipa</span>` : ""}
         </div>
         ${(locLabel || mapsUrl) ? `
           <div class="location-row">
