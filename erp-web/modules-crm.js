@@ -13,35 +13,74 @@ const fmtDate = (iso) => {
   } catch { return String(iso).slice(0, 10); }
 };
 
-const PIPE_COLS = [
-  { key: "estudo",   title: "Em Estudo / Rascunho", color: "#6c757d", statuses: ["aguardar_proposta", "rascunho", "em_estudo_comercial", "aguardar_aprovacao"] },
-  { key: "enviada",  title: "Enviadas",             color: "#0056b3", statuses: ["enviada"] },
-  { key: "eminente", title: "Eminentes",            color: "#f59e0b", statuses: ["eminente"] },
-  { key: "adjud",    title: "Adjudicadas",          color: "#16a34a", statuses: ["adjudicada"] }
+const ORC_COLS = [
+  { id: "Não Iniciadas",        title: "Não Iniciadas",                color: "#6c757d" },
+  { id: "Em Estudo orçamental", title: "Em Estudo Orçamental",         color: "#17a2b8" },
+  { id: "Em Revisão",           title: "Em Revisão",                   color: "#6f42c1" },
+  { id: "Em Aprovação Interna", title: "A aguardar Aprovação Interna", color: "#fd7e14" },
+  { id: "Aprovados",            title: "Aprovados",                    color: "#28a745" }
 ];
+
+const COM_COLS = [
+  { id: "A aguardar proposta", title: "A aguardar Proposta", color: "#6f42c1" },
+  { id: "Em Estudo Comercial", title: "Em Estudo Comercial", color: "#17a2b8" },
+  { id: "Enviadas",            title: "Enviadas",            color: "#0d6efd" },
+  { id: "Eminentes",           title: "Eminentes",           color: "#ffc107" },
+  { id: "Adjudicadas",         title: "Adjudicadas",         color: "#28a745" },
+  { id: "Rejeitadas",          title: "Rejeitadas",          color: "#dc3545" }
+];
+
+const QUOTE_STATUS_TO_STAGE = {
+  nao_iniciada: "Não Iniciadas",
+  em_estudo: "Em Estudo orçamental",
+  em_revisao: "Em Revisão",
+  pendente_aprovacao: "Em Aprovação Interna",
+  aprovado_tecnico: "Aprovados"
+};
+const STAGE_TO_QUOTE_STATUS = {
+  "Não Iniciadas": "nao_iniciada",
+  "Em Estudo orçamental": "em_estudo",
+  "Em Revisão": "em_revisao",
+  "Em Aprovação Interna": "pendente_aprovacao",
+  "Aprovados": "aprovado_tecnico"
+};
+const STAGE_TO_PROP_STATUS = {
+  "A aguardar proposta": "aguardar_proposta",
+  "Em Estudo Comercial": "em_estudo_comercial",
+  "Enviadas": "enviada",
+  "Eminentes": "eminente",
+  "Adjudicadas": "adjudicada",
+  "Rejeitadas": "rejeitada"
+};
+const normKey = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 
 export function initCrmAndWarehouseModules(supabase, coreState) {
   const mod = {
     clients: [],
     contacts: [],
     processes: [],
+    quotes: [],
     proposals: [],
     guides: [],
+    activePipeTab: "comercial",
+    groupedPipe: [],
     loaded: false
   };
 
   async function loadCrmData() {
-    const [clRes, cnRes, prRes, propRes, gdRes] = await Promise.all([
+    const [clRes, cnRes, prRes, qRes, propRes, gdRes] = await Promise.all([
       supabase.from("clients").select("id,client_code,internal_number,name,client_class,rating,categories,nif,city,email,phone,default_payment_terms").order("internal_number", { ascending: true, nullsFirst: false }).order("name"),
       supabase.from("contacts").select("id,contact_code,client_id,full_name,job_role,email,phone,rating,clients(name)").order("full_name"),
-      supabase.from("processes").select("id,process_code,client_id,name,phase,priority,city,is_urgent,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
-      supabase.from("proposals").select("id,proposal_code,proposal_name,status,total_value,updated_at,processes(process_code,name,clients(name))").order("updated_at", { ascending: false }).limit(350),
+      supabase.from("processes").select("id,process_code,client_id,name,phase,kanban_status,priority,city,is_urgent,is_suspended,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
+      supabase.from("quotes").select("id,quote_code,quote_name,status,total_pvp,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(350),
+      supabase.from("proposals").select("id,proposal_code,proposal_name,status,kanban_stage,total_value,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(400),
       supabase.from("transport_guides").select("id,guide_code,status,dispatched_at,dispatched_by_name,received_by_name,origin:locations!transport_guides_origin_location_id_fkey(name),dest:locations!transport_guides_destination_location_id_fkey(name)").order("dispatched_at", { ascending: false }).limit(150)
     ]);
 
     mod.clients = clRes.data || [];
     mod.contacts = cnRes.data || [];
     mod.processes = prRes.data || [];
+    mod.quotes = qRes.data || [];
     mod.proposals = propRes.data || [];
     mod.guides = gdRes.data || [];
     mod.loaded = true;
@@ -56,7 +95,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
 
   function renderDashboard() {
     const activeObras = (coreState.obras || []).filter((o) => !["concluida", "pago", "cancelada"].includes(o.status));
-    const openProps = mod.proposals.filter((p) => ["enviada", "eminente", "em_estudo_comercial", "aguardar_aprovacao"].includes(p.status));
+    const openProps = mod.proposals.filter((p) => p.kanban_stage && ["Enviadas", "Eminentes", "Em Estudo Comercial", "A aguardar proposta"].includes(p.kanban_stage));
     const openPipeVal = openProps.reduce((s, p) => s + Number(p.total_value || 0), 0);
     const inTransit = mod.guides.filter((g) => g.status === "em_transito").length;
 
@@ -145,38 +184,416 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     </tr>`).join("") || `<tr><td colspan="6" class="muted">Sem processos encontrados.</td></tr>`;
   }
 
+  function buildRawPipelineCards() {
+    const obras = coreState.obras || [];
+    const inProdSet = new Set();
+    const conclSet = new Set();
+    for (const o of obras) {
+      const st = String(o.status || "").toLowerCase();
+      const proj = normKey(o.project_name);
+      const code = String(o.obra_code || "").trim();
+      const isAdj = st === "adjudicada" || st === "fatura_inicial";
+      const isDone = st === "concluida" || st === "pago";
+      const isCancelled = st === "cancelada";
+      if (!isAdj && !isCancelled) {
+        if (proj) inProdSet.add(proj);
+        if (code) inProdSet.add(code);
+      }
+      if (isDone) {
+        if (proj) conclSet.add(proj);
+        if (code) conclSet.add(code);
+      }
+    }
+
+    const cards = [];
+    const activeProjects = new Set();
+
+    // 1. Commercial cards (proposals with active kanban_stage)
+    for (const p of mod.proposals) {
+      if (!p.kanban_stage) continue;
+      const proj = p.project_name || p.processes?.name || p.proposal_name || p.proposal_code;
+      const cli = p.clients?.name || p.processes?.clients?.name || "Sem cliente";
+      const city = p.city || p.processes?.city || "";
+      const projNorm = normKey(proj);
+      if (p.processes?.process_code) activeProjects.add(p.processes.process_code);
+      if (projNorm) activeProjects.add(projNorm);
+      cards.push({
+        id: p.id,
+        kind: "proposal",
+        pc: p.proposal_code,
+        projeto: proj,
+        nomeProposta: p.proposal_name || "",
+        cliente: cli,
+        localidade: city,
+        estado: p.kanban_stage,
+        valor: Number(p.total_value || 0),
+        priority: p.priority || p.processes?.priority || "P2",
+        slaDate: p.sla_start_date || "",
+        urgente: Boolean(p.is_urgent),
+        suspenso: Boolean(p.is_suspended),
+        acao: p.action_note || "",
+        comentario: p.notes || "",
+        inProduction: inProdSet.has(projNorm),
+        isConcluida: conclSet.has(projNorm)
+      });
+    }
+
+    // 2. Orçamentação cards from quotes (only quotes explicitly in active quoting stages)
+    for (const q of mod.quotes) {
+      const stage = QUOTE_STATUS_TO_STAGE[q.status];
+      if (!stage) continue;
+      // Only show quotes synced from Pipeline (have project_name or non-aprovado active stage)
+      if (stage === "Aprovados" && !q.project_name) continue;
+      const proj = q.project_name || q.processes?.name || q.quote_name || q.quote_code;
+      const cli = q.clients?.name || q.processes?.clients?.name || "Sem cliente";
+      const city = q.city || q.processes?.city || "";
+      const projNorm = normKey(proj);
+      if (q.processes?.process_code) activeProjects.add(q.processes.process_code);
+      if (projNorm) activeProjects.add(projNorm);
+      cards.push({
+        id: q.id,
+        kind: "quote",
+        pc: q.quote_code,
+        projeto: proj,
+        nomeProposta: q.quote_name || "",
+        cliente: cli,
+        localidade: city,
+        estado: stage,
+        valor: Number(q.total_pvp || 0),
+        priority: q.priority || q.processes?.priority || "P2",
+        slaDate: q.sla_start_date || "",
+        urgente: Boolean(q.is_urgent),
+        suspenso: Boolean(q.is_suspended),
+        acao: q.action_note || "",
+        comentario: q.notes || "",
+        inProduction: false,
+        isConcluida: false
+      });
+    }
+
+    // 3. Ghost cards from DB-Projetos (processes in Orçamentação stages without a quote/proposal yet)
+    const orcStageSet = new Set(ORC_COLS.map((c) => c.id));
+    for (const pr of mod.processes) {
+      const ks = pr.kanban_status;
+      if (!ks || !orcStageSet.has(ks)) continue;
+      const projNorm = normKey(pr.name);
+      if (activeProjects.has(pr.process_code) || activeProjects.has(projNorm)) continue;
+      cards.push({
+        id: pr.id,
+        kind: "process",
+        pc: pr.process_code,
+        projeto: pr.name,
+        nomeProposta: "",
+        cliente: pr.clients?.name || "Sem cliente",
+        localidade: pr.city || "",
+        estado: ks,
+        valor: 0,
+        priority: pr.priority || "P2",
+        slaDate: pr.created_at ? String(pr.created_at).slice(0, 10) : "",
+        urgente: Boolean(pr.is_urgent),
+        suspenso: Boolean(pr.is_suspended),
+        acao: "",
+        comentario: "",
+        inProduction: false,
+        isConcluida: false
+      });
+    }
+    return cards;
+  }
+
+  function groupPipelineCards(rawCards) {
+    const grouped = [];
+    const map = {};
+    for (const card of rawCards) {
+      const projKey = normKey(card.projeto) || normKey(card.pc);
+      const colKey = String(card.estado || "").trim();
+      const gKey = `${colKey}__${projKey}`;
+      if (!map[gKey]) {
+        map[gKey] = {
+          groupKey: gKey,
+          projeto: card.projeto,
+          cliente: card.cliente,
+          localidade: card.localidade,
+          estado: colKey,
+          valor: card.valor,
+          priority: card.priority,
+          slaDate: card.slaDate,
+          urgente: card.urgente,
+          suspenso: card.suspenso,
+          inProduction: card.inProduction,
+          isConcluida: card.isConcluida,
+          pc: card.pc,
+          items: [card]
+        };
+        grouped.push(map[gKey]);
+      } else {
+        const m = map[gKey];
+        m.items.push(card);
+        if (card.valor > m.valor) {
+          m.valor = card.valor;
+          m.cliente = card.cliente;
+          m.pc = card.pc;
+        }
+        if (card.urgente) m.urgente = true;
+        if (card.suspenso) m.suspenso = true;
+        if (!m.localidade && card.localidade) m.localidade = card.localidade;
+        if (!m.slaDate && card.slaDate) m.slaDate = card.slaDate;
+        if (card.inProduction) m.inProduction = true;
+        if (card.isConcluida) m.isConcluida = true;
+      }
+    }
+    return grouped;
+  }
+
   function renderPipeline() {
     const q = ($("pipeline-search")?.value || "").trim().toLowerCase();
-    const rows = mod.proposals.filter((p) => {
+    const raw = buildRawPipelineCards().filter((c) => {
       if (!q) return true;
-      return `${p.proposal_code} ${p.proposal_name || ""} ${p.processes?.name || ""} ${p.processes?.clients?.name || ""}`.toLowerCase().includes(q);
+      return `${c.pc} ${c.projeto} ${c.cliente} ${c.localidade}`.toLowerCase().includes(q);
+    });
+    const grouped = groupPipelineCards(raw);
+    mod.groupedPipe = grouped;
+
+    const prioWeight = (p) => (p === "P1" ? 1 : p === "P2" ? 2 : p === "P3" ? 3 : p === "P0" ? 4 : 5);
+    const filterCol = (colId, tab) => grouped.filter((x) => {
+      if (colId === "Aprovados" && tab === "orcamentacao") {
+        if (x.items.some((it) => String(it.pc || "").startsWith("PC-"))) return false;
+        return x.estado === "Aprovados";
+      }
+      if (colId === "Adjudicadas" && tab === "comercial") {
+        if (x.isConcluida || x.inProduction) return false;
+        return x.estado === "Adjudicadas";
+      }
+      if (colId === "A aguardar proposta" && tab === "comercial") {
+        return x.estado === "A aguardar proposta" || x.estado === "Aprovados";
+      }
+      return x.estado === colId;
     });
 
-    $("pipeline-kanban").innerHTML = PIPE_COLS.map((col) => {
-      const cards = rows.filter((p) => col.statuses.includes(p.status));
-      const sum = cards.reduce((s, p) => s + Number(p.total_value || 0), 0);
-      const html = cards.slice(0, 60).map((p) => `
-        <article class="obra-card">
-          <span class="obra-code-pill">${esc(p.proposal_code)}</span>
-          <p class="obra-client" title="${esc(p.processes?.clients?.name || "")}">${esc(p.processes?.clients?.name || "Sem cliente")}</p>
-          <h3 class="obra-title" title="${esc(p.proposal_name || p.processes?.name || "")}">${esc(p.proposal_name || p.processes?.name || p.proposal_code)}</h3>
-          <div class="obra-meta">
-            <strong style="color:#15803d;">${fmtEur(p.total_value)}</strong>
-            <span class="obra-meta-date">${fmtDate(p.updated_at)}</span>
-          </div>
-        </article>
-      `).join("");
+    // Update tab badge counts
+    const orcTotal = ORC_COLS.reduce((s, c) => s + filterCol(c.id, "orcamentacao").length, 0);
+    const comTotal = COM_COLS.reduce((s, c) => s + filterCol(c.id, "comercial").length, 0);
+    if ($("badge-orcamentacao")) $("badge-orcamentacao").textContent = String(orcTotal);
+    if ($("badge-comercial")) $("badge-comercial").textContent = String(comTotal);
+
+    const cols = mod.activePipeTab === "orcamentacao" ? ORC_COLS : COM_COLS;
+    const today = new Date();
+
+    $("pipeline-kanban").innerHTML = cols.map((col) => {
+      const cards = filterCol(col.id, mod.activePipeTab).sort((a, b) => {
+        if (a.suspenso !== b.suspenso) return a.suspenso ? 1 : -1;
+        if (a.urgente !== b.urgente) return a.urgente ? -1 : 1;
+        const pw = prioWeight(a.priority) - prioWeight(b.priority);
+        if (pw !== 0) return pw;
+        return (b.valor || 0) - (a.valor || 0);
+      });
+
+      const sum = cards.reduce((s, x) => s + Number(x.valor || 0), 0);
+
+      const html = cards.slice(0, 80).map((x) => {
+        let slaHtml = "";
+        let bgStyle = "";
+        if (x.slaDate && !x.urgente && !x.suspenso) {
+          const sd = new Date(x.slaDate);
+          if (!isNaN(sd.getTime())) {
+            const days = Math.max(0, Math.floor((today - sd) / 86400000));
+            const maxOrc = x.priority === "P1" ? 4 : x.priority === "P3" ? 12 : 8;
+            const maxCom = x.priority === "P1" ? 3 : x.priority === "P3" ? 9 : 6;
+            const limit = mod.activePipeTab === "orcamentacao" ? maxOrc : maxOrc + maxCom;
+            if (days >= limit) {
+              slaHtml = `<span class="pipe-sla pipe-sla-late">SLA: 🔴 Atrasado (${days}d)</span>`;
+              bgStyle = "background:#fff5f5;";
+            } else if (days >= Math.floor(limit * 0.75)) {
+              slaHtml = `<span class="pipe-sla pipe-sla-risk">SLA: 🟡 Risco (${days}d)</span>`;
+              bgStyle = "background:#fffbeb;";
+            } else {
+              slaHtml = `<span class="pipe-sla pipe-sla-ok">SLA: 🟢 No Prazo (${days}d)</span>`;
+              bgStyle = "background:#f4fdf8;";
+            }
+          }
+        }
+        const statusFlag = x.suspenso
+          ? `<span class="badge badge-neutral">⏸️ SUSPENSO</span>`
+          : x.urgente
+          ? `<span class="badge badge-danger">🚨 URGENTE</span>`
+          : "";
+        const isStack = x.items.length > 1;
+        const pcShort = String(x.pc || "").split(" - ")[0].trim();
+        const cardCls = `pipe-card ${isStack ? "pipe-card-stack" : ""} ${x.urgente ? "pipe-card-urgent" : ""} ${x.suspenso ? "pipe-card-suspended" : ""}`;
+        const primary = x.items[0];
+
+        return `
+          <article class="${cardCls}" style="--col-color:${col.color};${bgStyle}" ${isStack ? `data-open-stack="${esc(x.groupKey)}"` : ""}>
+            <div class="pipe-card-top">
+              ${statusFlag || slaHtml}
+              <span class="pipe-prio pipe-prio-${esc(x.priority)}">${esc(x.priority)}</span>
+            </div>
+            <h3 class="pipe-title" title="${esc(x.projeto)}">${esc(x.projeto)}</h3>
+            <p class="pipe-client" title="${esc(x.cliente)}">
+              <span class="material-symbols-outlined">person</span>
+              <span>${esc(x.cliente)}</span>
+            </p>
+            ${isStack ? `<div style="font-size:11px;font-weight:700;color:#0056b3;">⇄ ${x.items.length} Propostas</div>` : ""}
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              ${x.valor > 0 ? `<span class="pipe-val">${fmtEur(x.valor)}</span>` : `<span></span>`}
+              ${x.localidade ? `<span class="pipe-loc"><span class="material-symbols-outlined">location_on</span>${esc(x.localidade)}</span>` : ""}
+            </div>
+            <div class="pipe-foot">
+              <span class="pipe-pc-pill">${isStack ? `${x.items.length} Propostas` : esc(pcShort)}</span>
+              ${isStack
+                ? `<button type="button" class="pipe-edit-btn" data-open-stack="${esc(x.groupKey)}">VER TODAS</button>`
+                : `<button type="button" class="pipe-edit-btn" data-edit-pipe="${esc(primary.kind)}:${esc(primary.id)}">✎ EDITAR</button>`}
+            </div>
+          </article>`;
+      }).join("");
 
       return `<section class="kanban-col" style="--col-color:${col.color}">
         <header class="kanban-col-head">
-          <span>${col.title}</span>
-          <span class="kanban-col-count">(${cards.length})</span>
+          <span>${col.title} <span class="kanban-col-count">(${cards.length})</span></span>
+          <span class="pipe-col-sum">${fmtEur(sum)}</span>
         </header>
-        <p class="muted" style="margin:0 0 8px 4px;font-weight:700;">${fmtEur(sum)}</p>
-        <div class="kanban-cards">${html}</div>
+        <div class="kanban-cards">${html || `<p class="muted" style="font-size:12px;padding:8px 4px;">Sem cartões.</p>`}</div>
       </section>`;
     }).join("");
   }
+
+  function openPipeEditModal(kind, id) {
+    const raw = buildRawPipelineCards();
+    const card = raw.find((c) => c.kind === kind && c.id === id);
+    if (!card) return;
+    $("dlg-ep-title").textContent = `Editar — ${card.pc}`;
+    $("ep-id").value = card.id;
+    $("ep-kind").value = card.kind;
+    $("ep-project").value = card.projeto || "";
+    $("ep-stage").value = card.estado || "Enviadas";
+    $("ep-priority").value = card.priority || "P2";
+    $("ep-value").value = card.valor || 0;
+    $("ep-city").value = card.localidade || "";
+    $("ep-sla").value = card.slaDate || "";
+    $("ep-urgent").checked = Boolean(card.urgente);
+    $("ep-suspended").checked = Boolean(card.suspenso);
+    $("ep-action").value = card.acao || "";
+    $("ep-notes").value = card.comentario || "";
+    $("dlg-edit-pipe").showModal();
+  }
+
+  function openBiddingStackModal(groupKey) {
+    const master = mod.groupedPipe.find((g) => g.groupKey === groupKey);
+    if (!master) return;
+    $("dlg-bid-title").textContent = master.projeto;
+    $("dlg-bid-sub").textContent = `${master.items.length} Propostas em "${master.estado}"`;
+    $("dlg-bid-cards").innerHTML = master.items.map((it) => `
+      <div class="bidding-card">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span class="pipe-pc-pill">${esc(String(it.pc || "").split(" - ")[0])}</span>
+            <span class="pipe-prio pipe-prio-${esc(it.priority)}">${esc(it.priority)}</span>
+          </div>
+          <strong style="display:block;font-size:0.9rem;color:#1e293b;">${esc(it.cliente)}</strong>
+          ${it.nomeProposta ? `<div class="muted" style="font-size:0.78rem;margin-top:4px;">${esc(it.nomeProposta)}</div>` : ""}
+        </div>
+        <div>
+          <div class="pipe-val" style="font-size:1rem;margin:8px 0;">${fmtEur(it.valor)}</div>
+          <button type="button" class="btn-secondary" style="width:100%;" data-bid-edit="${esc(it.kind)}:${esc(it.id)}">Ver / Editar Proposta</button>
+        </div>
+      </div>
+    `).join("");
+    $("dlg-bidding").showModal();
+  }
+
+  // Pipeline tab switching, refresh & clean Adjudicadas
+  document.querySelectorAll("[data-pipe-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      mod.activePipeTab = btn.dataset.pipeTab;
+      const bOrc = $("btn-pipe-orcamentacao");
+      const bCom = $("btn-pipe-comercial");
+      bOrc.className = "pipe-tab" + (mod.activePipeTab === "orcamentacao" ? " active-orc" : "");
+      bOrc.setAttribute("aria-selected", String(mod.activePipeTab === "orcamentacao"));
+      bCom.className = "pipe-tab" + (mod.activePipeTab === "comercial" ? " active-com" : "");
+      bCom.setAttribute("aria-selected", String(mod.activePipeTab === "comercial"));
+      renderPipeline();
+    });
+  });
+
+  $("btn-pipe-refresh")?.addEventListener("click", () => loadCrmData());
+  $("btn-pipe-clean")?.addEventListener("click", async () => {
+    const raw = buildRawPipelineCards().filter((c) => c.kind === "proposal" && c.estado === "Adjudicadas" && (c.inProduction || c.isConcluida));
+    if (!raw.length) {
+      alert("Nenhuma proposta adjudicada em produção pendente de limpeza.");
+      return;
+    }
+    for (const c of raw) {
+      await supabase.from("proposals").update({ kanban_stage: null }).eq("id", c.id);
+    }
+    await loadCrmData();
+  });
+
+  $("pipeline-kanban")?.addEventListener("click", (e) => {
+    const editBtn = e.target.closest("[data-edit-pipe]");
+    if (editBtn) {
+      e.stopPropagation();
+      const [kind, id] = editBtn.dataset.editPipe.split(":");
+      openPipeEditModal(kind, id);
+      return;
+    }
+    const stackEl = e.target.closest("[data-open-stack]");
+    if (stackEl) {
+      openBiddingStackModal(stackEl.dataset.openStack);
+    }
+  });
+
+  $("dlg-bid-cards")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-bid-edit]");
+    if (!btn) return;
+    $("dlg-bidding").close();
+    const [kind, id] = btn.dataset.bidEdit.split(":");
+    openPipeEditModal(kind, id);
+  });
+
+  $("form-edit-pipe")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = $("ep-id").value;
+    const kind = $("ep-kind").value;
+    const stage = $("ep-stage").value;
+    const common = {
+      project_name: $("ep-project").value.trim(),
+      priority: $("ep-priority").value,
+      city: $("ep-city").value.trim() || null,
+      sla_start_date: $("ep-sla").value || null,
+      is_urgent: $("ep-urgent").checked,
+      is_suspended: $("ep-suspended").checked,
+      action_note: $("ep-action").value.trim() || null,
+      notes: $("ep-notes").value.trim() || null
+    };
+    const val = Number($("ep-value").value || 0);
+    let err;
+    if (kind === "proposal") {
+      ({ error: err } = await supabase.from("proposals").update({
+        ...common,
+        kanban_stage: stage,
+        status: STAGE_TO_PROP_STATUS[stage] || "em_estudo_comercial",
+        total_value: val
+      }).eq("id", id));
+    } else if (kind === "quote") {
+      ({ error: err } = await supabase.from("quotes").update({
+        ...common,
+        status: STAGE_TO_QUOTE_STATUS[stage] || "em_estudo",
+        total_pvp: val
+      }).eq("id", id));
+    } else if (kind === "process") {
+      ({ error: err } = await supabase.from("processes").update({
+        name: common.project_name,
+        kanban_status: stage,
+        priority: common.priority,
+        city: common.city,
+        is_urgent: common.is_urgent,
+        is_suspended: common.is_suspended
+      }).eq("id", id));
+    }
+    if (err) { alert("Erro ao guardar: " + err.message); return; }
+    $("dlg-edit-pipe").close();
+    await loadCrmData();
+  });
 
   function renderGuides() {
     const q = ($("guides-search")?.value || "").trim().toLowerCase();

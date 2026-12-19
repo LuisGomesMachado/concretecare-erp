@@ -351,10 +351,24 @@
           <div class="page-head">
             <div>
               <h1>Pipeline Comercial</h1>
-              <p class="page-sub">Propostas comerciais em tempo real (sem cartões órfãos — fonte única de verdade).</p>
+              <p class="page-sub">Gestão de orçamentação, propostas e adjudicações.</p>
             </div>
-            <input id="pipeline-search" type="search" placeholder="Pesquisar PC, projeto ou cliente...">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <input id="pipeline-search" type="search" placeholder="Pesquisar PC, projeto ou cliente...">
+              <button type="button" id="btn-pipe-clean" class="btn-danger-solid"><span class="material-symbols-outlined">cleaning_services</span> Limpar "Adjudicadas"</button>
+              <button type="button" id="btn-pipe-refresh" class="btn-secondary"><span class="material-symbols-outlined">sync</span> Atualizar</button>
+            </div>
           </div>
+
+          <div class="pipe-tabs" role="tablist" aria-label="Pipelines">
+            <button type="button" role="tab" id="btn-pipe-orcamentacao" class="pipe-tab" aria-selected="false" data-pipe-tab="orcamentacao">
+              Pipeline Orçamentação <span id="badge-orcamentacao" class="pipe-tab-count">0</span>
+            </button>
+            <button type="button" role="tab" id="btn-pipe-comercial" class="pipe-tab active-com" aria-selected="true" data-pipe-tab="comercial">
+              Pipeline Comercial <span id="badge-comercial" class="pipe-tab-count">0</span>
+            </button>
+          </div>
+
           <div id="pipeline-kanban" class="kanban-board"></div>
         </section>
 
@@ -531,6 +545,79 @@
         </label>
       </div>
       <button type="submit" class="btn-blue">Guardar Processo</button>
+    </form>
+  </dialog>
+
+  <!-- MODAL: BIDDING / MULTI-PROPOSAL STACK -->
+  <dialog id="dlg-bidding" class="modal" style="max-width:760px;">
+    <header class="modal-head">
+      <div>
+        <h3 id="dlg-bid-title">Propostas do Projeto</h3>
+        <p id="dlg-bid-sub" class="muted" style="margin:2px 0 0;font-size:12px;"></p>
+      </div>
+      <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+    </header>
+    <div id="dlg-bid-cards" class="modal-body bidding-grid"></div>
+  </dialog>
+
+  <!-- MODAL: EDIT PIPELINE CARD -->
+  <dialog id="dlg-edit-pipe" class="modal">
+    <form id="form-edit-pipe" method="dialog">
+      <header class="modal-head">
+        <h3 id="dlg-ep-title">Editar Cartão Pipeline</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <input type="hidden" id="ep-id">
+        <input type="hidden" id="ep-kind">
+        <label>Projeto<input id="ep-project" type="text" required></label>
+        <div class="grid-2">
+          <label>Fase / Coluna
+            <select id="ep-stage">
+              <optgroup label="Pipeline Orçamentação">
+                <option value="Não Iniciadas">Não Iniciadas</option>
+                <option value="Em Estudo orçamental">Em Estudo Orçamental</option>
+                <option value="Em Revisão">Em Revisão</option>
+                <option value="Em Aprovação Interna">A aguardar Aprovação Interna</option>
+                <option value="Aprovados">Aprovados</option>
+              </optgroup>
+              <optgroup label="Pipeline Comercial">
+                <option value="A aguardar proposta">A aguardar Proposta</option>
+                <option value="Em Estudo Comercial">Em Estudo Comercial</option>
+                <option value="Enviadas">Enviadas</option>
+                <option value="Eminentes">Eminentes</option>
+                <option value="Adjudicadas">Adjudicadas</option>
+                <option value="Rejeitadas">Rejeitadas</option>
+              </optgroup>
+            </select>
+          </label>
+          <label>Prioridade
+            <select id="ep-priority">
+              <option value="P1">P1 — Alta</option>
+              <option value="P2">P2 — Média</option>
+              <option value="P3">P3 — Baixa</option>
+              <option value="P0">P0 — Especial</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>Valor (€)<input id="ep-value" type="number" step="0.01" min="0"></label>
+          <label>Localidade<input id="ep-city" type="text"></label>
+        </div>
+        <div class="grid-2">
+          <label>Data Contacto (SLA)<input id="ep-sla" type="date"></label>
+          <div style="display:flex;gap:14px;align-items:center;padding-top:18px;">
+            <label style="flex-direction:row;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="ep-urgent" type="checkbox"> 🚨 Urgente</label>
+            <label style="flex-direction:row;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="ep-suspended" type="checkbox"> ⏸️ Suspenso</label>
+          </div>
+        </div>
+        <label>Próxima Ação<input id="ep-action" type="text"></label>
+        <label>Comentário / Notas<textarea id="ep-notes" rows="2" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font:inherit;"></textarea></label>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-primary">Guardar Alterações</button>
+      </footer>
     </form>
   </dialog>
 
