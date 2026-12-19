@@ -1,21 +1,32 @@
-// ConcreteCare ERP — Wave 2A Standalone Web App (Supabase Auth + Live RLS Queries)
+// ConcreteCare ERP — Wave 2A Standalone Web App (Exact GAS Kanban Identity + Live Supabase)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
 
+const KANBAN_COLS = [
+  { key: "prep", title: "1. Em preparação", color: "#6c757d", statuses: ["adjudicada", "auto_inicial", "fatura_inicial", "em_preparacao"] },
+  { key: "plan", title: "2. Planeado",      color: "#0d9488", statuses: ["planeada"] },
+  { key: "exec", title: "3. Em Execução",   color: "#0056b3", statuses: ["em_execucao", "autos_e_entregas"] },
+  { key: "tpe",  title: "4. Termo p/ Executar", color: "#f97316", statuses: ["termo_entrega_pendente"] },
+  { key: "tenv", title: "5. Termo Enviado", color: "#7c3aed", statuses: ["termo_entrega_enviado", "faturas_por_emitir", "faturado_aguarda_pagamento", "faturado_vencido"] },
+  { key: "tass", title: "6. Termo Assinado", color: "#16a34a", statuses: ["termo_entrega_assinado"] }
+];
+
 const state = {
   user: null,
   employee: null,
   employees: [],
+  zonesLookup: [],
   obras: [],
   allocations: [],
   zones: [],
   punches: [],
   diarios: [],
   stock: [],
-  activeObraId: null
+  activeObraId: null,
+  listView: false
 };
 
 const esc = (s) => String(s ?? "")
@@ -25,15 +36,14 @@ const fmtDateTime = (iso) => {
   if (!iso) return "—";
   try {
     return new Intl.DateTimeFormat("pt-PT", {
-      timeZone: "Europe/Lisbon", day: "2-digit", month: "2-digit", year: "numeric",
-      hour: "2-digit", minute: "2-digit"
+      timeZone: "Europe/Lisbon", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"
     }).format(new Date(iso));
   } catch { return iso; }
 };
 
 const statusBadge = (st) => {
   const s = String(st || "");
-  if (["concluida", "pago", "valido", "remoto_sede"].includes(s)) return `<span class="badge badge-ok">${esc(s)}</span>`;
+  if (["concluida", "pago", "valido", "remoto_sede", "termo_entrega_assinado"].includes(s)) return `<span class="badge badge-ok">${esc(s)}</span>`;
   if (["em_execucao", "planeada", "em_preparacao", "obra_sem_gps"].includes(s)) return `<span class="badge badge-warn">${esc(s)}</span>`;
   if (["fora_do_raio", "sem_sinal_gps", "faturado_vencido", "cancelada"].includes(s)) return `<span class="badge badge-danger">${esc(s)}</span>`;
   return `<span class="badge badge-neutral">${esc(s)}</span>`;
@@ -45,13 +55,10 @@ const statusBadge = (st) => {
 
 async function initAuth() {
   const { data: { session } } = await supabase.auth.getSession();
-  if (session?.user) {
-    await enterErp(session.user);
-  }
+  if (session?.user) await enterErp(session.user);
   supabase.auth.onAuthStateChange(async (_evt, sess) => {
-    if (sess?.user && !state.user) {
-      await enterErp(sess.user);
-    } else if (!sess) {
+    if (sess?.user && !state.user) await enterErp(sess.user);
+    else if (!sess) {
       state.user = null;
       $("app-shell").hidden = true;
       $("view-login").hidden = false;
@@ -81,29 +88,20 @@ $("login-form").addEventListener("submit", async (e) => {
   }
 });
 
-$("btn-logout").addEventListener("click", async () => {
-  await supabase.auth.signOut();
-});
+$("btn-logout").addEventListener("click", async () => { await supabase.auth.signOut(); });
 
 async function enterErp(user) {
   state.user = user;
-  const { data: emps } = await supabase
-    .from("employees")
-    .select("id,full_name,app_role")
-    .eq("auth_user_id", user.id)
-    .limit(1);
+  const { data: emps } = await supabase.from("employees").select("id,full_name,app_role").eq("auth_user_id", user.id).limit(1);
   state.employee = emps?.[0] || null;
-
-  $("sidebar-user").textContent = state.employee
-    ? `${state.employee.full_name} (${state.employee.app_role})`
-    : user.email;
+  $("topbar-user").textContent = state.employee ? `👤 ${state.employee.full_name}` : `👤 ${user.email}`;
   $("view-login").hidden = true;
   $("app-shell").hidden = false;
   await loadAllData();
 }
 
 // =============================================================================
-// 2. DATA LOADING (PARALLEL RLS-PROTECTED QUERIES)
+// 2. DATA LOADING
 // =============================================================================
 
 async function loadAllData() {
@@ -111,9 +109,10 @@ async function loadAllData() {
   btn.disabled = true;
   btn.textContent = "↻ A carregar...";
   try {
-    const [empRes, obRes, alRes, znRes, pnRes, drRes, stRes] = await Promise.all([
+    const [empRes, znLookRes, obRes, alRes, znRes, pnRes, drRes, stRes] = await Promise.all([
       supabase.from("employees").select("id,full_name,app_role,status").eq("status", "active").order("full_name"),
-      supabase.from("obras").select("id,obra_code,project_name,status,progress_pct,city,clients(name)").order("obra_code", { ascending: false }),
+      supabase.from("zones").select("id,name").order("name"),
+      supabase.from("obras").select("id,obra_code,project_name,status,progress_pct,city,zone_id,planned_start_date,actual_start_date,clients(name),zones(name)").order("obra_code", { ascending: false }),
       supabase.from("obra_allocations").select("id,obra_id,employee_id,role,start_date,end_date,employees(full_name)"),
       supabase.from("obra_zones").select("id,obra_id,activity_name,area_name,planned_qty,unit,progress_pct,planned_start_date,planned_end_date,employees(full_name)"),
       supabase.from("attendance_punches").select("id,event_type,gps_status,distance_meters,is_flagged,is_hq_or_remote,recorded_at,employees!attendance_punches_employee_id_fkey(full_name),obras(obra_code,project_name),documents(storage_bucket,storage_path)").order("recorded_at", { ascending: false }).limit(200),
@@ -122,6 +121,7 @@ async function loadAllData() {
     ]);
 
     state.employees = empRes.data || [];
+    state.zonesLookup = znLookRes.data || [];
     state.obras = obRes.data || [];
     state.allocations = alRes.data || [];
     state.zones = znRes.data || [];
@@ -129,50 +129,103 @@ async function loadAllData() {
     state.diarios = drRes.data || [];
     state.stock = stRes.data || [];
 
-    renderKPIs();
+    // Populate filter dropdowns
+    const encSel = $("filter-encarregado");
+    const curEnc = encSel.value;
+    encSel.innerHTML = `<option value="">Todos os Encarregados</option>` +
+      state.employees.map((e) => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
+    encSel.value = curEnc;
+
+    const regSel = $("filter-regiao");
+    const curReg = regSel.value;
+    regSel.innerHTML = `<option value="">Todas as Regiões</option>` +
+      state.zonesLookup.map((z) => `<option value="${z.id}">${esc(z.name)}</option>`).join("");
+    regSel.value = curReg;
+
+    // Update topbar bell badge (GPS alerts in last 7d)
+    const weekAgo = Date.now() - 7 * 86400000;
+    const alerts = state.punches.filter((p) => p.is_flagged && new Date(p.recorded_at).getTime() >= weekAgo).length;
+    $("bell-count").textContent = String(alerts);
+
     renderObras();
     renderPunches();
     renderDiarios();
     renderStock();
   } finally {
     btn.disabled = false;
-    btn.textContent = "↻ Atualizar Dados";
+    btn.textContent = "↻ Atualizar";
   }
 }
 
 $("btn-refresh").addEventListener("click", loadAllData);
 
 // =============================================================================
-// 3. RENDERERS
+// 3. RENDERERS (EXACT 6-COLUMN KANBAN + TABLES)
 // =============================================================================
 
-function renderKPIs() {
-  const activeObras = state.obras.filter((o) => !["concluida", "pago", "cancelada"].includes(o.status));
-  const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Lisbon" }).format(new Date());
-  const presentSet = new Set(
-    state.punches
-      .filter((p) => p.event_type === "entrada" && p.recorded_at?.slice(0, 10) === todayStr)
-      .map((p) => p.employees?.full_name)
-      .filter(Boolean)
-  );
-  const weekAgo = Date.now() - 7 * 86400000;
-  const gpsAlerts = state.punches.filter((p) => p.is_flagged && new Date(p.recorded_at).getTime() >= weekAgo).length;
+function getFilteredActiveObras() {
+  const q = $("obras-search").value.trim().toLowerCase();
+  const encId = $("filter-encarregado").value;
+  const regId = $("filter-regiao").value;
 
-  $("kpi-obras").textContent = String(activeObras.length);
-  $("kpi-presentes").textContent = String(presentSet.size);
-  $("kpi-gps").textContent = String(gpsAlerts);
-  $("kpi-stock").textContent = String(state.stock.length);
+  return state.obras.filter((o) => {
+    if (["concluida", "pago", "cancelada"].includes(o.status)) return false;
+    if (regId && o.zone_id !== regId) return false;
+    if (encId && !state.allocations.some((a) => a.obra_id === o.id && a.employee_id === encId)) return false;
+    if (q && !`${o.obra_code} ${o.project_name} ${o.clients?.name || ""}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
 }
 
 function renderObras() {
-  const q = $("obras-search").value.trim().toLowerCase();
-  const filter = $("obras-status-filter").value;
-  const filtered = state.obras.filter((o) => {
-    if (filter === "active" && ["concluida", "pago", "cancelada"].includes(o.status)) return false;
-    if (!q) return true;
-    return `${o.obra_code} ${o.project_name} ${o.clients?.name || ""}`.toLowerCase().includes(q);
-  });
+  const filtered = getFilteredActiveObras();
 
+  // Render 6-Column Kanban
+  $("obras-kanban").innerHTML = KANBAN_COLS.map((col) => {
+    const cards = filtered.filter((o) => col.statuses.includes(o.status));
+    const cardsHtml = cards.map((o) => {
+      const team = state.allocations.filter((a) => a.obra_id === o.id);
+      const leader = team.find((a) => a.role === "lider_equipa") || team[0];
+      const teamTxt = team.length
+        ? `👷 ${esc(team.map((a) => a.employees?.full_name?.split(" ")[0]).filter(Boolean).join(" / "))}`
+        : `<span class="obra-meta-empty">⚠️ Sem Equipa</span>`;
+      const startDt = o.actual_start_date || o.planned_start_date || "-";
+      const pct = Math.round(Number(o.progress_pct || 0));
+      const isPrep = col.key === "prep";
+
+      return `<article class="obra-card">
+        <span class="obra-code-pill">${esc(o.obra_code)}</span>
+        <p class="obra-client">${esc(o.clients?.name || "Sem cliente")}</p>
+        <h3 class="obra-title">${esc(o.project_name)}</h3>
+        <div class="obra-meta">
+          <span>${leader && leader.role === "lider_equipa" ? "⭐ " : ""}${teamTxt}</span>
+          <span>📅 Início: ${esc(startDt)}</span>
+        </div>
+        <div class="obra-prog-row">
+          <span>Progresso Execução</span>
+          <strong>${pct}%</strong>
+        </div>
+        <div class="obra-prog-track"><div class="obra-prog-fill" style="width:${pct}%"></div></div>
+        <div class="obra-actions-4">
+          <button type="button" class="qbtn qbtn-blue" data-open-obra="${o.id}"><span>📈</span>Timeline</button>
+          <button type="button" class="qbtn qbtn-purple" data-open-obra="${o.id}"><span>📝</span>Atividades</button>
+          <button type="button" class="qbtn qbtn-green" data-open-obra="${o.id}"><span>🏛️</span>Financeiro</button>
+          <button type="button" class="qbtn qbtn-gray" data-open-obra="${o.id}"><span>✏️</span>Editar</button>
+        </div>
+        ${isPrep ? `<button type="button" class="btn-preparar" data-open-obra="${o.id}">🔧 Preparar Planeamento</button>` : ""}
+      </article>`;
+    }).join("");
+
+    return `<section class="kanban-col" style="--col-color:${col.color}">
+      <header class="kanban-col-head">
+        <span>${col.title}</span>
+        <span class="kanban-col-count">(${cards.length})</span>
+      </header>
+      <div class="kanban-cards">${cardsHtml}</div>
+    </section>`;
+  }).join("");
+
+  // Also keep optional list view synced
   $("obras-tbody").innerHTML = filtered.map((o) => {
     const team = state.allocations.filter((a) => a.obra_id === o.id);
     const teamHtml = team.length
@@ -187,7 +240,7 @@ function renderObras() {
       <td data-label="Equipa">${teamHtml}</td>
       <td data-label="Ação"><button type="button" class="btn-secondary" data-open-obra="${o.id}">Gerir</button></td>
     </tr>`;
-  }).join("") || `<tr><td colspan="7" class="muted">Nenhuma obra encontrada.</td></tr>`;
+  }).join("");
 }
 
 function renderPunches() {
@@ -219,7 +272,7 @@ function renderPunches() {
 
 function renderDiarios() {
   if (!state.diarios.length) {
-    $("diarios-list").innerHTML = `<article class="card"><p class="muted">Ainda sem Diários de Obra submetidos via Supabase. Assim que um Líder de Equipa submeter um Diário no Terreno PWA, aparece aqui em tempo real.</p></article>`;
+    $("diarios-list").innerHTML = `<article class="card"><p class="muted">Ainda sem Diários de Obra submetidos via Supabase.</p></article>`;
     return;
   }
   $("diarios-list").innerHTML = state.diarios.map((d) => {
@@ -227,7 +280,7 @@ function renderDiarios() {
     const mats = Array.isArray(d.materials_summary) ? d.materials_summary : [];
     return `<article class="card stack-sm">
       <div style="display:flex;justify-content:space-between;gap:0.5rem;">
-        <strong>${esc(d.obras?.obra_code || "")} — ${esc(d.obras?.project_name || "Obra")}</strong>
+        <strong style="color:#0056b3;">${esc(d.obras?.obra_code || "")} — ${esc(d.obras?.project_name || "Obra")}</strong>
         <span class="badge badge-neutral">${esc(d.report_date)}</span>
       </div>
       <p class="muted">Submetido por ${esc(d.employees?.full_name || "—")} • ☀️ ${esc(d.weather_morning)} / ${esc(d.weather_afternoon)}</p>
@@ -253,12 +306,10 @@ function renderStock() {
 }
 
 // =============================================================================
-// 4. OBRA DETAIL MODAL (NATIVE <dialog> WITH MODERN WEB GUIDANCE)
+// 4. NATIVE <dialog> MODAL
 // =============================================================================
 
 const dlgObra = $("dlg-obra");
-
-// Fallback for light-dismiss where <dialog closedby="any"> is unsupported (Safari)
 if (!("closedBy" in HTMLDialogElement.prototype)) {
   const isOutside = (e, d) => {
     const r = d.getBoundingClientRect();
@@ -274,15 +325,11 @@ function openObraDialog(obraId) {
   const obra = state.obras.find((o) => o.id === obraId);
   if (!obra) return;
   state.activeObraId = obraId;
-
   $("dlg-obra-title").textContent = `${obra.obra_code} — ${obra.project_name}`;
-  $("dlg-obra-sub").textContent = `${obra.clients?.name || "Sem cliente"} • ${obra.city || ""}`;
+  $("dlg-obra-sub").textContent = `${obra.clients?.name || "Sem cliente"}${obra.city ? " • " + obra.city : ""}`;
   $("dlg-obra-status").value = obra.status;
   $("dlg-obra-progress").value = Math.round(Number(obra.progress_pct || 0));
-
-  $("alloc-emp").innerHTML = state.employees
-    .map((e) => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
-
+  $("alloc-emp").innerHTML = state.employees.map((e) => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
   renderObraDialogSublists();
   dlgObra.showModal();
 }
@@ -319,29 +366,42 @@ $("btn-save-obra").addEventListener("click", async () => {
 $("form-add-alloc").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!state.activeObraId) return;
-  const employee_id = $("alloc-emp").value;
-  const role = $("alloc-role").value;
-  const { error } = await supabase.from("obra_allocations").insert([{ obra_id: state.activeObraId, employee_id, role }]);
+  const { error } = await supabase.from("obra_allocations").insert([{
+    obra_id: state.activeObraId,
+    employee_id: $("alloc-emp").value,
+    role: $("alloc-role").value
+  }]);
   if (error) { alert("Erro ao alocar: " + error.message); return; }
   await loadAllData();
   renderObraDialogSublists();
 });
 
 // =============================================================================
-// 5. NAVIGATION & EVENT DELEGATION
+// 5. NAVIGATION & EVENTS
 // =============================================================================
 
-document.querySelectorAll(".nav-btn").forEach((btn) => {
+document.querySelectorAll(".rail-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".rail-btn").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     const target = btn.dataset.view;
     document.querySelectorAll(".view-section").forEach((sec) => { sec.hidden = sec.id !== `sec-${target}`; });
   });
 });
 
+$("btn-toggle-view").addEventListener("click", () => {
+  state.listView = !state.listView;
+  $("obras-kanban").hidden = state.listView;
+  $("obras-list-wrap").hidden = !state.listView;
+});
+
+$("btn-quick-punch").addEventListener("click", () => {
+  document.querySelector('.rail-btn[data-view="assiduidade"]')?.click();
+});
+
+$("filter-encarregado").addEventListener("change", renderObras);
+$("filter-regiao").addEventListener("change", renderObras);
 $("obras-search").addEventListener("input", renderObras);
-$("obras-status-filter").addEventListener("change", renderObras);
 $("punches-search").addEventListener("input", renderPunches);
 $("punches-filter").addEventListener("change", renderPunches);
 $("stock-search").addEventListener("input", renderStock);

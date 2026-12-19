@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="100%" height="100%">
+  <!-- Left Pillar with accurate upwards pointing left Hook/Flag -->
+  <path d="M 303 85 
+           L 365 52 
+           L 433 86 
+           L 433 720 
+           L 367 755 
+           L 367 122 
+           Z" 
+        fill="#333333" />
+
+  <!-- Middle Pillar -->
+  <polygon points="504,126 569,159 569,647 504,680" fill="#4d4d4d" />
+
+  <!-- Right Pillar -->
+  <polygon points="640,194 705,227 705,574 640,607" fill="#757575" />
+
+  <!-- "CONCRETECARE" Text (Highly customized geometric tracking) -->
+  <text x="504" y="905" 
+        font-family="'Arial Narrow', 'Trebuchet MS', 'Impact', sans-serif" 
+        font-size="64" 
+        font-weight="900" 
+        letter-spacing="24" 
+        fill="#424242" 
+        text-anchor="middle"
+        transform="scale(1, 1.45) translate(0, -280)">CONCRETECARE</text>
+</svg>

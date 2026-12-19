@@ -3,20 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ConcreteCare ERP — Supabase</title>
+  <title>CONCRETECARE ERP</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <!-- LOGIN VIEW -->
+  <!-- LOGIN VIEW (Exact ConcreteCare Dark Brand Aesthetic) -->
   <main id="view-login" class="login-shell">
     <section class="login-card">
-      <div class="brand-row">
-        <div class="brand-badge">CC</div>
-        <div>
-          <h1>ConcreteCare ERP</h1>
-          <p class="muted">Painel de Gestão • Supabase</p>
-        </div>
+      <div class="login-logo-wrap">
+        <img src="./logo.svg" alt="CONCRETECARE" class="login-logo">
       </div>
+      <p class="login-sub">ERP Corporativo • Supabase</p>
 
       <form id="login-form" class="stack">
         <label class="field">
@@ -28,192 +25,206 @@
           <input id="login-password" type="password" autocomplete="current-password" placeholder="••••••••" required>
         </label>
         <p id="login-error" class="alert-error" hidden></p>
-        <button id="btn-login" type="submit" class="btn-primary">Entrar no ERP</button>
+        <button id="btn-login" type="submit" class="btn-dark-full">Entrar no ERP</button>
       </form>
     </section>
   </main>
 
-  <!-- ERP SHELL -->
+  <!-- ERP SHELL (Exact Top Dark Header + Slim Left Icon Rail) -->
   <div id="app-shell" class="erp-shell" hidden>
-    <aside class="sidebar">
-      <div class="brand-row">
-        <div class="brand-badge">CC</div>
-        <div>
-          <strong>ConcreteCare</strong>
-          <small id="sidebar-user" class="muted">Admin</small>
-        </div>
+    <header class="topbar">
+      <div class="topbar-left">
+        <img src="./logo.svg" alt="CONCRETECARE" class="topbar-logo">
       </div>
 
-      <nav class="nav-list" aria-label="Módulos ERP">
-        <button type="button" class="nav-btn active" data-view="obras">🏗️ Obras &amp; Equipas</button>
-        <button type="button" class="nav-btn" data-view="assiduidade">⏱️ Assiduidade Live</button>
-        <button type="button" class="nav-btn" data-view="diarios">📋 Diários de Obra</button>
-        <button type="button" class="nav-btn" data-view="stock">📦 Stock em Tempo Real</button>
-      </nav>
-
-      <div class="sidebar-footer">
-        <button id="btn-refresh" type="button" class="btn-secondary">↻ Atualizar Dados</button>
-        <button id="btn-logout" type="button" class="btn-ghost">Sair</button>
+      <div class="topbar-center">
+        <span id="topbar-user" class="topbar-link">👤 Meu Perfil</span>
+        <button id="btn-logout" type="button" class="topbar-link topbar-logout">↪ Sair</button>
+        <span class="topbar-bell" title="Alertas GPS (7d)">
+          🔔<span id="bell-count" class="bell-badge">0</span>
+        </span>
       </div>
-    </aside>
 
-    <main class="main-area">
-      <!-- KPI BAR -->
-      <section class="kpi-grid" aria-label="Indicadores">
-        <article class="kpi-card">
-          <span class="kpi-label">Obras Ativas</span>
-          <strong id="kpi-obras">—</strong>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Presentes Hoje</span>
-          <strong id="kpi-presentes">—</strong>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Alertas GPS (7d)</span>
-          <strong id="kpi-gps">—</strong>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">SKUs em Stock</span>
-          <strong id="kpi-stock">—</strong>
-        </article>
-      </section>
+      <div class="topbar-right">
+        <button id="btn-quick-punch" type="button" class="btn-punch-top">● Registar Ponto</button>
+      </div>
+    </header>
 
-      <!-- VIEW 1: OBRAS -->
-      <section id="sec-obras" class="view-section">
-        <header class="section-header">
-          <h2>Obras &amp; Coordenação</h2>
-          <div class="toolbar">
-            <input id="obras-search" type="search" placeholder="Pesquisar código, projeto ou cliente...">
-            <select id="obras-status-filter" aria-label="Filtrar por estado">
-              <option value="active">Apenas Ativas</option>
-              <option value="all">Todas (incl. Concluídas)</option>
-            </select>
+    <div class="erp-body">
+      <!-- Slim Dark Icon Rail (Expands on hover like GAS ERP) -->
+      <aside class="icon-rail" aria-label="Navegação ERP">
+        <button type="button" class="rail-btn active" data-view="obras" title="Painel de Obras & Coordenação">
+          <span class="rail-ico">🏗️</span><span class="rail-lbl">Obras &amp; Coordenação</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="assiduidade" title="Assiduidade Live">
+          <span class="rail-ico">⏱️</span><span class="rail-lbl">Assiduidade</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="diarios" title="Diários de Obra">
+          <span class="rail-ico">📋</span><span class="rail-lbl">Diários de Obra</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="stock" title="Stock & Inventário">
+          <span class="rail-ico">📦</span><span class="rail-lbl">Stock em Tempo Real</span>
+        </button>
+      </aside>
+
+      <main class="main-canvas">
+        <!-- VIEW 1: PAINEL DE OBRAS & COORDENAÇÃO (EXACT 6-COLUMN KANBAN) -->
+        <section id="sec-obras" class="view-section">
+          <div class="page-head">
+            <div>
+              <h1>Painel de Obras &amp; Coordenação</h1>
+              <p class="page-sub">Monitorização e Planeamento em tempo real (Supabase). Clique em "Preparar" ou "Editar" nos cartões.</p>
+            </div>
+            <button id="btn-refresh" type="button" class="btn-refresh">↻ Atualizar</button>
           </div>
-        </header>
 
-        <div tabindex="0" role="region" aria-labelledby="obras-caption" class="table-wrapper">
-          <table id="tbl-obras" class="data-table">
-            <caption id="obras-caption" class="visually-hidden">Lista de Obras ConcreteCare</caption>
-            <thead>
-              <tr>
-                <th>Código</th>
-                <th>Projeto</th>
-                <th>Cliente</th>
-                <th>Estado</th>
-                <th>Progresso</th>
-                <th>Equipa</th>
-                <th>Ação</th>
-              </tr>
-            </thead>
-            <tbody id="obras-tbody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- VIEW 2: ASSIDUIDADE -->
-      <section id="sec-assiduidade" class="view-section" hidden>
-        <header class="section-header">
-          <h2>Assiduidade em Tempo Real</h2>
-          <div class="toolbar">
-            <input id="punches-search" type="search" placeholder="Pesquisar colaborador ou obra...">
-            <select id="punches-filter" aria-label="Filtrar registos">
-              <option value="all">Todos os Registos</option>
-              <option value="flagged">Apenas Alertas GPS</option>
-            </select>
+          <div class="filter-bar">
+            <div class="filter-group">
+              <select id="filter-encarregado" aria-label="Filtrar por Encarregado">
+                <option value="">Todos os Encarregados</option>
+              </select>
+              <select id="filter-regiao" aria-label="Filtrar por Região">
+                <option value="">Todas as Regiões</option>
+              </select>
+              <input id="obras-search" type="search" placeholder="Pesquisar código, projeto ou cliente...">
+            </div>
+            <button id="btn-toggle-view" type="button" class="btn-purple">☰ Vista Lista / Kanban</button>
           </div>
-        </header>
 
-        <div tabindex="0" role="region" aria-labelledby="punches-caption" class="table-wrapper">
-          <table id="tbl-punches" class="data-table">
-            <caption id="punches-caption" class="visually-hidden">Registos de Ponto</caption>
-            <thead>
-              <tr>
-                <th>Data / Hora</th>
-                <th>Colaborador</th>
-                <th>Evento</th>
-                <th>Obra / Local</th>
-                <th>Validação GPS</th>
-                <th>Distância</th>
-                <th>Selfie</th>
-              </tr>
-            </thead>
-            <tbody id="punches-tbody"></tbody>
-          </table>
-        </div>
-      </section>
+          <!-- 6-COLUMN KANBAN BOARD -->
+          <div id="obras-kanban" class="kanban-board"></div>
 
-      <!-- VIEW 3: DIÁRIOS DE OBRA -->
-      <section id="sec-diarios" class="view-section" hidden>
-        <header class="section-header">
-          <h2>Diários de Obra (Terreno PWA)</h2>
-        </header>
-        <div id="diarios-list" class="cards-grid"></div>
-      </section>
+          <!-- OPTIONAL LIST VIEW -->
+          <div id="obras-list-wrap" tabindex="0" role="region" aria-labelledby="obras-caption" class="table-wrapper" hidden>
+            <table class="data-table">
+              <caption id="obras-caption" class="visually-hidden">Lista de Obras</caption>
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Projeto</th>
+                  <th>Cliente</th>
+                  <th>Estado</th>
+                  <th>Progresso</th>
+                  <th>Equipa</th>
+                  <th>Ação</th>
+                </tr>
+              </thead>
+              <tbody id="obras-tbody"></tbody>
+            </table>
+          </div>
+        </section>
 
-      <!-- VIEW 4: STOCK LIVE -->
-      <section id="sec-stock" class="view-section" hidden>
-        <header class="section-header">
-          <h2>Stock em Tempo Real (<code>v_stock_balances</code>)</h2>
-          <div class="toolbar">
+        <!-- VIEW 2: ASSIDUIDADE LIVE -->
+        <section id="sec-assiduidade" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Assiduidade &amp; Controlo GPS</h1>
+              <p class="page-sub">Registos sincronizados em tempo real da App Terreno (Supabase).</p>
+            </div>
+            <div class="filter-group">
+              <input id="punches-search" type="search" placeholder="Pesquisar colaborador ou obra...">
+              <select id="punches-filter" aria-label="Filtrar registos">
+                <option value="all">Todos os Registos</option>
+                <option value="flagged">Apenas Alertas GPS</option>
+              </select>
+            </div>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="punches-caption" class="table-wrapper">
+            <table class="data-table">
+              <caption id="punches-caption" class="visually-hidden">Registos de Ponto</caption>
+              <thead>
+                <tr>
+                  <th>Data / Hora</th>
+                  <th>Colaborador</th>
+                  <th>Evento</th>
+                  <th>Obra / Local</th>
+                  <th>Validação GPS</th>
+                  <th>Distância</th>
+                  <th>Selfie</th>
+                </tr>
+              </thead>
+              <tbody id="punches-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW 3: DIÁRIOS DE OBRA -->
+        <section id="sec-diarios" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Diários de Obra</h1>
+              <p class="page-sub">Progresso diário e consumos de materiais submetidos pelos Líderes de Equipa.</p>
+            </div>
+          </div>
+          <div id="diarios-list" class="diarios-grid"></div>
+        </section>
+
+        <!-- VIEW 4: STOCK EM TEMPO REAL -->
+        <section id="sec-stock" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Stock &amp; Inventário em Tempo Real</h1>
+              <p class="page-sub">Saldos calculados automaticamente pela vista PostgreSQL <code>v_stock_balances</code>.</p>
+            </div>
             <input id="stock-search" type="search" placeholder="Pesquisar local, código ou produto...">
           </div>
-        </header>
 
-        <div tabindex="0" role="region" aria-labelledby="stock-caption" class="table-wrapper">
-          <table id="tbl-stock" class="data-table">
-            <caption id="stock-caption" class="visually-hidden">Saldos de Stock por Localização</caption>
-            <thead>
-              <tr>
-                <th>Localização</th>
-                <th>Código</th>
-                <th>Recurso</th>
-                <th>Categoria</th>
-                <th>Saldo</th>
-              </tr>
-            </thead>
-            <tbody id="stock-tbody"></tbody>
-          </table>
-        </div>
-      </section>
-    </main>
+          <div tabindex="0" role="region" aria-labelledby="stock-caption" class="table-wrapper">
+            <table class="data-table">
+              <caption id="stock-caption" class="visually-hidden">Saldos de Stock</caption>
+              <thead>
+                <tr>
+                  <th>Localização</th>
+                  <th>Código</th>
+                  <th>Recurso</th>
+                  <th>Categoria</th>
+                  <th>Saldo</th>
+                </tr>
+              </thead>
+              <tbody id="stock-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
   </div>
 
-  <!-- NATIVE MODAL DIALOG: OBRA DETAIL & TEAM ALLOCATIONS -->
+  <!-- NATIVE MODAL DIALOG: PREPARAR / EDITAR OBRA & EQUIPA -->
   <dialog id="dlg-obra" closedby="any" aria-labelledby="dlg-obra-title">
     <div class="dlg-header">
       <div>
-        <h1 id="dlg-obra-title">Detalhe da Obra</h1>
-        <p id="dlg-obra-sub" class="muted"></p>
+        <h1 id="dlg-obra-title">Gestão de Obra</h1>
+        <p id="dlg-obra-sub" class="dlg-sub"></p>
       </div>
       <form method="dialog">
-        <button type="submit" value="close" class="btn-icon" aria-label="Fechar">✕</button>
+        <button type="submit" value="close" class="dlg-close" aria-label="Fechar">✕</button>
       </form>
     </div>
 
     <div class="dlg-body stack">
       <div class="grid-2">
         <label class="field">
-          <span>Estado da Obra</span>
+          <span>Coluna / Estado</span>
           <select id="dlg-obra-status">
-            <option value="adjudicada">Adjudicada</option>
-            <option value="auto_inicial">Auto Inicial</option>
-            <option value="fatura_inicial">Fatura Inicial</option>
-            <option value="em_preparacao">Em Preparação</option>
-            <option value="planeada">Planeada</option>
-            <option value="em_execucao">Em Execução</option>
-            <option value="autos_e_entregas">Autos e Entregas</option>
-            <option value="faturas_por_emitir">Faturas por Emitir</option>
+            <option value="adjudicada">1. Em preparação (Adjudicada)</option>
+            <option value="em_preparacao">1. Em preparação</option>
+            <option value="planeada">2. Planeado</option>
+            <option value="em_execucao">3. Em Execução</option>
+            <option value="termo_entrega_pendente">4. Termo p/ Executar</option>
+            <option value="termo_entrega_enviado">5. Termo Enviado</option>
+            <option value="termo_entrega_assinado">6. Termo Assinado</option>
             <option value="concluida">Concluída</option>
             <option value="pago">Pago</option>
           </select>
         </label>
         <label class="field">
-          <span>Progresso (%)</span>
+          <span>Progresso Execução (%)</span>
           <input id="dlg-obra-progress" type="number" min="0" max="100" step="1">
         </label>
       </div>
 
-      <button id="btn-save-obra" type="button" class="btn-primary">Guardar Estado &amp; Progresso</button>
+      <button id="btn-save-obra" type="button" class="btn-blue">Guardar Estado &amp; Progresso</button>
 
       <hr>
       <h3>Equipa Alocada (sincroniza imediatamente com Terreno PWA)</h3>
@@ -226,11 +237,11 @@
           <option value="lider_equipa">⭐ Líder de Equipa</option>
           <option value="encarregado">Encarregado</option>
         </select>
-        <button type="submit" class="btn-secondary">+ Alocar</button>
+        <button type="submit" class="btn-purple-sm">+ Alocar</button>
       </form>
 
       <hr>
-      <h3>Atividades / Zonas Planeadas</h3>
+      <h3>Atividades &amp; Zonas Planeadas</h3>
       <div id="dlg-zones-list" class="stack-sm"></div>
     </div>
   </dialog>
