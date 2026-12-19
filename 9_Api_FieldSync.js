@@ -330,10 +330,9 @@ function handleFieldLogin_(body) {
     method: res.method || "pin"
   };
 
-  // Trigger 2-Step Verification (2SV) if logging in from a NEW device and worker has WhatsApp Phone OR Email
-  const hasValidPhone = String(userPhone || "").replace(/\D/g, "").length >= 9;
+  // Trigger 2-Step Verification (2SV) via Email if logging in from a NEW device and worker has a valid Email
   const hasValidEmail = Boolean(userEmail && userEmail.includes("@") && userEmail.includes("."));
-  if (!alreadyTrustedDevice && deviceId && (hasValidPhone || hasValidEmail)) {
+  if (!alreadyTrustedDevice && deviceId && hasValidEmail) {
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const cacheKey = "FIELD_2SV_" + Utilities.base64EncodeWebSafe(nome + "::" + deviceId).slice(0, 80);
     CacheService.getScriptCache().put(cacheKey, JSON.stringify({
@@ -344,24 +343,7 @@ function handleFieldLogin_(body) {
       email: userEmail
     }), 600); // 10 minutes TTL
 
-    // If the worker has BOTH WhatsApp phone and Email, let them CHOOSE which channel to use!
-    if (hasValidPhone && hasValidEmail) {
-      return {
-        ok: true,
-        success: true,
-        requires2SV: true,
-        chooseChannel: true,
-        hasPhone: true,
-        hasEmail: true,
-        maskedPhone: maskPhone_(userPhone),
-        maskedEmail: maskEmail_(userEmail),
-        message: "Escolha como pretende receber o código de verificação (2SV):"
-      };
-    }
-
-    // Otherwise, send immediately via the single available channel
-    const autoChannel = hasValidPhone ? "whatsapp" : "email";
-    return dispatch2SVCode_(cacheKey, nome, userPhone, userEmail, code, autoChannel, hasValidPhone, hasValidEmail);
+    return dispatch2SVCode_(cacheKey, nome, userPhone, userEmail, code, "email", false, true);
   }
 
   // If no email on file yet, trust the device directly so user isn't locked out
