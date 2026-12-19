@@ -1,6 +1,7 @@
 // ConcreteCare ERP — Wave 2A Standalone Web App (Exact GAS Kanban Identity + Live Supabase)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+import { initCrmAndWarehouseModules } from "./modules-crm.js";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
@@ -151,6 +152,7 @@ async function loadAllData() {
     renderPunches();
     renderDiarios();
     renderStock();
+    await crmModules.loadCrmData();
   } finally {
     btn.disabled = false;
     btn.textContent = "↻ Atualizar";
@@ -431,4 +433,5 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+const crmModules = initCrmAndWarehouseModules(supabase, state);
 initAuth();

@@ -410,6 +410,11 @@ input, select { padding: 7px 11px; border: 1px solid #ced4da; border-radius: 6px
 }
 
 .diarios-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.dash-kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.dash-kpi { background: var(--surface); border: 1px solid var(--border); border-top: 4px solid var(--k-col, #0056b3); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; }
+.dash-kpi span { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
+.dash-kpi strong { font-size: 1.7rem; color: #1f2937; }
+.dash-kpi small { font-size: 0.84rem; color: #15803d; font-weight: 700; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
 .alloc-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; background: #f8fafc; border-radius: 6px; font-size: 0.86rem; }
 

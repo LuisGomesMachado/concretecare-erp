@@ -77,24 +77,24 @@
     <div class="erp-body">
       <!-- Exact GAS Icon Rail (Zero text peek when collapsed, full labels on hover) -->
       <aside class="icon-rail" aria-label="Módulos ERP">
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Dashboard" title="Dashboard">
+        <button type="button" class="rail-btn" data-view="dashboard" title="Dashboard">
           <span class="material-symbols-outlined rail-ico">dashboard</span><span class="rail-lbl">Dashboard</span>
         </button>
 
         <div class="rail-section">Comercial</div>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Entidades (Wave 2C)" title="Entidades">
+        <button type="button" class="rail-btn" data-view="clientes" title="Entidades">
           <span class="material-symbols-outlined rail-ico">domain</span><span class="rail-lbl">Entidades</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Contactos (Wave 2C)" title="Contactos">
+        <button type="button" class="rail-btn" data-view="contactos" title="Contactos">
           <span class="material-symbols-outlined rail-ico">contact_phone</span><span class="rail-lbl">Contactos</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Processos (Wave 2C)" title="Processos">
+        <button type="button" class="rail-btn" data-view="projetos" title="Processos">
           <span class="material-symbols-outlined rail-ico">folder_open</span><span class="rail-lbl">Processos</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Pipeline (Wave 2C)" title="Pipeline">
+        <button type="button" class="rail-btn" data-view="pipeline" title="Pipeline">
           <span class="material-symbols-outlined rail-ico">trending_up</span><span class="rail-lbl">Pipeline</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="KPIs Comerciais (Wave 2C)" title="KPIs Comerciais">
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="KPIs Comerciais (Wave 2D)" title="KPIs Comerciais">
           <span class="material-symbols-outlined rail-ico">bar_chart</span><span class="rail-lbl">KPIs Comerciais</span>
         </button>
 
@@ -111,10 +111,10 @@
         <button type="button" class="rail-btn" data-view="stock" title="Inventário">
           <span class="material-symbols-outlined rail-ico">inventory_2</span><span class="rail-lbl">Inventário</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Economato (Wave 2B)" title="Economato">
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Economato (Wave 2D)" title="Economato">
           <span class="material-symbols-outlined rail-ico">warehouse</span><span class="rail-lbl">Economato</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Guia Transporte (Wave 2B)" title="Guia Transporte">
+        <button type="button" class="rail-btn" data-view="guia-transporte" title="Guia Transporte">
           <span class="material-symbols-outlined rail-ico">local_shipping</span><span class="rail-lbl">Guia Transporte</span>
         </button>
 
@@ -257,6 +257,104 @@
           </div>
         </section>
 
+        <!-- VIEW: DASHBOARD -->
+        <section id="sec-dashboard" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Dashboard Executivo</h1>
+              <p class="page-sub">Indicadores em tempo real diretamente da base de dados Supabase.</p>
+            </div>
+          </div>
+          <div id="dash-kpis" class="dash-kpi-grid"></div>
+        </section>
+
+        <!-- VIEW: ENTIDADES (CLIENTS) -->
+        <section id="sec-clientes" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Entidades &amp; Clientes</h1>
+              <p class="page-sub">Base de dados normalizada de clientes (deduplicada por NIF).</p>
+            </div>
+            <div class="filter-group">
+              <input id="clients-search" type="search" placeholder="Pesquisar empresa, NIF ou cidade...">
+              <button id="btn-new-client" type="button" class="btn-purple">+ Nova Entidade</button>
+            </div>
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="clients-caption" class="table-wrapper">
+            <table class="data-table">
+              <caption id="clients-caption" class="visually-hidden">Entidades</caption>
+              <thead><tr><th>Código</th><th>Empresa</th><th>NIF</th><th>Localidade</th><th>Email</th><th>Telefone</th><th>Pagamento</th></tr></thead>
+              <tbody id="clients-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: CONTACTOS -->
+        <section id="sec-contactos" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Contactos</h1>
+              <p class="page-sub">Diretores de obra, responsáveis e contactos comerciais.</p>
+            </div>
+            <input id="contacts-search" type="search" placeholder="Pesquisar nome, empresa ou email...">
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="contacts-caption" class="table-wrapper">
+            <table class="data-table">
+              <caption id="contacts-caption" class="visually-hidden">Contactos</caption>
+              <thead><tr><th>Nome</th><th>Empresa</th><th>Cargo</th><th>Email</th><th>Telemóvel</th></tr></thead>
+              <tbody id="contacts-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: PROCESSOS -->
+        <section id="sec-projetos" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Processos &amp; Projetos</h1>
+              <p class="page-sub">Registo mestre de processos (<code>PRJ-xxxxx</code>) ligados a orçamentos, propostas e obras.</p>
+            </div>
+            <input id="processes-search" type="search" placeholder="Pesquisar código, projeto ou cliente...">
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="processes-caption" class="table-wrapper">
+            <table class="data-table">
+              <caption id="processes-caption" class="visually-hidden">Processos</caption>
+              <thead><tr><th>Código</th><th>Projeto</th><th>Cliente</th><th>Zona / Local</th><th>Prioridade</th><th>Fase</th></tr></thead>
+              <tbody id="processes-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: PIPELINE COMERCIAL -->
+        <section id="sec-pipeline" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Pipeline Comercial</h1>
+              <p class="page-sub">Propostas comerciais em tempo real (sem cartões órfãos — fonte única de verdade).</p>
+            </div>
+            <input id="pipeline-search" type="search" placeholder="Pesquisar PC, projeto ou cliente...">
+          </div>
+          <div id="pipeline-kanban" class="kanban-board"></div>
+        </section>
+
+        <!-- VIEW: GUIA TRANSPORTE -->
+        <section id="sec-guia-transporte" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Guias de Transporte</h1>
+              <p class="page-sub">Controlo de expedições e receções de materiais (atualiza stock automaticamente).</p>
+            </div>
+            <input id="guides-search" type="search" placeholder="Pesquisar guia, origem ou destino...">
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="guides-caption" class="table-wrapper">
+            <table class="data-table">
+              <caption id="guides-caption" class="visually-hidden">Guias de Transporte</caption>
+              <thead><tr><th>Documento</th><th>Data</th><th>Origem</th><th>Destino</th><th>Estado</th><th>Receção</th></tr></thead>
+              <tbody id="guides-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
         <!-- VIEW 5: PLACEHOLDER FOR NEXT WAVES -->
         <section id="sec-coming-soon" class="view-section" hidden>
           <div class="card" style="max-width:560px;">
@@ -322,6 +420,26 @@
       <h3>Atividades &amp; Zonas Planeadas</h3>
       <div id="dlg-zones-list" class="stack-sm"></div>
     </div>
+  </dialog>
+
+  <!-- NATIVE MODAL DIALOG: NOVA ENTIDADE -->
+  <dialog id="dlg-new-client" closedby="any" aria-labelledby="dlg-nc-title">
+    <div class="dlg-header">
+      <div><h1 id="dlg-nc-title">Nova Entidade / Cliente</h1></div>
+      <form method="dialog"><button type="submit" value="close" class="dlg-close" aria-label="Fechar">✕</button></form>
+    </div>
+    <form id="form-new-client" class="dlg-body stack">
+      <label class="field"><span>Nome da Empresa *</span><input id="nc-name" required autofocus></label>
+      <div class="grid-2">
+        <label class="field"><span>NIF</span><input id="nc-nif"></label>
+        <label class="field"><span>Localidade</span><input id="nc-city"></label>
+      </div>
+      <div class="grid-2">
+        <label class="field"><span>Email</span><input id="nc-email" type="email"></label>
+        <label class="field"><span>Telefone</span><input id="nc-phone"></label>
+      </div>
+      <button type="submit" class="btn-blue">Criar Entidade</button>
+    </form>
   </dialog>
 
   <script type="module" src="./app.js"></script>
