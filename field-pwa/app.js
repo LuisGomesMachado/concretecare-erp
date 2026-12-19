@@ -257,13 +257,36 @@ async function handleLoginSubmit(e) {
         throw new Error((res && res.message) || "PIN incorreto.");
       }
       if (res.requires2SV) {
-        state.pending2SV = { nome, pin, pinHash, deviceId };
+        state.pending2SV = {
+          nome,
+          pin,
+          pinHash,
+          deviceId,
+          hasPhone: Boolean(res.hasPhone),
+          hasEmail: Boolean(res.hasEmail),
+          maskedPhone: res.maskedPhone || "",
+          maskedEmail: res.maskedEmail || ""
+        };
         $("login-form").hidden = true;
         $("login-2sv-form").hidden = false;
-        $("login-2sv-info").textContent = res.message || `Código 2SV enviado para ${res.maskedEmail || "o seu email"}.`;
         $("login-2sv-error").hidden = true;
         $("login-2sv-code").value = "";
-        $("login-2sv-code").focus();
+
+        if (res.chooseChannel) {
+          $("login-2sv-info").textContent = "Escolha como pretende receber o código 2SV:";
+          $("btn-2sv-whatsapp").textContent = `💬 Receber por WhatsApp (${res.maskedPhone || ""})`;
+          $("btn-2sv-email").textContent = `✉️ Receber por Email (${res.maskedEmail || ""})`;
+          $("login-2sv-channel-picker").hidden = false;
+          $("login-2sv-code-section").hidden = true;
+          $("btn-2sv-cancel-picker").hidden = false;
+        } else {
+          $("login-2sv-info").textContent = res.message || `Código 2SV enviado.`;
+          $("login-2sv-channel-picker").hidden = true;
+          $("login-2sv-code-section").hidden = false;
+          $("btn-2sv-cancel-picker").hidden = true;
+          $("btn-2sv-switch-channel").hidden = !(res.hasPhone && res.hasEmail);
+          $("login-2sv-code").focus();
+        }
         return;
       }
       if (!res.user) {
@@ -293,6 +316,39 @@ async function handleLoginSubmit(e) {
   } finally {
     btn.disabled = false;
     btn.textContent = "Entrar no Terreno";
+  }
+}
+
+async function request2SVChannel(channel) {
+  if (!state.pending2SV) return;
+  const errEl = $("login-2sv-error");
+  errEl.hidden = true;
+  const btnWa = $("btn-2sv-whatsapp");
+  const btnEm = $("btn-2sv-email");
+  btnWa.disabled = true;
+  btnEm.disabled = true;
+  $("login-2sv-info").textContent = channel === "whatsapp" ? "💬 A enviar código por WhatsApp..." : "✉️ A enviar código por Email...";
+
+  try {
+    const { nome, deviceId } = state.pending2SV;
+    const res = await SyncAdapter.send2SV(nome, deviceId, channel);
+    if (!res || !res.ok) {
+      throw new Error((res && res.message) || "Erro ao enviar código 2SV.");
+    }
+    $("login-2sv-info").textContent = res.message;
+    $("login-2sv-channel-picker").hidden = true;
+    $("btn-2sv-cancel-picker").hidden = true;
+    $("login-2sv-code-section").hidden = false;
+    $("btn-2sv-switch-channel").hidden = !(state.pending2SV.hasPhone && state.pending2SV.hasEmail);
+    $("login-2sv-code").value = "";
+    $("login-2sv-code").focus();
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.hidden = false;
+    $("login-2sv-info").textContent = "Escolha como pretende receber o código 2SV:";
+  } finally {
+    btnWa.disabled = false;
+    btnEm.disabled = false;
   }
 }
 
@@ -1633,11 +1689,22 @@ async function init() {
     $("login-form").hidden = false;
     $("login-pin").value = "";
   });
-  $("btn-2sv-back").addEventListener("click", () => {
+  $("btn-2sv-whatsapp").addEventListener("click", () => request2SVChannel("whatsapp"));
+  $("btn-2sv-email").addEventListener("click", () => request2SVChannel("email"));
+  $("btn-2sv-switch-channel").addEventListener("click", () => {
+    $("login-2sv-code-section").hidden = true;
+    $("login-2sv-channel-picker").hidden = false;
+    $("btn-2sv-cancel-picker").hidden = false;
+    $("login-2sv-error").hidden = true;
+    $("login-2sv-info").textContent = "Escolha como pretende receber o código 2SV:";
+  });
+  const reset2SVToLogin = () => {
     state.pending2SV = null;
     $("login-2sv-form").hidden = true;
     $("login-form").hidden = false;
-  });
+  };
+  $("btn-2sv-back").addEventListener("click", reset2SVToLogin);
+  $("btn-2sv-cancel-picker").addEventListener("click", reset2SVToLogin);
 
   // Bind Header
   $("btn-refresh-data").addEventListener("click", async () => {

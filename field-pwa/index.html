@@ -57,28 +57,39 @@
         <p id="login-error" class="form-error" role="alert" hidden></p>
       </form>
 
-      <!-- 2-STEP VERIFICATION (2SV) PANEL FOR NEW DEVICES -->
+      <!-- 2-STEP VERIFICATION (2SV) PANEL FOR NEW DEVICES (CHOOSE WHATSAPP OR EMAIL) -->
       <form id="login-2sv-form" aria-label="Verificação em 2 Passos (2SV)" novalidate hidden>
-        <p id="login-2sv-info" class="form-success" style="margin-top:0; margin-bottom:1rem;"></p>
-        <div class="field">
-          <label for="login-2sv-code">Código de Verificação (6 dígitos) <span aria-hidden="true">*</span></label>
-          <input
-            type="text"
-            id="login-2sv-code"
-            name="code"
-            inputmode="numeric"
-            autocomplete="one-time-code"
-            maxlength="6"
-            pattern="\d{6}"
-            enterkeyhint="done"
-            required
-            placeholder="000000"
-          >
+        <p id="login-2sv-info" class="form-success" style="margin-top:0; margin-bottom:0.85rem;"></p>
+
+        <div id="login-2sv-channel-picker" class="smartgate-actions" style="margin-bottom:0.9rem;" hidden>
+          <button type="button" id="btn-2sv-whatsapp" class="btn btn-success">💬 Enviar por WhatsApp</button>
+          <button type="button" id="btn-2sv-email" class="btn btn-primary">✉️ Enviar por Email</button>
         </div>
-        <div class="btn-row">
-          <button type="button" id="btn-2sv-back" class="btn btn-secondary">← Voltar</button>
-          <button type="submit" id="btn-2sv-verify" class="btn btn-success">✓ Confirmar</button>
+
+        <div id="login-2sv-code-section" hidden>
+          <div class="field">
+            <label for="login-2sv-code">Código de Verificação (6 dígitos) <span aria-hidden="true">*</span></label>
+            <input
+              type="text"
+              id="login-2sv-code"
+              name="code"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength="6"
+              pattern="\d{6}"
+              enterkeyhint="done"
+              required
+              placeholder="000000"
+            >
+          </div>
+          <div class="btn-row">
+            <button type="button" id="btn-2sv-back" class="btn btn-secondary">← Voltar</button>
+            <button type="submit" id="btn-2sv-verify" class="btn btn-success">✓ Confirmar</button>
+          </div>
+          <button type="button" id="btn-2sv-switch-channel" class="link-btn" style="margin-top:0.5rem; width:100%;" hidden>Usar outro método (WhatsApp / Email)</button>
         </div>
+
+        <button type="button" id="btn-2sv-cancel-picker" class="btn btn-secondary" style="margin-top:0.5rem;" hidden>← Voltar ao Login</button>
         <p id="login-2sv-error" class="form-error" role="alert" hidden></p>
       </form>
 

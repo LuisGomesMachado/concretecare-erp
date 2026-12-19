@@ -85,6 +85,9 @@ function handleFieldSyncRequest(e) {
       case "field_login":
         return fieldJsonResponse_(handleFieldLogin_(body));
 
+      case "field_send_2sv":
+        return fieldJsonResponse_(handleFieldSend2SV_(body));
+
       case "field_verify_2sv":
         return fieldJsonResponse_(handleFieldVerify2SV_(body));
 
@@ -193,7 +196,7 @@ function sendWhatsApp2SVCode_(phoneNumber, workerName, code) {
 
     const url = `https://graph.facebook.com/v17.0/${phoneNumberId}/messages`;
 
-    // Attempt 1: Official Meta Authentication Template (works anytime, outside 24h window)
+    // Attempt 1: Official Meta Authentication Template ("Copy code")
     const templatePayload = {
       messaging_product: "whatsapp",
       recipient_type: "individual",
@@ -218,6 +221,31 @@ function sendWhatsApp2SVCode_(phoneNumber, workerName, code) {
     });
     if (resp1.getResponseCode() >= 200 && resp1.getResponseCode() < 300) {
       return { ok: true, channel: "whatsapp_template" };
+    }
+
+    // Attempt 1b: Body-only Authentication template (in case Meta template has no URL button param)
+    const templateBodyOnly = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: cleanPhone,
+      type: "template",
+      template: {
+        name: templateName,
+        language: { code: "pt_PT" },
+        components: [
+          { type: "body", parameters: [{ type: "text", text: String(code) }] }
+        ]
+      }
+    };
+    const resp1b = UrlFetchApp.fetch(url, {
+      method: "post",
+      contentType: "application/json",
+      headers: { Authorization: "Bearer " + token },
+      payload: JSON.stringify(templateBodyOnly),
+      muteHttpExceptions: true
+    });
+    if (resp1b.getResponseCode() >= 200 && resp1b.getResponseCode() < 300) {
+      return { ok: true, channel: "whatsapp_template_body" };
     }
 
     // Attempt 2: Direct text message (succeeds if worker interacted with ConcreteCare WhatsApp in last 24h)
@@ -311,46 +339,29 @@ function handleFieldLogin_(body) {
     CacheService.getScriptCache().put(cacheKey, JSON.stringify({
       code: code,
       user: userObj,
-      rowIndex: userRowIndex
+      rowIndex: userRowIndex,
+      phone: userPhone,
+      email: userEmail
     }), 600); // 10 minutes TTL
 
-    let sentViaWhatsApp = false;
-    let sentViaEmail = false;
-
-    // 1. Try WhatsApp FIRST (instant on field workers' phones)
-    if (hasValidPhone) {
-      const waRes = sendWhatsApp2SVCode_(userPhone, nome, code);
-      if (waRes && waRes.ok) sentViaWhatsApp = true;
+    // If the worker has BOTH WhatsApp phone and Email, let them CHOOSE which channel to use!
+    if (hasValidPhone && hasValidEmail) {
+      return {
+        ok: true,
+        success: true,
+        requires2SV: true,
+        chooseChannel: true,
+        hasPhone: true,
+        hasEmail: true,
+        maskedPhone: maskPhone_(userPhone),
+        maskedEmail: maskEmail_(userEmail),
+        message: "Escolha como pretende receber o código de verificação (2SV):"
+      };
     }
 
-    // 2. Fallback to Email if WhatsApp didn't deliver (e.g. template pending approval in Meta)
-    if (!sentViaWhatsApp && hasValidEmail) {
-      try {
-        MailApp.sendEmail({
-          to: userEmail,
-          subject: "ConcreteCare Terreno — Código de Verificação (2SV): " + code,
-          body: `Olá ${nome},\n\nO seu código de verificação (2SV) para autorizar este telemóvel na app ConcreteCare Terreno é:\n\n${code}\n\nEste código é válido por 10 minutos. Após confirmar, este telemóvel ficará autorizado para trabalhar também em modo offline.\n\nConcreteCare`
-        });
-        sentViaEmail = true;
-      } catch (mailErr) {}
-    }
-
-    if (!sentViaWhatsApp && !sentViaEmail) {
-      // Neither channel succeeded -> fall back gracefully so field ops are never locked out
-      return { ok: true, success: true, user: userObj, serverTime: new Date().toISOString() };
-    }
-
-    return {
-      ok: true,
-      success: true,
-      requires2SV: true,
-      via: sentViaWhatsApp ? "whatsapp" : "email",
-      maskedTarget: sentViaWhatsApp ? maskPhone_(userPhone) : maskEmail_(userEmail),
-      maskedEmail: maskEmail_(userEmail),
-      message: sentViaWhatsApp
-        ? `Código de 6 dígitos enviado por WhatsApp para ${maskPhone_(userPhone)}`
-        : `Código de 6 dígitos enviado por Email para ${maskEmail_(userEmail)}`
-    };
+    // Otherwise, send immediately via the single available channel
+    const autoChannel = hasValidPhone ? "whatsapp" : "email";
+    return dispatch2SVCode_(cacheKey, nome, userPhone, userEmail, code, autoChannel, hasValidPhone, hasValidEmail);
   }
 
   // If no email on file yet, trust the device directly so user isn't locked out
@@ -367,6 +378,78 @@ function handleFieldLogin_(body) {
     user: userObj,
     serverTime: new Date().toISOString()
   };
+}
+
+function dispatch2SVCode_(cacheKey, nome, userPhone, userEmail, code, channel, hasPhone, hasEmail) {
+  if (channel === "whatsapp") {
+    const waRes = sendWhatsApp2SVCode_(userPhone, nome, code);
+    if (waRes && waRes.ok) {
+      return {
+        ok: true,
+        success: true,
+        requires2SV: true,
+        chooseChannel: false,
+        via: "whatsapp",
+        hasPhone: hasPhone,
+        hasEmail: hasEmail,
+        maskedPhone: maskPhone_(userPhone),
+        maskedEmail: maskEmail_(userEmail),
+        message: `💬 Código de 6 dígitos enviado por WhatsApp para ${maskPhone_(userPhone)}`
+      };
+    }
+    let metaDetail = "";
+    try {
+      const parsedErr = JSON.parse(waRes.error || "{}");
+      metaDetail = parsedErr.error?.message || waRes.error || "";
+    } catch (e) { metaDetail = waRes.error || ""; }
+    return {
+      ok: false,
+      success: false,
+      message: `Não foi possível enviar por WhatsApp (${metaDetail.slice(0, 140)}). Experimente receber por Email.`
+    };
+  }
+
+  // Email channel
+  try {
+    MailApp.sendEmail({
+      to: userEmail,
+      subject: "ConcreteCare Terreno — Código de Verificação (2SV): " + code,
+      body: `Olá ${nome},\n\nO seu código de verificação (2SV) para autorizar este telemóvel na app ConcreteCare Terreno é:\n\n${code}\n\nEste código é válido por 10 minutos. Após confirmar, este telemóvel ficará autorizado para trabalhar também em modo offline.\n\nConcreteCare`
+    });
+    return {
+      ok: true,
+      success: true,
+      requires2SV: true,
+      chooseChannel: false,
+      via: "email",
+      hasPhone: hasPhone,
+      hasEmail: hasEmail,
+      maskedPhone: maskPhone_(userPhone),
+      maskedEmail: maskEmail_(userEmail),
+      message: `✉️ Código de 6 dígitos enviado por Email para ${maskEmail_(userEmail)}`
+    };
+  } catch (mailErr) {
+    return { ok: false, success: false, message: "Erro ao enviar email 2SV: " + mailErr.message };
+  }
+}
+
+function handleFieldSend2SV_(body) {
+  const nome = String(body.nome || "").trim();
+  const deviceId = String(body.deviceId || "").trim();
+  const channel = String(body.channel || "whatsapp").trim().toLowerCase();
+
+  const cacheKey = "FIELD_2SV_" + Utilities.base64EncodeWebSafe(nome + "::" + deviceId).slice(0, 80);
+  const cachedRaw = CacheService.getScriptCache().get(cacheKey);
+  if (!cachedRaw) {
+    return { ok: false, success: false, message: "Sessão 2SV expirada. Volte ao login e tente novamente." };
+  }
+  let parsed = null;
+  try { parsed = JSON.parse(cachedRaw); } catch (e) {}
+  if (!parsed) return { ok: false, success: false, message: "Sessão 2SV inválida." };
+
+  const hasPhone = String(parsed.phone || "").replace(/\D/g, "").length >= 9;
+  const hasEmail = Boolean(parsed.email && parsed.email.includes("@"));
+  return dispatch2SVCode_(cacheKey, nome, parsed.phone, parsed.email, parsed.code, channel, hasPhone, hasEmail);
 }
 
 function handleFieldVerify2SV_(body) {
