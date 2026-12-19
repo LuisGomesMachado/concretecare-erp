@@ -95,7 +95,10 @@
           <label for="force-pin-confirm">Confirmar Novo PIN <span aria-hidden="true">*</span></label>
           <input type="password" id="force-pin-confirm" name="confirmPin" autocomplete="new-password" minlength="6" required placeholder="Repita o novo PIN">
         </div>
-        <button type="submit" id="btn-force-pin-save" class="btn btn-primary">🔒 Guardar Novo PIN e Entrar</button>
+        <div class="btn-row">
+          <button type="button" id="btn-force-pin-back" class="btn btn-secondary">← Voltar</button>
+          <button type="submit" id="btn-force-pin-save" class="btn btn-primary">🔒 Guardar PIN</button>
+        </div>
         <p id="force-pin-error" class="form-error" role="alert" hidden></p>
       </form>
     </div>

@@ -280,13 +280,14 @@ function handleFieldLogin_(body) {
     }
   } catch (e) {}
 
-  // Pass empty deviceId if not yet trusted so validarLoginColaborador validates PIN without trusting device yet
-  const res = validarLoginColaborador(nome, pin, alreadyTrustedDevice ? deviceId : "");
+  // ALWAYS pass empty deviceId so validarLoginColaborador strictly verifies pin === dbPin
+  // (deviceId is ONLY used to skip 2SV on trusted phones, NEVER to bypass PIN validation!)
+  const res = validarLoginColaborador(nome, pin, "");
   if (!res || !res.success) {
     return {
       ok: false,
       success: false,
-      message: (res && res.message) ? res.message : "Credenciais inválidas."
+      message: "❌ PIN incorreto. Verifique e tente novamente."
     };
   }
 

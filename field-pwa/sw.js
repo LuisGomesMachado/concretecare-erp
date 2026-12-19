@@ -1,5 +1,5 @@
 // ConcreteCare Terreno — Offline-First Service Worker
-const CACHE_NAME = "cc-terreno-shell-v13";
+const CACHE_NAME = "cc-terreno-shell-v14";
 const SHELL_ASSETS = [
   "/",
   "/index.html",

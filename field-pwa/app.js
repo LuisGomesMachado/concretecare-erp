@@ -1625,6 +1625,13 @@ async function init() {
   $("login-form").addEventListener("submit", handleLoginSubmit);
   $("login-2sv-form").addEventListener("submit", handle2SVSubmit);
   $("login-force-pin-form").addEventListener("submit", handleForcePinSubmit);
+  $("btn-force-pin-back").addEventListener("click", async () => {
+    state.pendingForcePin = null;
+    await kvDelete("session");
+    $("login-force-pin-form").hidden = true;
+    $("login-form").hidden = false;
+    $("login-pin").value = "";
+  });
   $("btn-2sv-back").addEventListener("click", () => {
     state.pending2SV = null;
     $("login-2sv-form").hidden = true;
@@ -1794,7 +1801,9 @@ async function init() {
   const savedSession = await kvGet("session");
   if (savedSession && savedSession.user) {
     if (navigator.onLine && savedSession.pin && !isStrongAlphanumericPin(savedSession.pin)) {
-      openForcePinChange(savedSession.user, savedSession.pin);
+      // Force fresh login so the server strictly verifies the current PIN before prompting for a new one
+      await kvDelete("session");
+      await updateStatusBanner();
     } else {
       state.session = savedSession;
       await enterApp(navigator.onLine);
