@@ -62,19 +62,23 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     quotes: [],
     proposals: [],
     guides: [],
+    zones: [],
+    paymentTerms: [],
     activePipeTab: "comercial",
     groupedPipe: [],
     loaded: false
   };
 
   async function loadCrmData() {
-    const [clRes, cnRes, prRes, qRes, propRes, gdRes] = await Promise.all([
-      supabase.from("clients").select("id,client_code,internal_number,name,client_class,rating,categories,nif,city,email,phone,default_payment_terms").order("internal_number", { ascending: true, nullsFirst: false }).order("name"),
-      supabase.from("contacts").select("id,contact_code,client_id,full_name,job_role,email,phone,rating,clients(name)").order("full_name"),
-      supabase.from("processes").select("id,process_code,client_id,name,phase,kanban_status,priority,city,is_urgent,is_suspended,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
-      supabase.from("quotes").select("id,quote_code,quote_name,status,total_pvp,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(350),
-      supabase.from("proposals").select("id,proposal_code,proposal_name,status,kanban_stage,total_value,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(400),
-      supabase.from("transport_guides").select("id,guide_code,status,dispatched_at,dispatched_by_name,received_by_name,origin:locations!transport_guides_origin_location_id_fkey(name),dest:locations!transport_guides_destination_location_id_fkey(name)").order("dispatched_at", { ascending: false }).limit(150)
+    const [clRes, cnRes, prRes, qRes, propRes, gdRes, zRes, ptRes] = await Promise.all([
+      supabase.from("clients").select("id,client_code,internal_number,name,client_class,rating,categories,nif,address,postal_code,city,email,phone,linkedin_url,billing_close_day,payment_due_days,default_payment_terms").order("internal_number", { ascending: true, nullsFirst: false }).order("name"),
+      supabase.from("contacts").select("id,contact_code,client_id,salutation,full_name,job_role,email,phone,linkedin_url,rating,clients(name)").order("full_name"),
+      supabase.from("processes").select("id,process_code,client_id,name,country,district,zone_id,city,address,phase,kanban_status,priority,source,is_urgent,is_suspended,promoter_name,promoter_contact,architecture_firm,architect_name,engineering_firm,engineer_name,supervision_firm,notes,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
+      supabase.from("quotes").select("id,quote_code,process_id,quote_name,status,total_pvp,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(350),
+      supabase.from("proposals").select("id,proposal_code,process_id,proposal_name,status,kanban_stage,total_value,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(400),
+      supabase.from("transport_guides").select("id,guide_code,status,dispatched_at,dispatched_by_name,received_by_name,origin:locations!transport_guides_origin_location_id_fkey(name),dest:locations!transport_guides_destination_location_id_fkey(name)").order("dispatched_at", { ascending: false }).limit(150),
+      supabase.from("zones").select("id,name").order("name"),
+      supabase.from("payment_terms").select("id,code,short_label").order("code")
     ]);
 
     mod.clients = clRes.data || [];
@@ -83,6 +87,8 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     mod.quotes = qRes.data || [];
     mod.proposals = propRes.data || [];
     mod.guides = gdRes.data || [];
+    mod.zones = zRes.data || [];
+    mod.paymentTerms = ptRes.data || [];
     mod.loaded = true;
 
     renderDashboard();
@@ -618,29 +624,89 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
   $("pipeline-search")?.addEventListener("input", renderPipeline);
   $("guides-search")?.addEventListener("input", renderGuides);
 
-  // Create / Edit / Delete client modal
+  // Helper: Modal tab switchers for Entidade & Processo
+  function switchCliTab(tab) {
+    ["detalhes", "processos", "contactos"].forEach((t) => {
+      const el = $(`cli-tab-${t}`);
+      if (el) el.hidden = t !== tab;
+    });
+    document.querySelectorAll("[data-cli-tab]").forEach((b) => {
+      const a = b.dataset.cliTab === tab;
+      b.classList.toggle("active", a);
+      b.setAttribute("aria-selected", String(a));
+    });
+  }
+  document.querySelectorAll("[data-cli-tab]").forEach((b) => b.addEventListener("click", () => switchCliTab(b.dataset.cliTab)));
+
+  function switchPrjTab(tab) {
+    ["detalhes", "orcamentos", "propostas"].forEach((t) => {
+      const el = $(`prj-tab-${t}`);
+      if (el) el.hidden = t !== tab;
+    });
+    document.querySelectorAll("[data-prj-tab]").forEach((b) => {
+      const a = b.dataset.prjTab === tab;
+      b.classList.toggle("active", a);
+      b.setAttribute("aria-selected", String(a));
+    });
+  }
+  document.querySelectorAll("[data-prj-tab]").forEach((b) => b.addEventListener("click", () => switchPrjTab(b.dataset.prjTab)));
+
+  function fillPayTermsSelect(selectedVal = "") {
+    const el = $("nc-pay-terms");
+    if (!el) return;
+    el.innerHTML = `<option value="">-- Selecione a Condição Padrão --</option>` +
+      mod.paymentTerms.map((pt) => `<option value="${esc(pt.short_label)}">${esc(pt.short_label)}</option>`).join("");
+    if (selectedVal && !Array.from(el.options).some((o) => o.value === selectedVal)) {
+      el.innerHTML += `<option value="${esc(selectedVal)}">${esc(selectedVal)}</option>`;
+    }
+    el.value = selectedVal || "";
+  }
+
+  function fillZoneSelect(selectedId = "") {
+    const el = $("prj-zone");
+    if (!el) return;
+    el.innerHTML = `<option value="">-- Selecione a Zona --</option>` +
+      mod.zones.map((z) => `<option value="${z.id}">${esc(z.name)}</option>`).join("");
+    el.value = selectedId || "";
+  }
+
+  // Create / Edit / Delete client modal (EXACT GAS 1-TO-1)
   const dlgClient = $("dlg-new-client");
   $("btn-new-client")?.addEventListener("click", () => {
     $("dlg-nc-title").textContent = "Nova Entidade";
     $("form-new-client").reset();
     $("nc-id").value = "";
+    document.querySelectorAll(".nc-cat-cb").forEach((cb) => { cb.checked = false; });
+    fillPayTermsSelect("");
+    $("nc-badge-proc").hidden = true;
+    $("nc-badge-cont").hidden = true;
+    $("nc-assoc-proc-tbody").innerHTML = `<tr><td colspan="4" class="muted">Nenhum processo associado.</td></tr>`;
+    $("nc-assoc-cont-tbody").innerHTML = `<tr><td colspan="4" class="muted">Nenhum contacto associado.</td></tr>`;
+    switchCliTab("detalhes");
     dlgClient.showModal();
   });
   dlgClient?.addEventListener("close", () => { dlgClient.returnValue = ""; });
   $("form-new-client")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const editId = $("nc-id").value.trim();
-    const cats = $("nc-categories").value.split(",").map((x) => x.trim()).filter(Boolean);
-    const ratingVal = $("nc-rating").value !== "" ? Number($("nc-rating").value) : null;
+    const cats = Array.from(document.querySelectorAll(".nc-cat-cb:checked")).map((cb) => cb.value);
+    const ratingVal = Number($("nc-rating").value || 0) || null;
     const payload = {
       name: $("nc-name").value.trim(),
       client_class: $("nc-class").value || null,
       rating: ratingVal,
+      internal_number: $("nc-internal").value ? Number($("nc-internal").value) : null,
       categories: cats,
       nif: $("nc-nif").value.trim() || null,
+      phone: $("nc-phone").value.trim() || null,
+      billing_close_day: $("nc-close-day").value ? Number($("nc-close-day").value) : null,
+      payment_due_days: $("nc-due-days").value ? Number($("nc-due-days").value) : null,
+      default_payment_terms: $("nc-pay-terms").value || null,
+      address: $("nc-address").value.trim() || null,
+      postal_code: $("nc-postal").value.trim() || null,
       city: $("nc-city").value.trim() || null,
       email: $("nc-email").value.trim() || null,
-      phone: $("nc-phone").value.trim() || null
+      linkedin_url: $("nc-linkedin").value.trim() || null
     };
     const { error } = editId
       ? await supabase.from("clients").update(payload).eq("id", editId)
@@ -651,7 +717,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     await loadCrmData();
   });
 
-  // Edit/Delete client + Confirm receipt of a transport guide
+  // Edit/Delete client, contact, process + Confirm receipt of a transport guide
   document.addEventListener("click", async (e) => {
     const editCli = e.target.closest("[data-edit-client]");
     if (editCli) {
@@ -661,12 +727,43 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       $("nc-id").value = c.id;
       $("nc-name").value = c.name || "";
       $("nc-class").value = c.client_class || "";
-      $("nc-rating").value = c.rating != null ? Math.round(Number(c.rating)) : "";
-      $("nc-categories").value = Array.isArray(c.categories) ? c.categories.join(", ") : "";
+      $("nc-rating").value = c.rating != null ? String(Math.round(Number(c.rating))) : "0";
+      $("nc-internal").value = c.internal_number ?? "";
       $("nc-nif").value = c.nif || "";
       $("nc-phone").value = c.phone || "";
-      $("nc-email").value = c.email || "";
+      $("nc-close-day").value = c.billing_close_day ?? "";
+      $("nc-due-days").value = c.payment_due_days ?? "";
+      fillPayTermsSelect(c.default_payment_terms || "");
+      $("nc-address").value = c.address || "";
+      $("nc-postal").value = c.postal_code || "";
       $("nc-city").value = c.city || "";
+      $("nc-email").value = c.email || "";
+      $("nc-linkedin").value = c.linkedin_url || "";
+      const catSet = new Set((c.categories || []).map((x) => normKey(x)));
+      document.querySelectorAll(".nc-cat-cb").forEach((cb) => {
+        cb.checked = catSet.has(normKey(cb.value));
+      });
+
+      const assocProcs = mod.processes.filter((p) => p.client_id === c.id);
+      const assocConts = mod.contacts.filter((cn) => cn.client_id === c.id);
+      $("nc-badge-proc").textContent = String(assocProcs.length);
+      $("nc-badge-proc").hidden = assocProcs.length === 0;
+      $("nc-badge-cont").textContent = String(assocConts.length);
+      $("nc-badge-cont").hidden = assocConts.length === 0;
+      $("nc-assoc-proc-tbody").innerHTML = assocProcs.map((p) => `<tr>
+        <th>${esc(p.name)} <small class="muted">(${esc(p.process_code)})</small></th>
+        <td>${esc(p.city || "—")}</td>
+        <td><span class="badge badge-neutral">${esc(p.priority)}</span></td>
+        <td>${esc(p.phase)}</td>
+      </tr>`).join("") || `<tr><td colspan="4" class="muted">Nenhum processo associado.</td></tr>`;
+      $("nc-assoc-cont-tbody").innerHTML = assocConts.map((cn) => `<tr>
+        <th>${esc(cn.full_name)}</th>
+        <td>${esc(cn.job_role || "—")}</td>
+        <td>${esc(cn.phone || "—")}</td>
+        <td>${esc(cn.email || "—")}</td>
+      </tr>`).join("") || `<tr><td colspan="4" class="muted">Nenhum contacto associado.</td></tr>`;
+
+      switchCliTab("detalhes");
       dlgClient.showModal();
       return;
     }
@@ -688,11 +785,13 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       fillClientSelect("cnt-client", c.client_id);
       $("dlg-cnt-title").textContent = "Editar Contacto";
       $("cnt-id").value = c.id;
+      $("cnt-salutation").value = c.salutation || "";
       $("cnt-name").value = c.full_name || "";
       $("cnt-role").value = c.job_role || "";
       $("cnt-phone").value = c.phone || "";
       $("cnt-email").value = c.email || "";
-      $("cnt-rating").value = c.rating != null ? Math.round(Number(c.rating)) : "";
+      $("cnt-linkedin").value = c.linkedin_url || "";
+      $("cnt-rating").value = c.rating != null ? String(Math.round(Number(c.rating))) : "0";
       $("dlg-contact").showModal();
       return;
     }
@@ -712,12 +811,48 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       const p = mod.processes.find((x) => x.id === editPrj.dataset.editProcess);
       if (!p) return;
       fillClientSelect("prj-client", p.client_id);
+      fillZoneSelect(p.zone_id);
       $("dlg-prj-title").textContent = `Editar Processo (${p.process_code})`;
       $("prj-id").value = p.id;
       $("prj-name").value = p.name || "";
+      $("prj-country").value = p.country || "Portugal";
+      $("prj-district").value = p.district || "";
       $("prj-city").value = p.city || "";
+      $("prj-address").value = p.address || "";
       $("prj-phase").value = p.phase || "em_projeto";
       $("prj-priority").value = p.priority || "P2";
+      $("prj-urgent").checked = Boolean(p.is_urgent);
+      $("prj-suspended").checked = Boolean(p.is_suspended);
+      $("prj-source").value = p.source || "";
+      $("prj-promoter").value = p.promoter_name || "";
+      $("prj-promoter-c").value = p.promoter_contact || "";
+      $("prj-arch").value = p.architecture_firm || "";
+      $("prj-arch-c").value = p.architect_name || "";
+      $("prj-eng").value = p.engineering_firm || "";
+      $("prj-eng-c").value = p.engineer_name || "";
+      $("prj-sup").value = p.supervision_firm || "";
+      $("prj-notes").value = p.notes || "";
+
+      const assocOrcs = mod.quotes.filter((q) => q.process_id === p.id);
+      const assocProps = mod.proposals.filter((pr) => pr.process_id === p.id);
+      $("prj-badge-orc").textContent = String(assocOrcs.length);
+      $("prj-badge-orc").hidden = assocOrcs.length === 0;
+      $("prj-badge-prop").textContent = String(assocProps.length);
+      $("prj-badge-prop").hidden = assocProps.length === 0;
+      $("prj-assoc-orc-tbody").innerHTML = assocOrcs.map((q) => `<tr>
+        <th><code>${esc(q.quote_code)}</code></th>
+        <td>${esc(q.quote_name || q.project_name || "—")}</td>
+        <td><span class="badge badge-neutral">${esc(q.status)}</span></td>
+        <td><strong>${fmtEur(q.total_pvp)}</strong></td>
+      </tr>`).join("") || `<tr><td colspan="4" class="muted">Sem orçamentos associados.</td></tr>`;
+      $("prj-assoc-prop-tbody").innerHTML = assocProps.map((pr) => `<tr>
+        <th><code>${esc(pr.proposal_code)}</code></th>
+        <td>${esc(pr.proposal_name || pr.project_name || "—")}</td>
+        <td><span class="badge badge-neutral">${esc(pr.kanban_stage || pr.status)}</span></td>
+        <td><strong>${fmtEur(pr.total_value)}</strong></td>
+      </tr>`).join("") || `<tr><td colspan="4" class="muted">Sem propostas associadas.</td></tr>`;
+
+      switchPrjTab("detalhes");
       $("dlg-process").showModal();
       return;
     }
@@ -755,7 +890,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
 
   $("btn-new-contact")?.addEventListener("click", () => {
     fillClientSelect("cnt-client");
-    $("dlg-cnt-title").textContent = "Novo Contacto";
+    $("dlg-cnt-title").textContent = "Adicionar Novo Contacto";
     $("form-contact").reset();
     $("cnt-id").value = "";
     $("dlg-contact").showModal();
@@ -764,13 +899,16 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
   $("form-contact")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const editId = $("cnt-id").value.trim();
+    const ratingVal = Number($("cnt-rating").value || 0) || null;
     const payload = {
+      salutation: $("cnt-salutation").value || null,
       full_name: $("cnt-name").value.trim(),
       client_id: $("cnt-client").value || null,
       job_role: $("cnt-role").value.trim() || null,
       phone: $("cnt-phone").value.trim() || null,
       email: $("cnt-email").value.trim() || null,
-      rating: $("cnt-rating").value !== "" ? Number($("cnt-rating").value) : null
+      linkedin_url: $("cnt-linkedin").value.trim() || null,
+      rating: ratingVal
     };
     const { error } = editId
       ? await supabase.from("contacts").update(payload).eq("id", editId)
@@ -782,9 +920,16 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
 
   $("btn-new-process")?.addEventListener("click", () => {
     fillClientSelect("prj-client");
-    $("dlg-prj-title").textContent = "Novo Processo";
+    fillZoneSelect("");
+    $("dlg-prj-title").textContent = "Criar Novo Processo";
     $("form-process").reset();
     $("prj-id").value = "";
+    $("prj-country").value = "Portugal";
+    $("prj-badge-orc").hidden = true;
+    $("prj-badge-prop").hidden = true;
+    $("prj-assoc-orc-tbody").innerHTML = `<tr><td colspan="4" class="muted">Sem orçamentos associados.</td></tr>`;
+    $("prj-assoc-prop-tbody").innerHTML = `<tr><td colspan="4" class="muted">Sem propostas associadas.</td></tr>`;
+    switchPrjTab("detalhes");
     $("dlg-process").showModal();
   });
   $("dlg-process")?.addEventListener("close", () => { $("dlg-process").returnValue = ""; });
@@ -794,9 +939,24 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     const payload = {
       name: $("prj-name").value.trim(),
       client_id: $("prj-client").value || null,
+      country: $("prj-country").value.trim() || "Portugal",
+      zone_id: $("prj-zone").value || null,
+      district: $("prj-district").value.trim() || null,
       city: $("prj-city").value.trim() || null,
+      address: $("prj-address").value.trim() || null,
       phase: $("prj-phase").value,
-      priority: $("prj-priority").value
+      priority: $("prj-priority").value,
+      is_urgent: $("prj-urgent").checked,
+      is_suspended: $("prj-suspended").checked,
+      source: $("prj-source").value || null,
+      promoter_name: $("prj-promoter").value.trim() || null,
+      promoter_contact: $("prj-promoter-c").value.trim() || null,
+      architecture_firm: $("prj-arch").value.trim() || null,
+      architect_name: $("prj-arch-c").value.trim() || null,
+      engineering_firm: $("prj-eng").value.trim() || null,
+      engineer_name: $("prj-eng-c").value.trim() || null,
+      supervision_firm: $("prj-sup").value.trim() || null,
+      notes: $("prj-notes").value.trim() || null
     };
     const { error } = editId
       ? await supabase.from("processes").update(payload).eq("id", editId)

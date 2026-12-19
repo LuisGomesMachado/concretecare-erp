@@ -751,94 +751,293 @@
     </div>
   </dialog>
 
-  <!-- NATIVE MODAL DIALOG: NOVA / EDITAR ENTIDADE -->
+  <!-- NATIVE MODAL DIALOG: NOVA / EDITAR ENTIDADE (EXACT GAS 1-TO-1) -->
   <dialog id="dlg-new-client" closedby="any" aria-labelledby="dlg-nc-title">
     <div class="dlg-header">
-      <div><h1 id="dlg-nc-title">Nova Entidade</h1></div>
+      <h1><span class="material-symbols-outlined">domain_add</span> <span id="dlg-nc-title">Nova Entidade</span></h1>
       <form method="dialog"><button type="submit" value="close" class="dlg-close" aria-label="Fechar">✕</button></form>
     </div>
-    <form id="form-new-client" class="dlg-body stack">
-      <input id="nc-id" type="hidden">
-      <label class="field"><span>Nome da Empresa *</span><input id="nc-name" required autofocus></label>
-      <div class="grid-2">
-        <label class="field"><span>Classe</span>
-          <select id="nc-class">
-            <option value="">—</option>
-            <option value="Cliente">Cliente</option>
-            <option value="Potencial">Potencial</option>
-            <option value="Parceiro">Parceiro</option>
-            <option value="Fornecedor">Fornecedor</option>
-          </select>
-        </label>
-        <label class="field"><span>Ranking (0–5)</span><input id="nc-rating" type="number" min="0" max="5" step="1"></label>
+
+    <div class="dlg-tabs" role="tablist" aria-label="Secções da Entidade">
+      <button type="button" role="tab" class="dlg-tab active" data-cli-tab="detalhes" aria-selected="true">Detalhes da Entidade</button>
+      <button type="button" role="tab" class="dlg-tab" data-cli-tab="processos" aria-selected="false">Processos Associados <span id="nc-badge-proc" class="dlg-tab-badge dlg-tab-badge-red" hidden>0</span></button>
+      <button type="button" role="tab" class="dlg-tab" data-cli-tab="contactos" aria-selected="false">Contactos Associados <span id="nc-badge-cont" class="dlg-tab-badge dlg-tab-badge-teal" hidden>0</span></button>
+    </div>
+
+    <form id="form-new-client">
+      <div class="dlg-body">
+        <input id="nc-id" type="hidden">
+
+        <!-- TAB 1: DETALHES DA ENTIDADE -->
+        <div id="cli-tab-detalhes" class="stack">
+          <h2 class="dlg-section-title">Entidade / Empresa</h2>
+          <div class="grid-2">
+            <label class="field"><span>Classe da Entidade</span>
+              <select id="nc-class">
+                <option value="">-- Nenhuma --</option>
+                <option value="Cliente">Cliente (Faturação)</option>
+                <option value="Lead">Lead / Potencial</option>
+                <option value="Parceiro">Parceiro</option>
+                <option value="Fornecedor">Fornecedor</option>
+              </select>
+            </label>
+            <label class="field"><span>Classificação (Ranking)</span>
+              <select id="nc-rating">
+                <option value="0">-- Sem Avaliação --</option>
+                <option value="1">⭐ (1 Estrela)</option>
+                <option value="2">⭐⭐ (2 Estrelas)</option>
+                <option value="3">⭐⭐⭐ (3 Estrelas)</option>
+                <option value="4">⭐⭐⭐⭐ (4 Estrelas)</option>
+                <option value="5">⭐⭐⭐⭐⭐ (5 Estrelas)</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="grid-3">
+            <label class="field"><span>Nome / Empresa *</span><input id="nc-name" placeholder="Ex: Construções S.A." required autofocus></label>
+            <label class="field"><span>NIF</span><input id="nc-nif" placeholder="Ex: 500000000"></label>
+            <label class="field"><span>Código Interno</span><input id="nc-internal" type="number" placeholder="Opcional"></label>
+          </div>
+
+          <div class="grid-3">
+            <label class="field"><span>Telefone</span><input id="nc-phone" placeholder="210000000"></label>
+          </div>
+
+          <div class="field">
+            <span style="font-size:0.82rem;font-weight:700;color:#374151;display:block;margin-bottom:6px;">Categorias de Atuação (Pode selecionar várias)</span>
+            <div class="cb-box">
+              <label><input type="checkbox" class="nc-cat-cb" value="Dono Obra / Promotor"> Dono Obra / Promotor</label>
+              <label><input type="checkbox" class="nc-cat-cb" value="Atelier Arquitectura"> Atelier Arquitetura</label>
+              <label><input type="checkbox" class="nc-cat-cb" value="Gabinete Engenharia e Projeto"> Gabinete Eng. e Projeto</label>
+              <label><input type="checkbox" class="nc-cat-cb" value="Construtora"> Construtora</label>
+              <label><input type="checkbox" class="nc-cat-cb" value="Fiscalização"> Fiscalização</label>
+              <label><input type="checkbox" class="nc-cat-cb" value="Administração Condominios"> Adm. Condominios</label>
+              <label><input type="checkbox" class="nc-cat-cb" value="Central Betão"> Central Betão</label>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <label class="field"><span>Dia Fecho de Autos (1-31)</span><input id="nc-close-day" type="number" min="1" max="31" placeholder="Ex: 25"></label>
+            <label class="field"><span>Prazo Pagamento (Dias)</span><input id="nc-due-days" type="number" min="0" max="180" placeholder="Ex: 30"></label>
+          </div>
+
+          <label class="field"><span>Condição Base de Pagamento</span>
+            <select id="nc-pay-terms"><option value="">-- Selecione a Condição Padrão --</option></select>
+          </label>
+
+          <label class="field"><span>Morada da Sede</span><input id="nc-address" placeholder="Rua e Porta"></label>
+
+          <div class="grid-4">
+            <label class="field"><span>Código Postal</span><input id="nc-postal" placeholder="0000-000"></label>
+            <label class="field"><span>Localidade</span><input id="nc-city" placeholder="Lisboa"></label>
+            <label class="field"><span>Email Geral</span><input id="nc-email" type="email" placeholder="geral@empresa.pt"></label>
+            <label class="field"><span>LinkedIn (URL)</span><input id="nc-linkedin" placeholder="https://..."></label>
+          </div>
+        </div>
+
+        <!-- TAB 2: PROCESSOS ASSOCIADOS -->
+        <div id="cli-tab-processos" hidden>
+          <div class="table-wrapper">
+            <table class="data-table">
+              <thead><tr><th>Projeto</th><th>Localidade</th><th>Prioridade</th><th>Fase Atual</th></tr></thead>
+              <tbody id="nc-assoc-proc-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 3: CONTACTOS ASSOCIADOS -->
+        <div id="cli-tab-contactos" hidden>
+          <div class="table-wrapper">
+            <table class="data-table">
+              <thead><tr><th>Nome</th><th>Cargo</th><th>Telemóvel</th><th>Email</th></tr></thead>
+              <tbody id="nc-assoc-cont-tbody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
-      <label class="field"><span>Categorias (separadas por vírgula)</span><input id="nc-categories" placeholder="Construtora, Promotor..."></label>
-      <div class="grid-2">
-        <label class="field"><span>NIF</span><input id="nc-nif"></label>
-        <label class="field"><span>Telefone</span><input id="nc-phone"></label>
-      </div>
-      <div class="grid-2">
-        <label class="field"><span>Email</span><input id="nc-email" type="email"></label>
-        <label class="field"><span>Localidade</span><input id="nc-city"></label>
-      </div>
-      <button id="btn-save-client" type="submit" class="btn-blue">Guardar Entidade</button>
+
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button id="btn-save-client" type="submit" class="btn-dark"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;">save</span> Guardar Entidade</button>
+      </footer>
     </form>
   </dialog>
 
-  <!-- NATIVE MODAL DIALOG: NOVO / EDITAR CONTACTO -->
+  <!-- NATIVE MODAL DIALOG: NOVO / EDITAR CONTACTO (EXACT GAS 1-TO-1) -->
   <dialog id="dlg-contact" closedby="any" aria-labelledby="dlg-cnt-title">
     <div class="dlg-header">
-      <div><h1 id="dlg-cnt-title">Novo Contacto</h1></div>
+      <h1><span class="material-symbols-outlined">person_add</span> <span id="dlg-cnt-title">Adicionar Novo Contacto</span></h1>
       <form method="dialog"><button type="submit" value="close" class="dlg-close" aria-label="Fechar">✕</button></form>
     </div>
-    <form id="form-contact" class="dlg-body stack">
-      <input id="cnt-id" type="hidden">
-      <label class="field"><span>Nome Completo *</span><input id="cnt-name" required autofocus></label>
-      <div class="grid-2">
-        <label class="field"><span>Empresa</span><select id="cnt-client"></select></label>
-        <label class="field"><span>Cargo</span><input id="cnt-role" placeholder="Diretor de Obra..."></label>
+    <form id="form-contact">
+      <div class="dlg-body">
+        <input id="cnt-id" type="hidden">
+        <div class="grid-4">
+          <label class="field"><span>Título</span>
+            <select id="cnt-salutation">
+              <option value="">--</option>
+              <option value="Sr.">Sr.</option>
+              <option value="Sra.">Sra.</option>
+              <option value="Eng.">Eng.</option>
+              <option value="Eng.ª">Eng.ª</option>
+              <option value="Arq.">Arq.</option>
+              <option value="Arq.ª">Arq.ª</option>
+              <option value="Dr.">Dr.</option>
+              <option value="Dr.ª">Dr.ª</option>
+            </select>
+          </label>
+          <label class="field"><span>Nome Completo *</span><input id="cnt-name" placeholder="Ex: João Silva" required autofocus></label>
+          <label class="field"><span>Empresa</span><select id="cnt-client"></select></label>
+          <label class="field"><span>Cargo</span><input id="cnt-role" placeholder="Diretor de Obra..."></label>
+        </div>
+        <div class="grid-4">
+          <label class="field"><span>Telemóvel</span><input id="cnt-phone" placeholder="910000000"></label>
+          <label class="field"><span>Email</span><input id="cnt-email" type="email" placeholder="joao@empresa.pt"></label>
+          <label class="field"><span>LinkedIn</span><input id="cnt-linkedin" placeholder="https://..."></label>
+          <label class="field"><span>Classificação (Ranking)</span>
+            <select id="cnt-rating">
+              <option value="0">-- Sem Avaliação --</option>
+              <option value="1">⭐ (1 Estrela)</option>
+              <option value="2">⭐⭐ (2 Estrelas)</option>
+              <option value="3">⭐⭐⭐ (3 Estrelas)</option>
+              <option value="4">⭐⭐⭐⭐ (4 Estrelas)</option>
+              <option value="5">⭐⭐⭐⭐⭐ (5 Estrelas)</option>
+            </select>
+          </label>
+        </div>
       </div>
-      <div class="grid-2">
-        <label class="field"><span>Telemóvel</span><input id="cnt-phone"></label>
-        <label class="field"><span>Email</span><input id="cnt-email" type="email"></label>
-      </div>
-      <label class="field"><span>Ranking (0–5)</span><input id="cnt-rating" type="number" min="0" max="5" step="1"></label>
-      <button type="submit" class="btn-blue">Guardar Contacto</button>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-dark"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;">save</span> Guardar Contacto</button>
+      </footer>
     </form>
   </dialog>
 
-  <!-- NATIVE MODAL DIALOG: NOVO / EDITAR PROCESSO -->
-  <dialog id="dlg-process" closedby="any" aria-labelledby="dlg-prj-title">
+  <!-- NATIVE MODAL DIALOG: NOVO / EDITAR PROCESSO (EXACT GAS 5-TAB 1-TO-1) -->
+  <dialog id="dlg-process" closedby="any" aria-labelledby="dlg-prj-title" style="width:min(920px,95vw);">
     <div class="dlg-header">
-      <div><h1 id="dlg-prj-title">Novo Processo</h1></div>
+      <div>
+        <h1><span class="material-symbols-outlined">folder_open</span> <span id="dlg-prj-title">Criar Novo Processo</span></h1>
+        <p class="dlg-sub">Preencha os dados do local e entidades envolvidas.</p>
+      </div>
       <form method="dialog"><button type="submit" value="close" class="dlg-close" aria-label="Fechar">✕</button></form>
     </div>
-    <form id="form-process" class="dlg-body stack">
-      <input id="prj-id" type="hidden">
-      <label class="field"><span>Nome do Processo / Projeto *</span><input id="prj-name" required autofocus></label>
-      <div class="grid-2">
-        <label class="field"><span>Cliente (Enviado Por)</span><select id="prj-client"></select></label>
-        <label class="field"><span>Localidade</span><input id="prj-city" placeholder="Lisboa, Porto..."></label>
+
+    <div class="dlg-tabs" role="tablist" aria-label="Secções do Processo">
+      <button type="button" role="tab" class="dlg-tab active" data-prj-tab="detalhes" aria-selected="true">Detalhes</button>
+      <button type="button" role="tab" class="dlg-tab" data-prj-tab="orcamentos" aria-selected="false">Orçamentos (Técnico) <span id="prj-badge-orc" class="dlg-tab-badge dlg-tab-badge-teal" hidden>0</span></button>
+      <button type="button" role="tab" class="dlg-tab" data-prj-tab="propostas" aria-selected="false" style="color:#15803d;">Propostas (Comercial) <span id="prj-badge-prop" class="dlg-tab-badge dlg-tab-badge-red" hidden>0</span></button>
+    </div>
+
+    <form id="form-process">
+      <div class="dlg-body">
+        <input id="prj-id" type="hidden">
+
+        <!-- TAB 1: DETALHES -->
+        <div id="prj-tab-detalhes" class="stack">
+          <h4 class="dlg-subhead" style="margin-top:0;">Dados do Local</h4>
+          <div class="grid-3">
+            <label class="field"><span>Nome do Processo *</span><input id="prj-name" placeholder="Ex: Edifício Central" required autofocus></label>
+            <label class="field"><span>País (Mercado)</span><input id="prj-country" value="Portugal"></label>
+            <label class="field"><span>Zona</span><select id="prj-zone"><option value="">-- Selecione a Zona --</option></select></label>
+          </div>
+          <div class="grid-2">
+            <label class="field"><span>Distrito / Região</span><input id="prj-district" placeholder="Ex: Lisboa, Porto..."></label>
+            <label class="field"><span>Cidade / Localidade</span><input id="prj-city" placeholder="Ex: Cascais, Oeiras..."></label>
+          </div>
+          <label class="field"><span>Morada / Endereço Completo</span><input id="prj-address" placeholder="Rua, porta, código postal..."></label>
+
+          <h4 class="dlg-subhead">Avaliação e Estado do Processo</h4>
+          <div class="grid-2">
+            <label class="field"><span>Fase / Estado do Processo</span>
+              <select id="prj-phase">
+                <option value="em_projeto">Em projeto (Planeamento arquitetónico)</option>
+                <option value="em_concurso">Em concurso (Fase de propostas)</option>
+                <option value="em_obra">Em obra (Trabalhos iniciados)</option>
+                <option value="suspenso">Suspenso</option>
+                <option value="concluido">Concluído</option>
+                <option value="cancelado">Cancelado</option>
+              </select>
+            </label>
+            <label class="field"><span>Avaliação Interna (Prioridade)</span>
+              <select id="prj-priority">
+                <option value="P1">P1 - Prioridade Máxima</option>
+                <option value="P2" selected>P2 - Prioridade Média</option>
+                <option value="P3">P3 - Prioridade Baixa</option>
+                <option value="P0">P0 - Não Orçamentar</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="ios-toggle-row">
+            <label class="ios-toggle-wrap" style="color:#dc3545;">
+              <span class="ios-toggle"><input id="prj-urgent" type="checkbox"><span class="ios-slider urgent"></span></span>
+              🚨 Marcar como Urgente
+            </label>
+            <label class="ios-toggle-wrap" style="color:#6c757d;">
+              <span class="ios-toggle"><input id="prj-suspended" type="checkbox"><span class="ios-slider suspend"></span></span>
+              ⏸️ Suspender Temporariamente
+            </label>
+          </div>
+
+          <h4 class="dlg-subhead">Entidades Envolvidas</h4>
+          <div class="grid-2">
+            <label class="field"><span>📥 Processo Enviado Por (Origem)</span>
+              <select id="prj-source">
+                <option value="">-- Selecione a Origem --</option>
+                <option value="cliente">Cliente / Empreiteiro Geral</option>
+                <option value="promotor">Promotor</option>
+                <option value="arquitetura">Arquitetura</option>
+                <option value="engenharia">Engenharia</option>
+                <option value="fiscalizacao">Fiscalização</option>
+                <option value="Lindy AI (Email RFQ)">Lindy AI (Email RFQ)</option>
+              </select>
+            </label>
+            <label class="field"><span>Cliente / Empreiteiro Geral</span><select id="prj-client"></select></label>
+          </div>
+          <div class="grid-2">
+            <label class="field"><span>Promotor / Dono de Obra</span><input id="prj-promoter" placeholder="Nome da entidade..."></label>
+            <label class="field"><span>Contacto Promotor</span><input id="prj-promoter-c" placeholder="Nome / telefone..."></label>
+          </div>
+          <div class="grid-2">
+            <label class="field"><span>Atelier Arquitetura</span><input id="prj-arch" placeholder="Atelier..."></label>
+            <label class="field"><span>Arquiteto Resp.</span><input id="prj-arch-c" placeholder="Arquiteto..."></label>
+          </div>
+          <div class="grid-2">
+            <label class="field"><span>Gabinete Engenharia</span><input id="prj-eng" placeholder="Gabinete..."></label>
+            <label class="field"><span>Engenheiro Resp.</span><input id="prj-eng-c" placeholder="Engenheiro..."></label>
+          </div>
+          <div class="grid-2">
+            <label class="field"><span>Fiscalização</span><input id="prj-sup" placeholder="Entidade fiscalizadora..."></label>
+            <label class="field"><span>Notas / Observações</span><input id="prj-notes" placeholder="Observações do processo..."></label>
+          </div>
+        </div>
+
+        <!-- TAB 2: ORÇAMENTOS ASSOCIADOS -->
+        <div id="prj-tab-orcamentos" hidden>
+          <div class="table-wrapper">
+            <table class="data-table">
+              <thead><tr><th>Código</th><th>Nome Orçamento</th><th>Estado</th><th>PVP (€)</th></tr></thead>
+              <tbody id="prj-assoc-orc-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 3: PROPOSTAS ASSOCIADAS -->
+        <div id="prj-tab-propostas" hidden>
+          <div class="table-wrapper">
+            <table class="data-table">
+              <thead><tr><th>PC</th><th>Nome Proposta</th><th>Fase Pipeline</th><th>Valor (€)</th></tr></thead>
+              <tbody id="prj-assoc-prop-tbody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
-      <div class="grid-2">
-        <label class="field"><span>Fase</span>
-          <select id="prj-phase">
-            <option value="em_projeto">Em projeto</option>
-            <option value="em_obra">Em obra</option>
-            <option value="concluido">Concluído</option>
-            <option value="cancelado">Cancelado</option>
-          </select>
-        </label>
-        <label class="field"><span>Prioridade</span>
-          <select id="prj-priority">
-            <option value="P0">P0</option>
-            <option value="P1">P1</option>
-            <option value="P2" selected>P2</option>
-            <option value="P3">P3</option>
-          </select>
-        </label>
-      </div>
-      <button type="submit" class="btn-blue">Guardar Processo</button>
+
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-dark"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;">save</span> Guardar Processo</button>
+      </footer>
     </form>
   </dialog>
 
