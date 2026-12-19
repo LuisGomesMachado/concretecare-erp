@@ -385,7 +385,10 @@
               <h1>Guias de Transporte</h1>
               <p class="page-sub">Controlo de expedições e receções de materiais (atualiza stock automaticamente).</p>
             </div>
-            <input id="guides-search" type="search" placeholder="Pesquisar guia, origem ou destino...">
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="guides-search" type="search" placeholder="Pesquisar guia, origem ou destino...">
+              <button type="button" id="btn-new-guide" class="btn-dark">+ Nova Guia Transporte</button>
+            </div>
           </div>
           <div tabindex="0" role="region" aria-labelledby="guides-caption" class="table-wrapper">
             <table class="data-table">
@@ -440,6 +443,7 @@
           <div id="eng-panel-ativ">
             <div class="page-head" style="margin-bottom:10px;">
               <input id="eng-ativ-search" type="search" placeholder="Pesquisar atividade, código ou work type..." style="min-width:280px;">
+              <button type="button" id="btn-new-activity" class="btn-dark">+ Nova Atividade</button>
             </div>
             <div tabindex="0" role="region" aria-labelledby="eng-ativ-cap" class="table-wrapper">
               <table class="data-table">
@@ -466,6 +470,7 @@
           <div id="eng-panel-forn" hidden>
             <div class="page-head" style="margin-bottom:10px;">
               <input id="eng-forn-search" type="search" placeholder="Pesquisar fornecedor ou NIF..." style="min-width:280px;">
+              <button type="button" id="btn-new-supplier" class="btn-dark">+ Novo Fornecedor</button>
             </div>
             <div tabindex="0" role="region" aria-labelledby="eng-forn-cap" class="table-wrapper">
               <table class="data-table">
@@ -514,14 +519,19 @@
           </div>
 
           <div class="page-head" style="margin-bottom:10px;">
-            <h3 style="margin:0;">Colaboradores</h3>
-            <div style="display:flex;gap:8px;align-items:center;">
+            <h3 style="margin:0;">Colaboradores &amp; SISO</h3>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <input id="rh-emp-search" type="search" placeholder="Pesquisar nome, email ou NIF...">
               <select id="rh-emp-filter">
                 <option value="active">Apenas Ativos</option>
                 <option value="all">Todos (incl. Histórico)</option>
               </select>
+              <button type="button" id="btn-new-emp" class="btn-dark">+ Novo Colaborador</button>
             </div>
+          </div>
+          <div class="card" style="border-top:4px solid #007bff;margin-bottom:16px;">
+            <h3 style="margin:0 0 8px;color:#007bff;display:flex;align-items:center;gap:6px;"><span class="material-symbols-outlined">mark_email_unread</span> Obras Pendentes de Documentação SISO</h3>
+            <div id="rh-siso-list" class="stack-sm"></div>
           </div>
           <div tabindex="0" role="region" aria-labelledby="rh-emp-cap" class="table-wrapper">
             <table class="data-table">
@@ -583,6 +593,7 @@
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <input id="fin-search" type="search" placeholder="Pesquisar obra, cliente ou fatura...">
+              <button type="button" id="btn-new-auto" class="btn-secondary"><span class="material-symbols-outlined" style="font-size:17px;">fact_check</span> + Auto Medição</button>
               <button type="button" id="btn-new-invoice" class="btn-secondary"><span class="material-symbols-outlined" style="font-size:17px;">receipt_long</span> + Nova Fatura</button>
               <button type="button" id="btn-fin-refresh" class="btn-secondary"><span class="material-symbols-outlined" style="font-size:17px;">sync</span> Atualizar</button>
             </div>
@@ -703,9 +714,12 @@
 
     <div class="dlg-tabs" role="tablist" aria-label="Secções da Obra">
       <button type="button" role="tab" class="dlg-tab active" data-obra-tab="editar" aria-selected="true">✎ Editar &amp; Equipa</button>
+      <button type="button" role="tab" class="dlg-tab" data-obra-tab="preparacao" aria-selected="false">📋 Preparação</button>
       <button type="button" role="tab" class="dlg-tab" data-obra-tab="atividades" aria-selected="false">✓ Atividades</button>
+      <button type="button" role="tab" class="dlg-tab" data-obra-tab="betonagem" aria-selected="false">🚛 Betonagem &amp; Extras</button>
+      <button type="button" role="tab" class="dlg-tab" data-obra-tab="termo" aria-selected="false">✍️ Fecho &amp; Termo</button>
       <button type="button" role="tab" class="dlg-tab" data-obra-tab="financeiro" aria-selected="false">€ Financeiro</button>
-      <button type="button" role="tab" class="dlg-tab" data-obra-tab="timeline" aria-selected="false">⏱ Timeline / Diários</button>
+      <button type="button" role="tab" class="dlg-tab" data-obra-tab="timeline" aria-selected="false">⏱ Timeline</button>
     </div>
 
     <div class="dlg-body stack">
@@ -732,7 +746,10 @@
           </label>
         </div>
 
-        <button id="btn-save-obra" type="button" class="btn-blue">Guardar Estado &amp; Progresso</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="btn-save-obra" type="button" class="btn-blue" style="flex:1;">Guardar Estado &amp; Progresso</button>
+          <button id="btn-clone-warranty" type="button" class="btn-secondary" title="Abrir Garantia ligada a esta Obra">🛡️ Abrir Garantia (GAR-*)</button>
+        </div>
 
         <hr>
         <h3>Equipa Alocada (sincroniza imediatamente com Terreno PWA)</h3>
@@ -749,10 +766,101 @@
         </form>
       </div>
 
-      <!-- TAB 2: ATIVIDADES -->
+      <!-- TAB: PREPARAÇÃO / CHECKLIST ESTALEIRO -->
+      <div id="obra-tab-preparacao" class="stack" hidden>
+        <div class="grid-2">
+          <label class="field"><span>Data Início Prevista</span><input id="prep-start-date" type="date"></label>
+          <label class="field"><span>Data Fim Prevista</span><input id="prep-end-date" type="date"></label>
+        </div>
+        <h4 class="dlg-subhead">Checklist de Estaleiro (Enviada para a App de Terreno)</h4>
+        <div id="prep-checklist-box" class="stack-sm"></div>
+        <button type="button" id="btn-save-prep" class="btn-purple">💾 Guardar Preparação &amp; Checklist</button>
+      </div>
+
+      <!-- TAB 2: ATIVIDADES (INTERACTIVE CRUD) -->
       <div id="obra-tab-atividades" class="stack" hidden>
-        <h3 style="margin:0;">Atividades &amp; Zonas Planeadas</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <h3 style="margin:0;">Atividades &amp; Zonas Planeadas</h3>
+          <button type="button" id="btn-add-zone-toggle" class="btn-primary" style="font-size:12px;padding:5px 10px;">+ Nova Área / Atividade</button>
+        </div>
+        <div id="zone-add-form" class="card" hidden>
+          <div class="grid-4">
+            <label class="field"><span>Atividade *</span><input id="zn-act" placeholder="Impermeabilização..."></label>
+            <label class="field"><span>Área / Zona</span><input id="zn-area" value="Zona Principal"></label>
+            <label class="field"><span>Qtd Prevista</span><input id="zn-qty" type="number" step="0.01" value="0"></label>
+            <label class="field"><span>Unidade</span><input id="zn-unit" value="m2"></label>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <button type="button" id="btn-zn-save" class="btn-primary" style="font-size:12px;">Guardar Atividade</button>
+            <button type="button" id="btn-zn-cancel" class="btn-secondary" style="font-size:12px;">Cancelar</button>
+          </div>
+        </div>
         <div id="dlg-zones-list" class="stack-sm"></div>
+      </div>
+
+      <!-- TAB: BETONAGEM (ATC) & TRABALHOS EXTRAS -->
+      <div id="obra-tab-betonagem" class="stack" hidden>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <h4 class="dlg-subhead" style="margin:0;border:0;padding:0;">🚛 Controlo de Betonagens (ATC)</h4>
+          <button type="button" id="btn-add-pour-toggle" class="btn-primary" style="font-size:12px;padding:5px 10px;">+ Registar Camião</button>
+        </div>
+        <div id="pour-add-form" class="card" hidden>
+          <div class="grid-4">
+            <label class="field"><span>Matrícula</span><input id="pr-plate" placeholder="AA-00-BB"></label>
+            <label class="field"><span>Volume (m³) *</span><input id="pr-vol" type="number" step="0.1" value="8"></label>
+            <label class="field"><span>Tipo Betão</span><input id="pr-type" placeholder="C30/37 XC4"></label>
+            <label class="field"><span>Hora Chegada</span><input id="pr-arr" type="time"></label>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <button type="button" id="btn-pr-save" class="btn-primary" style="font-size:12px;">Registar Betonagem</button>
+            <button type="button" id="btn-pr-cancel" class="btn-secondary" style="font-size:12px;">Cancelar</button>
+          </div>
+        </div>
+        <div id="dlg-pours-list" class="stack-sm"></div>
+
+        <hr>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <h4 class="dlg-subhead" style="margin:0;border:0;padding:0;">🛠️ Trabalhos Extras</h4>
+          <button type="button" id="btn-add-extra-toggle" class="btn-primary" style="background:#fd7e14;font-size:12px;padding:5px 10px;">+ Trabalho Extra</button>
+        </div>
+        <div id="extra-add-form" class="card" hidden>
+          <div class="grid-3">
+            <label class="field"><span>Descrição Trabalho *</span><input id="ex-act" placeholder="Reparação junta extra..."></label>
+            <label class="field"><span>Quantidade</span><input id="ex-qty" type="number" step="0.01" value="1"></label>
+            <label class="field"><span>Unidade</span><input id="ex-unit" value="un"></label>
+          </div>
+          <label class="field" style="margin-top:6px;"><span>Notas</span><input id="ex-notes" placeholder="Justificação para Auto..."></label>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <button type="button" id="btn-ex-save" class="btn-primary" style="background:#fd7e14;font-size:12px;">Registar Extra</button>
+            <button type="button" id="btn-ex-cancel" class="btn-secondary" style="font-size:12px;">Cancelar</button>
+          </div>
+        </div>
+        <div id="dlg-extras-list" class="stack-sm"></div>
+      </div>
+
+      <!-- TAB: FECHO & TERMO DE ENTREGA -->
+      <div id="obra-tab-termo" class="stack" hidden>
+        <h4 class="dlg-subhead" style="margin-top:0;">✍️ Termo de Entrega &amp; Assinatura do Cliente</h4>
+        <div class="grid-2">
+          <label class="field"><span>Nome do Responsável (Cliente)</span><input id="tm-signer" placeholder="Eng. / Diretor de Obra..."></label>
+          <label class="field"><span>Avaliação do Cliente (1–5 ⭐)</span>
+            <select id="tm-rating">
+              <option value="5">⭐⭐⭐⭐⭐ (5 - Excelente)</option>
+              <option value="4">⭐⭐⭐⭐ (4 - Bom)</option>
+              <option value="3">⭐⭐⭐ (3 - Satisfatório)</option>
+              <option value="2">⭐⭐ (2 - Insuficiente)</option>
+              <option value="1">⭐ (1 - Mau)</option>
+            </select>
+          </label>
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <span style="font-size:12px;font-weight:700;color:#374151;">Assinatura Digital (Desenhe abaixo):</span>
+            <button type="button" id="btn-tm-clear" class="btn-secondary" style="font-size:11px;padding:3px 8px;">Limpar</button>
+          </div>
+          <canvas id="termo-sig-canvas" width="660" height="150" style="width:100%;height:130px;border:1px dashed #94a3b8;border-radius:6px;background:#fff;touch-action:none;cursor:crosshair;"></canvas>
+        </div>
+        <button type="button" id="btn-tm-emit" class="btn-primary" style="background:#16a34a;">📄 Emitir Termo de Entrega &amp; Arquivar</button>
       </div>
 
       <!-- TAB 3: FINANCEIRO -->
@@ -1791,6 +1899,144 @@
           <button type="button" class="btn-primary" data-pb-save="enviada">📤 Marcar Enviada</button>
           <button type="button" class="btn-primary" style="background:#28a745;" data-pb-save="adjudicada">🏆 Adjudicar (Criar Obra)</button>
         </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: NOVA GUIA DE TRANSPORTE (DISPATCH + PDF) -->
+  <dialog id="dlg-new-guide" class="modal" closedby="any">
+    <form id="form-new-guide" method="dialog">
+      <header class="modal-head">
+        <h3><span class="material-symbols-outlined">local_shipping</span> Nova Guia de Transporte</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <div class="grid-3">
+          <label>Origem<select id="gt-origin" required></select></label>
+          <label>Destino<select id="gt-dest" required></select></label>
+          <label>Motorista / Transportador<input id="gt-driver" type="text" placeholder="Nome motorista..." required></label>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <h4 class="dlg-subhead" style="margin:0;border:0;padding:0;">Materiais a Expedir</h4>
+          <button type="button" id="btn-gt-add-item" class="btn-secondary" style="font-size:12px;padding:4px 9px;">+ Produto</button>
+        </div>
+        <div id="gt-items-list" class="stack-sm"></div>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-dark">🚚 Emitir Guia &amp; Imprimir</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: AUTO DE MEDIÇÃO (+ PRINTABLE PDF) -->
+  <dialog id="dlg-auto-medicao" class="modal" closedby="any">
+    <form id="form-auto-medicao" method="dialog">
+      <header class="modal-head">
+        <h3><span class="material-symbols-outlined">fact_check</span> Emitir Auto de Medição</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <div class="grid-2">
+          <label>Obra *<select id="am-obra" required></select></label>
+          <label>Nº do Auto<input id="am-num" type="number" min="1" value="1" required></label>
+        </div>
+        <div class="grid-2">
+          <label>Valor Executado Período (€) *<input id="am-val" type="number" step="0.01" min="0" required></label>
+          <label>Dedução Adiantamento (€)<input id="am-ded" type="number" step="0.01" min="0" value="0"></label>
+        </div>
+        <label>Descrição / Notas<input id="am-notes" type="text" placeholder="Medição trabalhos executados..."></label>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-dark">📄 Registar &amp; Imprimir Auto</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: NOVA ATIVIDADE (ENGENHARIA) -->
+  <dialog id="dlg-new-activity" class="modal" closedby="any">
+    <form id="form-new-activity" method="dialog">
+      <header class="modal-head">
+        <h3><span class="material-symbols-outlined">engineering</span> Nova Atividade</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <div class="grid-2">
+          <label>Código Atividade *<input id="na-code" type="text" placeholder="TK-099" required></label>
+          <label>Unidade<input id="na-unit" type="text" value="m2" required></label>
+        </div>
+        <label>Nome da Atividade *<input id="na-name" type="text" required></label>
+        <div class="grid-2">
+          <label>Custo Direto (€)<input id="na-cost" type="number" step="0.01" value="0"></label>
+          <label>PVP Base (€)<input id="na-pvp" type="number" step="0.01" value="0"></label>
+        </div>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-dark">Guardar Atividade</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: NOVO FORNECEDOR (ENGENHARIA) -->
+  <dialog id="dlg-new-supplier" class="modal" closedby="any">
+    <form id="form-new-supplier" method="dialog">
+      <header class="modal-head">
+        <h3><span class="material-symbols-outlined">store</span> Novo Fornecedor</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <div class="grid-2">
+          <label>Nome Fornecedor *<input id="ns-name" type="text" required></label>
+          <label>NIF<input id="ns-nif" type="text"></label>
+        </div>
+        <div class="grid-2">
+          <label>Email<input id="ns-email" type="email"></label>
+          <label>Telefone<input id="ns-phone" type="text"></label>
+        </div>
+        <label>Condições de Pagamento<input id="ns-pay" type="text" placeholder="30 dias"></label>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-dark">Guardar Fornecedor</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: NOVO COLABORADOR (RH + DRIVE HR FOLDER) -->
+  <dialog id="dlg-new-emp" class="modal" closedby="any">
+    <form id="form-new-emp" method="dialog">
+      <header class="modal-head">
+        <h3><span class="material-symbols-outlined">badge</span> Novo Colaborador</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <div class="grid-2">
+          <label>Nome Completo *<input id="ne-name" type="text" required></label>
+          <label>Perfil App
+            <select id="ne-role">
+              <option value="operacional">Operacional</option>
+              <option value="encarregado">Encarregado</option>
+              <option value="coordenacao">Coordenação</option>
+              <option value="comercial">Comercial</option>
+              <option value="financeiro">Financeiro</option>
+              <option value="admin">Admin</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>Email<input id="ne-email" type="email"></label>
+          <label>Telefone<input id="ne-phone" type="text"></label>
+        </div>
+        <div class="grid-2">
+          <label>NIF<input id="ne-nif" type="text"></label>
+          <label>NISS<input id="ne-niss" type="text"></label>
+        </div>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-dark">Criar Colaborador &amp; Pasta Drive</button>
       </footer>
     </form>
   </dialog>

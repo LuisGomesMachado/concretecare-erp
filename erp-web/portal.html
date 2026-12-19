@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ConcreteCare — Portal do Cliente</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body style="background:#f1f5f9;min-height:100dvh;margin:0;font-family:Inter,sans-serif;">
+  <header class="topbar" style="padding:0 24px;">
+    <div style="display:flex;align-items:center;gap:10px;color:#fff;font-weight:800;">
+      <span>CONCRETECARE</span><span style="opacity:.5;">|</span><span style="color:#93c5fd;">PORTAL DO CLIENTE</span>
+    </div>
+  </header>
+
+  <main style="max-width:960px;margin:28px auto;padding:0 16px;">
+    <section id="portal-login" class="card" style="max-width:440px;margin:48px auto;padding:28px;">
+      <h2 style="margin:0 0 6px;color:#0056b3;">Acesso ao Processo &amp; Timeline</h2>
+      <p class="muted" style="margin:0 0 18px;font-size:0.86rem;">Introduza o seu email autorizado e o código do processo (ex: PRJ-26519).</p>
+      <form id="form-portal-login" class="stack">
+        <label class="field"><span>Email</span><input id="pt-email" type="email" required placeholder="nome@empresa.pt"></label>
+        <label class="field"><span>Código do Processo</span><input id="pt-code" type="text" required placeholder="PRJ-XXXXX"></label>
+        <button type="submit" class="btn-dark" style="width:100%;padding:10px;">Entrar no Portal</button>
+        <p id="pt-err" style="color:#dc2626;font-size:0.84rem;margin:4px 0 0;" hidden></p>
+      </form>
+    </section>
+
+    <section id="portal-app" class="stack" hidden>
+      <div class="card" style="border-top:4px solid #0056b3;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <h1 id="pt-title" style="margin:0;font-size:1.35rem;color:#0f172a;"></h1>
+          <p id="pt-meta" class="muted" style="margin:4px 0 0;"></p>
+        </div>
+        <button type="button" id="pt-logout" class="btn-secondary">Sair</button>
+      </div>
+
+      <div id="pt-proposals-wrap" class="card" hidden>
+        <h3 style="margin:0 0 10px;color:#15803d;">📑 Propostas Comerciais</h3>
+        <div id="pt-proposals-list" class="stack-sm"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px;color:#0056b3;">🏗️ Estado das Obras</h3>
+        <div id="pt-obras-list" class="stack-sm"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px;">⏱ Timeline &amp; Diários de Obra</h3>
+        <div id="pt-diarios-list" class="stack-sm"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+    const $ = (id) => document.getElementById(id);
+    const eur = (v) => new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR" }).format(Number(v || 0));
+    const params = new URLSearchParams(location.search);
+    if (params.get("portal")) $("pt-code").value = params.get("portal");
+
+    let creds = null;
+    async function callPortal(payload) {
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/client-portal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY },
+        body: JSON.stringify(payload)
+      });
+      return r.json();
+    }
+
+    function renderPortal(d) {
+      $("portal-login").hidden = true;
+      $("portal-app").hidden = false;
+      $("pt-title").textContent = `${d.process.process_code} — ${d.process.name}`;
+      $("pt-meta").textContent = `${d.process.client || ""} ${d.process.city ? "• " + d.process.city : ""} • Bem-vindo, ${d.viewerName}`;
+
+      if (d.canViewFinancials && d.proposals.length) {
+        $("pt-proposals-wrap").hidden = false;
+        $("pt-proposals-list").innerHTML = d.proposals.map((p) => `
+          <div class="alloc-row" style="flex-wrap:wrap;gap:8px;">
+            <span><strong>${p.proposal_code}</strong> — ${p.proposal_name || ""} • <strong style="color:#15803d;">${eur(p.total_value)}</strong></span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="badge badge-neutral">${p.kanban_stage || p.status}</span>
+              ${p.status === "enviada" ? `<button type="button" class="btn-primary" style="background:#16a34a;font-size:12px;padding:4px 10px;" data-adj="${p.id}">✓ Adjudicar</button>` : ""}
+            </div>
+          </div>
+        `).join("");
+      }
+
+      $("pt-obras-list").innerHTML = d.obras.map((o) => `
+        <div class="alloc-row">
+          <span><strong>${o.obra_code}</strong> — ${o.project_name} (${o.status})</span>
+          <strong>${Math.round(Number(o.progress_pct || 0))}%</strong>
+        </div>
+      `).join("") || `<p class="muted">Sem obras iniciadas ainda.</p>`;
+
+      $("pt-diarios-list").innerHTML = d.diarios.map((x) => `
+        <div class="alloc-row">
+          <span><strong>${x.report_date}</strong> • ${x.occurrences || "Trabalhos em curso conforme planeado."}</span>
+          <span class="muted">${x.weather_morning || "sol"}</span>
+        </div>
+      `).join("") || `<p class="muted">Sem diários publicados ainda.</p>`;
+    }
+
+    $("form-portal-login").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("pt-err").hidden = true;
+      creds = { email: $("pt-email").value.trim(), processCode: $("pt-code").value.trim() };
+      const res = await callPortal({ action: "login", ...creds });
+      if (!res.ok) { $("pt-err").textContent = res.error || "Erro de acesso."; $("pt-err").hidden = false; return; }
+      renderPortal(res);
+    });
+
+    $("pt-proposals-list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-adj]");
+      if (!btn || !creds || !confirm("Confirmar a adjudicação desta proposta?")) return;
+      const res = await callPortal({ action: "adjudicate", ...creds, proposalId: btn.dataset.adj });
+      alert(res.message || res.error);
+      const fresh = await callPortal({ action: "login", ...creds });
+      if (fresh.ok) renderPortal(fresh);
+    });
+
+    $("pt-logout").addEventListener("click", () => { $("portal-app").hidden = true; $("portal-login").hidden = false; });
+  </script>
+</body>
+</html>

@@ -837,6 +837,18 @@ async function handlePushEvent(sb, body) {
       if (!emp) throw new Error("Colaborador não encontrado.");
       const patch = {};
       if (payload.telefone !== undefined) patch.phone = payload.telefone || null;
+      if (payload.email !== undefined) patch.email = payload.email || null;
+      if (payload.dataNascimento !== undefined) patch.birth_date = payload.dataNascimento || null;
+      if (payload.nacionalidade !== undefined) patch.nationality = payload.nacionalidade || null;
+      if (payload.estadoCivil !== undefined) patch.marital_status = payload.estadoCivil || null;
+      if (payload.idioma !== undefined) patch.preferred_language = payload.idioma || null;
+      if (payload.nif !== undefined) patch.nif = payload.nif || null;
+      if (payload.niss !== undefined) patch.niss = payload.niss || null;
+      if (payload.numCC !== undefined || payload.numId !== undefined) patch.id_doc_number = (payload.numCC || payload.numId) || null;
+      if (payload.valCC !== undefined || payload.valId !== undefined) patch.id_doc_expiry = (payload.valCC || payload.valId) || null;
+      if (payload.numAR !== undefined) patch.residence_permit_number = payload.numAR || null;
+      if (payload.valAR !== undefined) patch.residence_permit_expiry = payload.valAR || null;
+      if (payload.valMedico !== undefined) patch.medical_exam_expiry = payload.valMedico || null;
       if (payload.contactoEmergencia !== undefined) patch.emergency_contact_name = payload.contactoEmergencia || null;
       if (payload.telefoneEmergencia !== undefined) patch.emergency_contact_phone = payload.telefoneEmergencia || null;
       if (payload.tamanhoCamisa !== undefined) patch.shirt_size = payload.tamanhoCamisa || null;
@@ -844,6 +856,12 @@ async function handlePushEvent(sb, body) {
       if (payload.tamanhoCalcado !== undefined) patch.shoe_size = payload.tamanhoCalcado || null;
       if (payload.tipoSanguineo !== undefined) patch.blood_type = payload.tipoSanguineo || null;
       if (payload.alergias !== undefined) patch.allergies = payload.alergias || null;
+
+      if (payload.avatarBase64) {
+        const avatarPath = `${emp.id}/avatar.jpg`;
+        await sb.uploadBase64("employee-avatars", avatarPath, payload.avatarBase64, "image/jpeg").catch(() => {});
+        patch.profile_photo_path = avatarPath;
+      }
 
       if (Object.keys(patch).length > 0) {
         await sb.rest(`employees?id=eq.${emp.id}`, { method: "PATCH", body: patch });

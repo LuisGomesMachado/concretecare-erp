@@ -6,6 +6,13 @@ import { initWave2dModules } from "./modules-wave2d.js";
 import { initFinanceAndAdminModules } from "./modules-finance.js";
 import { initInteractiveTools } from "./modules-tools.js";
 import { initQuoteAndProposalBuilders } from "./modules-builders.js";
+import { initOpsModules } from "./modules-ops.js";
+import { initSprint3Modules } from "./modules-sprint3.js";
+
+// Redirect public Client Portal links (/?portal=PRJ-...) straight to portal.html
+if (new URLSearchParams(location.search).has("portal")) {
+  location.replace("./portal.html" + location.search);
+}
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
@@ -156,7 +163,7 @@ async function loadAllData() {
     renderPunches();
     renderDiarios();
     renderStock();
-    await Promise.all([crmModules.loadCrmData(), wave2dModules.loadWave2dData(), finModules.loadFinanceData()]);
+    await Promise.all([crmModules.loadCrmData(), wave2dModules.loadWave2dData(), finModules.loadFinanceData(), sprint3Modules.renderSisoQueue()]);
   } finally {
     btn.disabled = false;
     btn.textContent = "↻ Atualizar";
@@ -328,7 +335,7 @@ if (!("closedBy" in HTMLDialogElement.prototype)) {
 dlgObra.addEventListener("close", () => { dlgObra.returnValue = ""; });
 
 function switchObraModalTab(tab) {
-  ["editar", "atividades", "financeiro", "timeline"].forEach((t) => {
+  ["editar", "preparacao", "atividades", "betonagem", "termo", "financeiro", "timeline"].forEach((t) => {
     const panel = $(`obra-tab-${t}`);
     if (panel) panel.hidden = t !== tab;
   });
@@ -360,6 +367,7 @@ async function openObraDialog(obraId, initialTab = "editar") {
   $("dlg-obra-progress").value = Math.round(Number(obra.progress_pct || 0));
   $("alloc-emp").innerHTML = state.employees.map((e) => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
   renderObraDialogSublists();
+  window.loadObraOpsTabs?.(obraId);
   switchObraModalTab(initialTab);
   dlgObra.showModal();
 
@@ -541,4 +549,6 @@ const wave2dModules = initWave2dModules(supabase, state);
 const finModules = initFinanceAndAdminModules(supabase, state);
 initInteractiveTools(supabase, state);
 initQuoteAndProposalBuilders(supabase, state);
+initOpsModules(supabase, state);
+const sprint3Modules = initSprint3Modules(supabase, state);
 initAuth();
