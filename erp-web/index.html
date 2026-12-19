@@ -966,7 +966,10 @@
             <label class="field"><span>Distrito / Região</span><input id="prj-district" placeholder="Ex: Lisboa, Porto..."></label>
             <label class="field"><span>Cidade / Localidade</span><input id="prj-city" placeholder="Ex: Cascais, Oeiras..."></label>
           </div>
-          <label class="field"><span>Morada / Endereço Completo</span><input id="prj-address" placeholder="Rua, porta, código postal..."></label>
+          <label class="field"><span>📍 Morada / Endereço Completo (Google Maps Ativo)</span><input id="prj-address" placeholder="Comece a escrever a morada..."></label>
+          <input id="prj-lat" type="hidden">
+          <input id="prj-lng" type="hidden">
+          <input id="prj-maps-url" type="hidden">
 
           <h4 class="dlg-subhead">Avaliação e Estado do Processo</h4>
           <div class="grid-2">
@@ -1229,16 +1232,54 @@
             </div>
           </div>
 
-          <!-- Sub-tab C: Medição Digital (PDF) via Google Drive -->
+          <!-- Sub-tab C: Medição Digital (PDF) via pdf.js + Google Drive -->
           <div id="med-panel-pdf" class="stack" hidden>
-            <div class="card">
-              <h4 style="margin:0 0 6px;color:#0056b3;">📄 Plantas &amp; PDFs do Processo (Google Drive)</h4>
-              <p class="muted" style="margin:0 0 10px;font-size:12px;">Os ficheiros carregados são guardados diretamente na pasta do Processo no Google Drive (<code>drive-vault</code>).</p>
-              <label class="btn-primary" style="cursor:pointer;font-size:12px;padding:7px 14px;display:inline-flex;align-items:center;gap:6px;">
-                📤 Carregar Planta PDF / Imagem
-                <input id="prj-pdf-upload" type="file" accept="application/pdf,image/*" hidden>
-              </label>
-              <div id="prj-docs-list" class="stack-sm" style="margin-top:12px;"></div>
+            <div class="card stack-sm">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <div>
+                  <h4 style="margin:0;color:#0056b3;">📐 Medição Digital de Plantas (PDF)</h4>
+                  <p class="muted" style="margin:2px 0 0;font-size:12px;">Abra um PDF para calibrar escala e medir comprimentos (ml) ou áreas (m²), ou guarde no Google Drive.</p>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <label class="btn-dark" style="cursor:pointer;font-size:12px;padding:6px 12px;display:inline-flex;align-items:center;gap:5px;">
+                    📐 Abrir PDF p/ Medir
+                    <input id="pdf-local-file" type="file" accept="application/pdf" hidden>
+                  </label>
+                  <label class="btn-secondary" style="cursor:pointer;font-size:12px;padding:6px 12px;display:inline-flex;align-items:center;gap:5px;">
+                    ☁️ Arquivar PDF no Drive
+                    <input id="prj-pdf-upload" type="file" accept="application/pdf,image/*" hidden>
+                  </label>
+                </div>
+              </div>
+
+              <div id="pdf-viewer-wrap" hidden class="stack-sm" style="margin-top:8px;">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#f8fafc;padding:8px;border:1px solid #e2e8f0;border-radius:6px;">
+                  <button type="button" class="btn-secondary" data-pdf-mode="calibrate" style="font-size:12px;padding:5px 9px;">📏 Calibrar Escala</button>
+                  <button type="button" class="btn-dark" data-pdf-mode="line" style="font-size:12px;padding:5px 9px;">➖ Comprimento (ml)</button>
+                  <button type="button" class="btn-secondary" data-pdf-mode="area" style="font-size:12px;padding:5px 9px;">⬠ Área (m²)</button>
+                  <button type="button" id="pdf-finish-shape" class="btn-secondary" style="font-size:12px;padding:5px 9px;">✓ Fechar</button>
+                  <button type="button" id="pdf-undo" class="btn-secondary" style="font-size:12px;padding:5px 9px;">↶ Undo</button>
+                  <button type="button" id="pdf-clear" class="btn-secondary" style="font-size:12px;padding:5px 9px;">🗑️ Limpar</button>
+                  <span style="margin-left:auto;display:inline-flex;gap:4px;align-items:center;">
+                    <button type="button" id="pdf-prev" class="btn-secondary" style="font-size:12px;padding:4px 8px;">◀</button>
+                    <span id="pdf-page-lbl" style="font-size:12px;font-weight:700;">Pág. 1</span>
+                    <button type="button" id="pdf-next" class="btn-secondary" style="font-size:12px;padding:4px 8px;">▶</button>
+                    <button type="button" id="pdf-zoom-out" class="btn-secondary" style="font-size:12px;padding:4px 8px;">−</button>
+                    <button type="button" id="pdf-zoom-in" class="btn-secondary" style="font-size:12px;padding:4px 8px;">+</button>
+                  </span>
+                </div>
+                <div id="pdf-measure-status" style="font-size:12px;font-weight:700;color:#0056b3;"></div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <input id="pdf-elem-name" type="text" placeholder="Elemento Estrutural (Ex: Laje Piso -1)" style="flex:1;padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">
+                  <button type="button" id="pdf-save-measure" class="btn-primary" style="background:#16a34a;font-size:12px;padding:6px 12px;">💾 Guardar em Medições</button>
+                </div>
+                <div style="position:relative;overflow:auto;max-height:460px;border:1px solid #cbd5e1;border-radius:6px;background:#334155;">
+                  <canvas id="pdf-measure-canvas" style="display:block;"></canvas>
+                  <canvas id="pdf-draw-canvas" style="position:absolute;top:0;left:0;cursor:crosshair;"></canvas>
+                </div>
+              </div>
+
+              <div id="prj-docs-list" class="stack-sm" style="margin-top:8px;"></div>
             </div>
           </div>
         </div>
@@ -1256,6 +1297,25 @@
             </div>
             <label class="field" style="margin-top:8px;"><span>Constatações / Patologias *</span><textarea id="vist-findings" rows="2" placeholder="Descreva as patologias, humidades, fissuras..."></textarea></label>
             <label class="field" style="margin-top:8px;"><span>Recomendações Técnicas</span><input id="vist-recs" placeholder="Sistema recomendado..."></label>
+
+            <div style="margin-top:10px;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
+                <strong style="font-size:12px;margin-right:4px;">✏️ Croquis:</strong>
+                <button type="button" class="btn-dark" data-crq-tool="draw" style="font-size:11px;padding:4px 8px;">Livre</button>
+                <button type="button" class="btn-secondary" data-crq-tool="line" style="font-size:11px;padding:4px 8px;">Linha</button>
+                <button type="button" class="btn-secondary" data-crq-tool="rect" style="font-size:11px;padding:4px 8px;">Retâng.</button>
+                <button type="button" class="btn-secondary" data-crq-tool="circle" style="font-size:11px;padding:4px 8px;">Círculo</button>
+                <button type="button" class="btn-secondary" data-crq-tool="text" style="font-size:11px;padding:4px 8px;">Texto</button>
+                <button type="button" class="btn-secondary" data-crq-tool="erase" style="font-size:11px;padding:4px 8px;">Borracha</button>
+                <input id="crq-color" type="color" value="#0056b3" title="Cor" style="width:28px;height:26px;padding:1px;border:1px solid #cbd5e1;border-radius:4px;">
+                <input id="crq-size" type="range" min="1" max="12" value="3" title="Espessura" style="width:65px;">
+                <label class="btn-secondary" style="font-size:11px;padding:4px 8px;cursor:pointer;">📷 Fundo<input id="crq-bg-file" type="file" accept="image/*" hidden></label>
+                <button type="button" id="crq-undo" class="btn-secondary" style="font-size:11px;padding:4px 8px;">↶</button>
+                <button type="button" id="crq-clear" class="btn-secondary" style="font-size:11px;padding:4px 8px;">Limpar</button>
+              </div>
+              <canvas id="vist-croquis-canvas" width="720" height="300" style="width:100%;height:auto;border:1px solid #cbd5e1;border-radius:6px;background:#fff;touch-action:none;cursor:crosshair;"></canvas>
+            </div>
+
             <div style="display:flex;gap:8px;margin-top:10px;">
               <button type="button" id="btn-vist-save" class="btn-primary" style="background:#28a745;font-size:12px;">Guardar Vistoria</button>
               <button type="button" id="btn-vist-cancel" class="btn-secondary" style="font-size:12px;">Cancelar</button>
@@ -1593,6 +1653,8 @@
     </form>
   </dialog>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+  <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBnGU3Y13sCqcAU75iWaIlL8LRFaTgCXvs&libraries=places&callback=initErpMapsAutocomplete"></script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

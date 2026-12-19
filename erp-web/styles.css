@@ -1004,3 +1004,4 @@ dialog::backdrop { background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(2px
 .admin-act-green:hover { background: #218838; }
 .admin-act-orange { background: #fd7e14; }
 .admin-act-orange:hover { background: #e8690a; }
+.pac-container { z-index: 999999 !important; }

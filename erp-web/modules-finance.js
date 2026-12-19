@@ -28,8 +28,8 @@ export function initFinanceAndAdminModules(supabase, coreState) {
 
   async function loadFinanceData() {
     const [movRes, itemRes, locRes, ccRes, invRes, expRes, empRes, zRes, wtRes, ptRes] = await Promise.all([
-      supabase.from("stock_movements").select("id,movement_type,quantity,moved_at,notes,inventory_items(sku,name,unit),origin:locations!stock_movements_origin_location_id_fkey(name),dest:locations!stock_movements_destination_location_id_fkey(name)").order("moved_at", { ascending: false }).limit(200),
-      supabase.from("inventory_items").select("id,sku,name,unit").order("name").limit(400),
+      supabase.from("stock_movements").select("id,movement_type,quantity,recorded_at,notes,resources(resource_code,name,unit),origin:locations!stock_movements_origin_location_id_fkey(name),dest:locations!stock_movements_destination_location_id_fkey(name)").order("recorded_at", { ascending: false }).limit(200),
+      supabase.from("resources").select("id,resource_code,name,unit").eq("is_active", true).order("name").limit(400),
       supabase.from("locations").select("id,name,location_type").order("name").limit(200),
       supabase.from("v_obra_financial_summary").select("*").order("obra_code", { ascending: false }).limit(200),
       supabase.from("invoices").select("id,invoice_code,description,amount,issued_at,due_at,paid_at,status,obras(obra_code,project_name)").order("issued_at", { ascending: false }).limit(200),
@@ -62,12 +62,12 @@ export function initFinanceAndAdminModules(supabase, coreState) {
   // ==================== 1. ECONOMATO (STOCK MOVEMENTS) ====================
   function renderEconomato() {
     const q = ($("econ-search")?.value || "").trim().toLowerCase();
-    const rows = f.movements.filter((m) => !q || `${m.inventory_items?.sku || ""} ${m.inventory_items?.name || ""} ${m.origin?.name || ""} ${m.dest?.name || ""} ${m.notes || ""}`.toLowerCase().includes(q));
+    const rows = f.movements.filter((m) => !q || `${m.resources?.resource_code || ""} ${m.resources?.name || ""} ${m.origin?.name || ""} ${m.dest?.name || ""} ${m.notes || ""}`.toLowerCase().includes(q));
     $("econ-tbody").innerHTML = rows.map((m) => `<tr>
-      <td>${fmtDate(m.moved_at)}</td>
+      <td>${fmtDate(m.recorded_at)}</td>
       <td data-label="Tipo"><span class="badge ${String(m.movement_type).includes("entrada") ? "badge-ok" : "badge-warn"}">${esc(m.movement_type)}</span></td>
-      <th>${esc(m.inventory_items?.name || "—")} <small class="muted">${esc(m.inventory_items?.sku || "")}</small></th>
-      <td data-label="Quantidade"><strong>${m.quantity} ${esc(m.inventory_items?.unit || "")}</strong></td>
+      <th>${esc(m.resources?.name || "—")} <small class="muted">${esc(m.resources?.resource_code || "")}</small></th>
+      <td data-label="Quantidade"><strong>${m.quantity} ${esc(m.resources?.unit || "")}</strong></td>
       <td data-label="Origem">${esc(m.origin?.name || "—")}</td>
       <td data-label="Destino">${esc(m.dest?.name || "—")}</td>
       <td data-label="Notas">${esc(m.notes || "—")}</td>
@@ -349,7 +349,7 @@ export function initFinanceAndAdminModules(supabase, coreState) {
   // Stock Movement modal
   $("btn-new-stock-mov")?.addEventListener("click", () => {
     $("form-new-stock-mov").reset();
-    $("sm-item").innerHTML = f.items.map((it) => `<option value="${it.id}">${esc(it.name)} (${esc(it.sku || it.unit)})</option>`).join("");
+    $("sm-item").innerHTML = f.items.map((it) => `<option value="${it.id}">${esc(it.name)} (${esc(it.resource_code || it.unit)})</option>`).join("");
     const locOpts = f.locations.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join("");
     $("sm-origin").innerHTML = `<option value="">— Fornecedor / Externo —</option>${locOpts}`;
     $("sm-dest").innerHTML = `<option value="">— Consumo / Obra —</option>${locOpts}`;
@@ -360,12 +360,12 @@ export function initFinanceAndAdminModules(supabase, coreState) {
     e.preventDefault();
     const { error } = await supabase.from("stock_movements").insert({
       movement_type: $("sm-type").value,
-      item_id: $("sm-item").value,
+      resource_id: $("sm-item").value,
       quantity: Number($("sm-qty").value),
       origin_location_id: $("sm-origin").value || null,
       destination_location_id: $("sm-dest").value || null,
       notes: $("sm-notes").value.trim() || null,
-      moved_by_id: coreState.employee?.id || null
+      performed_by_id: coreState.employee?.id || null
     });
     if (error) { alert("Erro: " + error.message); return; }
     $("dlg-new-stock-mov").close();
@@ -458,7 +458,7 @@ export function initFinanceAndAdminModules(supabase, coreState) {
         const { data: upRes, error: upErr } = await supabase.functions.invoke("drive-vault", {
           body: {
             action: "upload",
-            root: "expenses",
+            root: "expenses_internal",
             subPath: [monthFolder],
             fileName: `${$("exp-date").value}_${$("exp-supplier").value.trim().replace(/[^a-zA-Z0-9_-]/g, "_")}_${file.name}`,
             mimeType: file.type || "application/pdf",

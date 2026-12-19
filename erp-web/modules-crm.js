@@ -1033,16 +1033,38 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     if (!pid) { alert("Guarde primeiro o Processo."); return; }
     const findings = $("vist-findings").value.trim();
     if (!findings) { alert("Descreva as constatações da vistoria."); return; }
+    let photoDocId = null;
+    const croquisDataUrl = window.getVistoriaCroquisDataUrl?.();
+    if (croquisDataUrl) {
+      const proc = mod.processes.find((p) => p.id === pid);
+      const folderName = `${proc?.process_code || "PRJ"} - ${proc?.name || "Processo"}`.replace(/[\/\\:*?"<>|]/g, " ").trim();
+      const { data: upRes } = await supabase.functions.invoke("drive-vault", {
+        body: {
+          action: "upload",
+          root: "processes",
+          subPath: [folderName, "Vistorias"],
+          fileName: `Croquis_${$("vist-date").value || new Date().toISOString().slice(0, 10)}_${Date.now().toString().slice(-4)}.png`,
+          mimeType: "image/png",
+          fileBase64: croquisDataUrl,
+          entityType: "process",
+          entityId: pid,
+          docCategory: "vistoria_croquis"
+        }
+      });
+      if (upRes?.document?.id) photoDocId = upRes.document.id;
+    }
     const { error } = await supabase.from("site_inspections").insert({
       process_id: pid,
       inspection_date: $("vist-date").value || new Date().toISOString().slice(0, 10),
       inspector_name: $("vist-inspector").value.trim() || null,
       findings,
       recommendations: $("vist-recs").value.trim() || null,
+      photo_doc_id: photoDocId,
       created_by: coreState.employee?.id || null
     });
     if (error) { alert("Erro: " + error.message); return; }
     $("vist-findings").value = ""; $("vist-recs").value = "";
+    window.resetVistoriaCroquis?.();
     $("vist-add-box").hidden = true;
     await loadProcessExtraTabs(pid);
   });
@@ -1384,6 +1406,9 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       district: $("prj-district").value.trim() || null,
       city: $("prj-city").value.trim() || null,
       address: $("prj-address").value.trim() || null,
+      latitude: $("prj-lat")?.value ? Number($("prj-lat").value) : null,
+      longitude: $("prj-lng")?.value ? Number($("prj-lng").value) : null,
+      maps_url: $("prj-maps-url")?.value || null,
       phase: $("prj-phase").value,
       priority: $("prj-priority").value,
       is_urgent: $("prj-urgent").checked,

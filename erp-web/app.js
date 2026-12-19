@@ -4,6 +4,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 import { initCrmAndWarehouseModules } from "./modules-crm.js";
 import { initWave2dModules } from "./modules-wave2d.js";
 import { initFinanceAndAdminModules } from "./modules-finance.js";
+import { initInteractiveTools } from "./modules-tools.js";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
@@ -366,7 +367,7 @@ async function openObraDialog(obraId, initialTab = "editar") {
   const [finSumRes, invRes, diarioRes] = await Promise.all([
     supabase.from("v_obra_financial_summary").select("*").eq("obra_id", obraId).maybeSingle(),
     supabase.from("invoices").select("invoice_code,description,amount,issued_at,status").eq("obra_id", obraId).order("issued_at", { ascending: false }),
-    supabase.from("daily_site_reports").select("report_date,work_summary,weather,created_by_name").eq("obra_id", obraId).order("report_date", { ascending: false }).limit(20)
+    supabase.from("daily_site_reports").select("report_date,occurrences,weather_morning,weather_afternoon,employees!daily_site_reports_submitted_by_id_fkey(full_name)").eq("obra_id", obraId).order("report_date", { ascending: false }).limit(20)
   ]);
 
   const fs = finSumRes.data || {};
@@ -389,9 +390,9 @@ async function openObraDialog(obraId, initialTab = "editar") {
     <div class="card">
       <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
         <strong>${esc(d.report_date)}</strong>
-        <span class="muted">${esc(d.created_by_name || "")} ${d.weather ? "• " + esc(d.weather) : ""}</span>
+        <span class="muted">${esc(d.employees?.full_name || "")} • ${esc(d.weather_morning || "sol")}/${esc(d.weather_afternoon || "sol")}</span>
       </div>
-      <div style="font-size:0.86rem;">${esc(d.work_summary || "Sem resumo.")}</div>
+      <div style="font-size:0.86rem;">${esc(d.occurrences || "Sem ocorrências registadas.")}</div>
     </div>
   `).join("") || `<p class="muted">Sem diários de obra registados para esta obra.</p>`;
 }
@@ -537,4 +538,5 @@ state.refreshAll = loadAllData;
 const crmModules = initCrmAndWarehouseModules(supabase, state);
 const wave2dModules = initWave2dModules(supabase, state);
 const finModules = initFinanceAndAdminModules(supabase, state);
+initInteractiveTools(supabase, state);
 initAuth();

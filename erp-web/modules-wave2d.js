@@ -166,7 +166,7 @@ export function initWave2dModules(supabase, coreState) {
     const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Lisbon" }).format(new Date());
     const punchesToday = (coreState.punches || []).filter((p) => p.recorded_at?.slice(0, 10) === todayStr);
     const presentNames = new Set(punchesToday.filter((p) => p.event_type === "entrada").map((p) => p.employees?.full_name).filter(Boolean));
-    const gpsAlertsToday = punchesToday.filter((p) => p.gps_status === "fora_de_raio").length;
+    const gpsAlertsToday = punchesToday.filter((p) => p.gps_status === "fora_do_raio").length;
     const missing = Math.max(0, activeEmps.length - presentNames.size);
 
     $("rh-kpi-ribbon").innerHTML = `
