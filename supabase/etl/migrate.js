@@ -944,22 +944,8 @@ async function main() {
     const r = prop["DB-Orcamentos_Valores"].rows[i];
     const qCode = str(r[0]).split(" - ")[0].trim();
     if (!qCode || seenQ.has(qCode)) continue;
-    let processId = prjByCode.get(str(r[11])) || prjByName.get(norm(r[2]));
-    if (!processId && str(r[2])) {
-      // Auto-create missing process stub so zero quotes are lost
-      const stubCode = `PRJ-AUTO-${cleanDigits(qCode) || (i + 1)}`;
-      const ins = await sbUpsert("processes", [{
-        process_code: stubCode,
-        name: str(r[2]),
-        client_id: cliByName.get(norm(r[1])) || fallbackClientId
-      }], "process_code");
-      if (ins[0]) { processId = ins[0].id; prjByName.set(norm(r[2]), processId); }
-    }
-    if (!processId) {
-      qQuar++;
-      addQuarantine("PROPOSTAS", "DB-Orcamentos_Valores", i + 2, `Cannot resolve process for quote ${qCode}`, r);
-      continue;
-    }
+    // Match ONLY real DB-Projetos processes (never invent synthetic PRJ-AUTO rows!)
+    const processId = prjByCode.get(str(r[11])) || prjByName.get(norm(r[2])) || null;
     seenQ.add(qCode);
     const parts = qCode.split(".");
     let logJson = {};
@@ -1034,22 +1020,8 @@ async function main() {
     const pCode = str(r[0]).split(" - ")[0].trim();
     if (!pCode || seenPr.has(pCode)) continue;
     const baseQuoteCode = str(r[1]).split(" - ")[0].trim();
-    const projNameCand = str(r[7]) || str(r[6]) || str(r[5]) || str(r[19]) || pCode;
-    let processId = prjByCode.get(str(r[21])) || qProcessByCode.get(baseQuoteCode) || prjByName.get(norm(r[7])) || prjByName.get(norm(r[6]));
-    if (!processId && projNameCand) {
-      const stubCode = `PRJ-PC-${cleanDigits(pCode) || (i + 1)}`;
-      const ins = await sbUpsert("processes", [{
-        process_code: stubCode,
-        name: projNameCand,
-        client_id: cliByName.get(norm(r[5])) || cliByName.get(norm(r[3])) || fallbackClientId
-      }], "process_code");
-      if (ins[0]) { processId = ins[0].id; prjByName.set(norm(projNameCand), processId); }
-    }
-    if (!processId) {
-      prQuar++;
-      addQuarantine("PROPOSTAS", "DB-Propostas_Valores", i + 2, `Cannot resolve process for proposal ${pCode}`, r);
-      continue;
-    }
+    // Match ONLY real DB-Projetos processes (never invent synthetic PRJ-PC rows!)
+    const processId = prjByCode.get(str(r[21])) || qProcessByCode.get(baseQuoteCode) || prjByName.get(norm(r[7])) || prjByName.get(norm(r[6])) || null;
     seenPr.add(pCode);
     const totalVal = parseNum(r[11], 0) || parseNum(r[10], 0);
     const payCodes = str(r[16]) ? str(r[16]).split("|||").map((x) => x.trim()).filter(Boolean) : [];

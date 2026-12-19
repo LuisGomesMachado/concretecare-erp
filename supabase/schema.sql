@@ -541,7 +541,7 @@ CREATE TABLE public.quotes (
   id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   quote_code          text NOT NULL UNIQUE, -- e.g. 'O-26519.02.A.1'
   option_family_code  text,                 -- e.g. 'O-26519.A'
-  process_id          uuid NOT NULL REFERENCES public.processes(id) ON DELETE RESTRICT,
+  process_id          uuid REFERENCES public.processes(id) ON DELETE RESTRICT,
   work_type_id        uuid REFERENCES public.work_types(id) ON DELETE SET NULL,
   option_code         text NOT NULL DEFAULT 'A',
   revision_number     smallint NOT NULL DEFAULT 1,
@@ -597,7 +597,7 @@ CREATE TABLE public.quote_lines (
 CREATE TABLE public.proposals (
   id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   proposal_code         text NOT NULL UNIQUE, -- e.g. 'PC-26519'
-  process_id            uuid NOT NULL REFERENCES public.processes(id) ON DELETE RESTRICT,
+  process_id            uuid REFERENCES public.processes(id) ON DELETE RESTRICT,
   quote_id              uuid REFERENCES public.quotes(id) ON DELETE SET NULL,
   proposal_name         text,
   status                public.proposal_status NOT NULL DEFAULT 'rascunho',
