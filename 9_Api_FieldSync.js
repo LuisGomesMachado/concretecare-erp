@@ -778,8 +778,15 @@ function computeObraBomProducts_(pcRef, obraName, obraId, fallbackActivities) {
             if (!matched) return;
 
             const type = String(r[4] || "").trim().toLowerCase();
-            if (type.includes("mão de obra") || type.includes("mao de obra") || type.includes("labor") || type.includes("equipa")) return;
             const resId = String(r[2] || r[3] || "").trim();
+            const resIdUp = resId.toUpperCase();
+            // Products / Materials ONLY — exclude labor, tools, and reusable equipment
+            const isToolOrEquip = type.includes("ferramenta") || type.includes("equipamento") ||
+              type.includes("máquina") || type.includes("maquina") || type.includes("veículo") || type.includes("veiculo") ||
+              type.includes("mão de obra") || type.includes("mao de obra") || type.includes("labor") || type.includes("equipa") ||
+              /^(F-|E-|EQ-|REC-|MO-|V-)/.test(resIdUp);
+            if (isToolOrEquip) return;
+
             const resName = String(r[3] || resId).trim();
             const unit = String(r[5] || "un").trim();
             const unitQty = parseFloat(String(r[6] || "0").replace(",", ".")) || 0;
@@ -818,7 +825,8 @@ function computeObraBomProducts_(pcRef, obraName, obraId, fallbackActivities) {
           if (itemId) usedByIdOrName[itemId.toLowerCase()] = (usedByIdOrName[itemId.toLowerCase()] || 0) + qty;
           usedByIdOrName[itemName.toLowerCase()] = (usedByIdOrName[itemName.toLowerCase()] || 0) + qty;
         } else if (!isConsumedRow && matchObraDest) {
-          // Product shipped to this jobsite via Guia -> include in product list if not already in recipe BOM
+          // Product shipped to this jobsite via Guia -> include only consumable products (not tools/equipment)
+          if (/^(F-|E-|EQ-|REC-|MO-|V-)/.test(itemId.toUpperCase())) continue;
           const key = itemId || itemName;
           if (!reqs[key]) {
             reqs[key] = { id: itemId || "GUIA", name: itemName, unit: "un", plannedQty: 0 };
