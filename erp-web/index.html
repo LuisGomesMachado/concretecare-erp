@@ -574,25 +574,38 @@
           </div>
         </section>
 
-        <!-- VIEW: FINANCEIRO / ADMIN -->
+        <!-- VIEW: FINANCEIRO / ADMIN (EXACT GAS PIPELINE ADMINISTRATIVO) -->
         <section id="sec-financeiro" class="view-section" hidden>
           <div class="page-head">
             <div>
-              <h1>Financeiro &amp; Faturação</h1>
-              <p class="page-sub">Controlo de Autos de Medição, Faturas TOConline e Recebimentos.</p>
+              <h1>Pipeline Administrativo</h1>
+              <p class="page-sub">Gestão de Autos, Faturação e Recebimentos.</p>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;">
-              <input id="fin-search" type="search" placeholder="Pesquisar fatura, obra ou descrição...">
-              <button type="button" id="btn-new-invoice" class="btn-dark">+ Nova Fatura / Auto</button>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <input id="fin-search" type="search" placeholder="Pesquisar obra, cliente ou fatura...">
+              <button type="button" id="btn-new-invoice" class="btn-secondary"><span class="material-symbols-outlined" style="font-size:17px;">receipt_long</span> + Nova Fatura</button>
+              <button type="button" id="btn-fin-refresh" class="btn-secondary"><span class="material-symbols-outlined" style="font-size:17px;">sync</span> Atualizar</button>
             </div>
           </div>
-          <div id="fin-kpi-ribbon" class="dash-kpi-grid" style="margin-bottom:20px;"></div>
-          <div tabindex="0" role="region" aria-labelledby="fin-cap" class="table-wrapper">
-            <table class="data-table">
-              <caption id="fin-cap" class="visually-hidden">Faturas e Autos</caption>
-              <thead><tr><th>Código</th><th>Obra</th><th>Descrição</th><th>Valor (€)</th><th>Emissão</th><th>Vencimento</th><th>Estado</th><th>Ações</th></tr></thead>
-              <tbody id="fin-tbody"></tbody>
-            </table>
+
+          <div class="pipe-tabs" role="tablist" aria-label="Financeiro">
+            <button type="button" role="tab" class="pipe-tab active-orc" aria-selected="true" data-fin-tab="kanban">Pipeline Administrativo <span id="badge-fin-kanban" class="pipe-tab-count">0</span></button>
+            <button type="button" role="tab" class="pipe-tab" aria-selected="false" data-fin-tab="faturas">Faturas &amp; Autos <span id="badge-fin-inv" class="pipe-tab-count">0</span></button>
+          </div>
+
+          <div id="fin-panel-kanban">
+            <div id="admin-kanban-board" class="admin-zones-board"></div>
+          </div>
+
+          <div id="fin-panel-faturas" hidden>
+            <div id="fin-kpi-ribbon" class="dash-kpi-grid" style="margin-bottom:16px;"></div>
+            <div tabindex="0" role="region" aria-labelledby="fin-cap" class="table-wrapper">
+              <table class="data-table">
+                <caption id="fin-cap" class="visually-hidden">Faturas e Autos</caption>
+                <thead><tr><th>Código</th><th>Obra</th><th>Descrição</th><th>Valor (€)</th><th>Emissão</th><th>Vencimento</th><th>Estado</th><th>Ações</th></tr></thead>
+                <tbody id="fin-tbody"></tbody>
+              </table>
+            </div>
           </div>
         </section>
 

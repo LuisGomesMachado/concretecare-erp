@@ -114,10 +114,113 @@ export function initFinanceAndAdminModules(supabase, coreState) {
     }).join("") || `<tr><td colspan="8" class="muted">Sem dados de centro de custos.</td></tr>`;
   }
 
-  // ==================== 3. FINANCEIRO / FATURAÇÃO ====================
+  // ==================== 3. FINANCEIRO / PIPELINE ADMINISTRATIVO ====================
+  const ADMIN_ZONES = [
+    {
+      name: "ARRANQUE (Pré-Obra)",
+      bg: "#f3f0ff", border: "#d8cbf7", titleColor: "#6f42c1",
+      cols: [
+        { id: "adjudicada",     title: "1. Adjudicadas",        color: "#6f42c1", match: ["adjudicada"] },
+        { id: "auto_inicial",   title: "2. Proposta Auto",      color: "#fd7e14", match: ["auto_inicial"] },
+        { id: "fatura_inicial", title: "3. Fatura Inicial",     color: "#ffc107", match: ["fatura_inicial"] },
+        { id: "em_preparacao",  title: "4. Enviado a Produção", color: "#20c997", match: ["em_preparacao"] }
+      ]
+    },
+    {
+      name: "OPERAÇÃO E AUTOS",
+      bg: "#fff8e6", border: "#ffe599", titleColor: "#d97706",
+      cols: [
+        { id: "em_execucao",            title: "5. Em Produção",        color: "#0d6efd", match: ["em_execucao", "planeada", "garantia"] },
+        { id: "termo_entrega_pendente", title: "6. Termo P/ Executar",  color: "#6c757d", match: ["termo_entrega_pendente"] },
+        { id: "termo_entrega_enviado",  title: "7. Termo Enviado",      color: "#17a2b8", match: ["termo_entrega_enviado"] },
+        { id: "termo_entrega_assinado", title: "8. Auto por Enviar",    color: "#6f42c1", match: ["termo_entrega_assinado"] },
+        { id: "autos_e_entregas",       title: "9. Auto por Aprovar",   color: "#fd7e14", match: ["autos_e_entregas"] }
+      ]
+    },
+    {
+      name: "FATURAÇÃO E FECHO",
+      bg: "#e6ffe6", border: "#c3e6cb", titleColor: "#15803d",
+      cols: [
+        { id: "faturas_por_emitir",         title: "10. Faturas p/ Emitir",       color: "#007bff", match: ["faturas_por_emitir"] },
+        { id: "faturado_aguarda_pagamento", title: "11. Faturas Enviadas",        color: "#28a745", match: ["faturado_aguarda_pagamento"] },
+        { id: "faturado_vencido",           title: "12. Faturas Vencidas",        color: "#dc3545", match: ["faturado_vencido"] },
+        { id: "concluida",                  title: "13. Terminadas / Concluídas", color: "#343a40", match: ["concluida", "pago"] }
+      ]
+    }
+  ];
+  const ALL_ADMIN_COLS = ADMIN_ZONES.flatMap((z) => z.cols);
+
+  function renderAdminKanban() {
+    const board = $("admin-kanban-board");
+    if (!board) return;
+    const q = ($("fin-search")?.value || "").trim().toLowerCase();
+    const obras = f.costSummary.filter((o) => {
+      if (o.status === "cancelada") return false;
+      if (!q) return true;
+      return `${o.obra_code} ${o.project_name} ${o.client_name}`.toLowerCase().includes(q);
+    });
+    if ($("badge-fin-kanban")) $("badge-fin-kanban").textContent = String(obras.length);
+
+    board.innerHTML = ADMIN_ZONES.map((zone) => {
+      let zoneTotal = 0;
+      const colsHtml = zone.cols.map((col) => {
+        const cards = obras.filter((o) => col.match.includes(o.status));
+        const colTotal = cards.reduce((s, o) => s + Number(o.contracted_value || 0), 0);
+        if (col.id !== "concluida") zoneTotal += colTotal;
+
+        const cardsHtml = cards.slice(0, 60).map((o) => {
+          const val = Number(o.contracted_value || 0);
+          const opts = ALL_ADMIN_COLS.map((c) => `<option value="${c.id}" ${c.id === col.id ? "selected" : ""}>${c.title}</option>`).join("");
+          let actBtn = "";
+          if (col.id === "adjudicada" || col.id === "faturas_por_emitir") {
+            actBtn = `<button type="button" class="admin-act-btn admin-act-green" data-admin-invoice="${o.obra_id}">🧾 Emitir Fatura</button>`;
+          } else if (col.id === "fatura_inicial") {
+            actBtn = `<button type="button" class="admin-act-btn admin-act-green" data-admin-advance="${o.obra_id}:em_preparacao">✓ Pago ➔ Enviar Produção</button>`;
+          } else if (col.id === "em_preparacao") {
+            actBtn = `<button type="button" class="admin-act-btn admin-act-orange" data-open-obra="${o.obra_id}" data-open-tab="editar">🏗️ Preparar Planeamento</button>`;
+          } else if (col.id === "faturado_aguarda_pagamento" || col.id === "faturado_vencido") {
+            actBtn = `<button type="button" class="admin-act-btn admin-act-green" data-admin-advance="${o.obra_id}:pago">✓ Marcar Pago</button>`;
+          }
+
+          return `<article class="admin-card" style="--col-color:${col.color}">
+            <div class="admin-card-top">
+              <span class="obra-code-pill">${esc(o.obra_code)}</span>
+              <div style="display:flex;gap:4px;">
+                <button type="button" class="icon-action" style="color:#15803d;" data-open-obra="${o.obra_id}" data-open-tab="financeiro" title="Financeiro"><span class="material-symbols-outlined" style="font-size:17px;">account_balance</span></button>
+                <button type="button" class="icon-action" style="color:#475569;" data-open-obra="${o.obra_id}" data-open-tab="timeline" title="Histórico / Diários"><span class="material-symbols-outlined" style="font-size:17px;">history</span></button>
+              </div>
+            </div>
+            <p class="obra-client" title="${esc(o.client_name)}">${esc(o.client_name)}</p>
+            <h3 class="obra-title" title="${esc(o.project_name)}">${esc(o.project_name)}</h3>
+            <span class="admin-val-pill ${val > 0 ? "" : "admin-val-empty"}">${val > 0 ? fmtEur(val) : "Sem valor"}</span>
+            <span class="admin-stage-lbl">Mudar estado manualmente:</span>
+            <select class="admin-stage-sel" data-admin-status="${o.obra_id}">${opts}</select>
+            ${actBtn}
+          </article>`;
+        }).join("");
+
+        return `<section class="admin-col" style="--col-color:${col.color}">
+          <div class="admin-col-title">${col.title} <span class="muted">(${cards.length})</span></div>
+          <div><span class="admin-col-sum">${fmtEur(colTotal)}</span></div>
+          <div class="kanban-cards">${cardsHtml}</div>
+        </section>`;
+      }).join("");
+
+      return `<div class="admin-zone" style="--z-bg:${zone.bg};--z-border:${zone.border};--z-title:${zone.titleColor}">
+        <div class="admin-zone-head">
+          <span>ZONA: ${zone.name}</span>
+          <span class="admin-zone-sum">${fmtEur(zoneTotal)}</span>
+        </div>
+        <div class="admin-zone-cols">${colsHtml}</div>
+      </div>`;
+    }).join("");
+  }
+
   function renderFinanceiro() {
+    renderAdminKanban();
     const q = ($("fin-search")?.value || "").trim().toLowerCase();
     const rows = f.invoices.filter((i) => !q || `${i.invoice_code} ${i.description} ${i.obras?.obra_code || ""} ${i.obras?.project_name || ""}`.toLowerCase().includes(q));
+    if ($("badge-fin-inv")) $("badge-fin-inv").textContent = String(rows.length);
     const tot = rows.filter((i) => i.status !== "anulado").reduce((s, i) => s + Number(i.amount || 0), 0);
     const paid = rows.filter((i) => i.status === "pago").reduce((s, i) => s + Number(i.amount || 0), 0);
     const overdue = rows.filter((i) => i.status === "vencido").reduce((s, i) => s + Number(i.amount || 0), 0);
@@ -139,7 +242,7 @@ export function initFinanceAndAdminModules(supabase, coreState) {
       <td data-label="Ações">
         ${i.status !== "pago" ? `<button type="button" class="btn-secondary" style="padding:3px 8px;font-size:12px;" data-pay-inv="${i.id}">✓ Pago</button>` : `<span class="muted">${fmtDate(i.paid_at)}</span>`}
       </td>
-    </tr>`).join("") || `<tr><td colspan="8" class="muted">Sem faturas registadas. Clique em "+ Nova Fatura / Auto" para criar a primeira.</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="8" class="muted">Sem faturas registadas. Clique em "+ Nova Fatura" para emitir a primeira.</td></tr>`;
   }
 
   // ==================== 4. DESPESAS (+ DRIVE VAULT) ====================
@@ -201,6 +304,47 @@ export function initFinanceAndAdminModules(supabase, coreState) {
   $("cc-obra-select")?.addEventListener("change", renderCostCenter);
   $("fin-search")?.addEventListener("input", renderFinanceiro);
   $("exp-search")?.addEventListener("input", renderExpenses);
+  $("btn-fin-refresh")?.addEventListener("click", loadFinanceData);
+
+  document.querySelectorAll("[data-fin-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.dataset.finTab;
+      document.querySelectorAll("[data-fin-tab]").forEach((b) => {
+        const a = b.dataset.finTab === tab;
+        b.className = "pipe-tab" + (a ? " active-orc" : "");
+        b.setAttribute("aria-selected", String(a));
+      });
+      $("fin-panel-kanban").hidden = tab !== "kanban";
+      $("fin-panel-faturas").hidden = tab !== "faturas";
+    });
+  });
+
+  $("admin-kanban-board")?.addEventListener("change", async (e) => {
+    const sel = e.target.closest("[data-admin-status]");
+    if (!sel) return;
+    const { error } = await supabase.from("obras").update({ status: sel.value }).eq("id", sel.dataset.adminStatus);
+    if (error) { alert("Erro ao mudar estado: " + error.message); return; }
+    await loadFinanceData();
+  });
+
+  $("admin-kanban-board")?.addEventListener("click", async (e) => {
+    const advBtn = e.target.closest("[data-admin-advance]");
+    if (advBtn) {
+      const [obraId, nextStatus] = advBtn.dataset.adminAdvance.split(":");
+      const { error } = await supabase.from("obras").update({ status: nextStatus }).eq("id", obraId);
+      if (error) { alert("Erro: " + error.message); return; }
+      await loadFinanceData();
+      return;
+    }
+    const invBtn = e.target.closest("[data-admin-invoice]");
+    if (invBtn) {
+      $("form-new-invoice").reset();
+      $("inv-issued").value = new Date().toISOString().slice(0, 10);
+      $("inv-obra").innerHTML = (coreState.obras || []).map((o) => `<option value="${o.id}">${esc(o.obra_code)} — ${esc(o.project_name)}</option>`).join("");
+      $("inv-obra").value = invBtn.dataset.adminInvoice;
+      $("dlg-new-invoice").showModal();
+    }
+  });
 
   // Stock Movement modal
   $("btn-new-stock-mov")?.addEventListener("click", () => {
