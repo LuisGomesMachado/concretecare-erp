@@ -944,6 +944,8 @@
 
     <div class="dlg-tabs" role="tablist" aria-label="Secções do Processo">
       <button type="button" role="tab" class="dlg-tab active" data-prj-tab="detalhes" aria-selected="true">Detalhes</button>
+      <button type="button" role="tab" class="dlg-tab" data-prj-tab="medicoes" aria-selected="false">Plantas &amp; Medições</button>
+      <button type="button" role="tab" class="dlg-tab" data-prj-tab="vistorias" aria-selected="false">Vistorias <span id="prj-badge-vist" class="dlg-tab-badge dlg-tab-badge-teal" hidden>0</span></button>
       <button type="button" role="tab" class="dlg-tab" data-prj-tab="orcamentos" aria-selected="false">Orçamentos (Técnico) <span id="prj-badge-orc" class="dlg-tab-badge dlg-tab-badge-teal" hidden>0</span></button>
       <button type="button" role="tab" class="dlg-tab" data-prj-tab="propostas" aria-selected="false" style="color:#15803d;">Propostas (Comercial) <span id="prj-badge-prop" class="dlg-tab-badge dlg-tab-badge-red" hidden>0</span></button>
     </div>
@@ -1155,7 +1157,114 @@
           </div>
         </div>
 
-        <!-- TAB 2: ORÇAMENTOS ASSOCIADOS -->
+        <!-- TAB 2: PLANTAS & MEDIÇÕES -->
+        <div id="prj-tab-medicoes" class="stack" hidden>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-dark" data-med-sub="boq" style="font-size:12px;">📋 Mapa de Quantidades (Excel)</button>
+            <button type="button" class="btn-secondary" data-med-sub="prop" style="font-size:12px;">📐 Medições da Proposta (Pág. 3)</button>
+            <button type="button" class="btn-secondary" data-med-sub="pdf" style="font-size:12px;">📄 Medição Digital (PDF)</button>
+          </div>
+
+          <!-- Sub-tab A: Mapa de Quantidades -->
+          <div id="med-panel-boq" class="stack">
+            <div class="card">
+              <h4 style="margin:0 0 4px;color:#0056b3;">📄 Mapa de Quantidades do Cliente</h4>
+              <p class="muted" style="margin:0 0 10px;font-size:12px;">Importe o ficheiro CSV/Excel do cliente ou adicione artigos manualmente (guardado em <code>boq_items</code>).</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <label class="btn-primary" style="background:#28a745;cursor:pointer;font-size:12px;padding:6px 12px;display:inline-flex;align-items:center;gap:5px;">
+                  📤 Importar CSV
+                  <input id="boq-csv-file" type="file" accept=".csv,.txt" hidden>
+                </label>
+                <button type="button" id="btn-boq-add" class="btn-primary" style="background:#17a2b8;font-size:12px;padding:6px 12px;">+ Adicionar Artigo</button>
+              </div>
+            </div>
+            <div id="boq-add-row" class="card" hidden>
+              <div class="grid-4">
+                <label class="field"><span>Artigo</span><input id="boq-art" placeholder="1.1"></label>
+                <label class="field"><span>Descrição *</span><input id="boq-desc" placeholder="Impermeabilização..."></label>
+                <label class="field"><span>Un</span><input id="boq-unit" value="m2"></label>
+                <label class="field"><span>Qtd</span><input id="boq-qty" type="number" step="0.01" value="0"></label>
+              </div>
+              <div class="grid-2" style="margin-top:8px;align-items:end;">
+                <label class="field"><span>P. Unit. (€)</span><input id="boq-price" type="number" step="0.01" value="0"></label>
+                <div style="display:flex;gap:8px;">
+                  <button type="button" id="btn-boq-save-row" class="btn-primary" style="font-size:12px;">Guardar Artigo</button>
+                  <button type="button" id="btn-boq-cancel-row" class="btn-secondary" style="font-size:12px;">Cancelar</button>
+                </div>
+              </div>
+            </div>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead><tr><th>Artigo / Item</th><th>Descrição dos Trabalhos</th><th>Un</th><th>Quantidade</th><th>P. Unit. (€)</th><th>Total (€)</th><th>Ações</th></tr></thead>
+                <tbody id="prj-boq-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Sub-tab B: Medições da Proposta (Pág. 3) -->
+          <div id="med-panel-prop" class="stack" hidden>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <h4 style="margin:0;color:#0056b3;">📐 Medições da Proposta (Pág. 3)</h4>
+              <button type="button" id="btn-med-add" class="btn-primary" style="background:#17a2b8;font-size:12px;padding:6px 12px;">+ Nova Medição</button>
+            </div>
+            <div id="med-add-row" class="card" hidden>
+              <div class="grid-3">
+                <label class="field"><span>Elemento Estrutural</span><input id="med-elem" placeholder="Laje, Muro, Junta..."></label>
+                <label class="field"><span>Área (m²)</span><input id="med-m2" type="number" step="0.01" value="0"></label>
+                <label class="field"><span>Perímetro (ml)</span><input id="med-ml" type="number" step="0.01" value="0"></label>
+              </div>
+              <div class="grid-2" style="margin-top:8px;align-items:end;">
+                <label class="field"><span>Volume (m³) / Descrição</span><input id="med-desc" placeholder="Descrição da medição..."></label>
+                <div style="display:flex;gap:8px;">
+                  <button type="button" id="btn-med-save-row" class="btn-primary" style="font-size:12px;">Guardar Medição</button>
+                  <button type="button" id="btn-med-cancel-row" class="btn-secondary" style="font-size:12px;">Cancelar</button>
+                </div>
+              </div>
+            </div>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead><tr><th>Elemento</th><th>Descrição</th><th>Área (m²)</th><th>Perímetro (ml)</th><th>Vol. (m³)</th></tr></thead>
+                <tbody id="prj-med-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Sub-tab C: Medição Digital (PDF) via Google Drive -->
+          <div id="med-panel-pdf" class="stack" hidden>
+            <div class="card">
+              <h4 style="margin:0 0 6px;color:#0056b3;">📄 Plantas &amp; PDFs do Processo (Google Drive)</h4>
+              <p class="muted" style="margin:0 0 10px;font-size:12px;">Os ficheiros carregados são guardados diretamente na pasta do Processo no Google Drive (<code>drive-vault</code>).</p>
+              <label class="btn-primary" style="cursor:pointer;font-size:12px;padding:7px 14px;display:inline-flex;align-items:center;gap:6px;">
+                📤 Carregar Planta PDF / Imagem
+                <input id="prj-pdf-upload" type="file" accept="application/pdf,image/*" hidden>
+              </label>
+              <div id="prj-docs-list" class="stack-sm" style="margin-top:12px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: VISTORIAS -->
+        <div id="prj-tab-vistorias" class="stack" hidden>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <h4 style="margin:0;">📋 Histórico de Vistorias</h4>
+            <button type="button" id="btn-vist-add" class="btn-primary" style="background:#28a745;font-size:12px;padding:6px 12px;">+ Nova Vistoria</button>
+          </div>
+          <div id="vist-add-box" class="card" hidden>
+            <div class="grid-2">
+              <label class="field"><span>Data da Vistoria</span><input id="vist-date" type="date"></label>
+              <label class="field"><span>Técnico / Inspetor</span><input id="vist-inspector" placeholder="Nome do técnico"></label>
+            </div>
+            <label class="field" style="margin-top:8px;"><span>Constatações / Patologias *</span><textarea id="vist-findings" rows="2" placeholder="Descreva as patologias, humidades, fissuras..."></textarea></label>
+            <label class="field" style="margin-top:8px;"><span>Recomendações Técnicas</span><input id="vist-recs" placeholder="Sistema recomendado..."></label>
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <button type="button" id="btn-vist-save" class="btn-primary" style="background:#28a745;font-size:12px;">Guardar Vistoria</button>
+              <button type="button" id="btn-vist-cancel" class="btn-secondary" style="font-size:12px;">Cancelar</button>
+            </div>
+          </div>
+          <div id="prj-vist-list" class="stack-sm"></div>
+        </div>
+
+        <!-- TAB 4: ORÇAMENTOS ASSOCIADOS -->
         <div id="prj-tab-orcamentos" hidden>
           <div class="table-wrapper">
             <table class="data-table">

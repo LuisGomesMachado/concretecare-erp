@@ -830,7 +830,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
   document.querySelectorAll("[data-cli-tab]").forEach((b) => b.addEventListener("click", () => switchCliTab(b.dataset.cliTab)));
 
   function switchPrjTab(tab) {
-    ["detalhes", "orcamentos", "propostas"].forEach((t) => {
+    ["detalhes", "medicoes", "vistorias", "orcamentos", "propostas"].forEach((t) => {
       const el = $(`prj-tab-${t}`);
       if (el) el.hidden = t !== tab;
     });
@@ -839,8 +839,213 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       b.classList.toggle("active", a);
       b.setAttribute("aria-selected", String(a));
     });
+    if ((tab === "medicoes" || tab === "vistorias") && $("prj-id")?.value) {
+      loadProcessExtraTabs($("prj-id").value);
+    }
   }
   document.querySelectorAll("[data-prj-tab]").forEach((b) => b.addEventListener("click", () => switchPrjTab(b.dataset.prjTab)));
+
+  // Sub-tabs inside Plantas & Medições
+  document.querySelectorAll("[data-med-sub]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const sub = b.dataset.medSub;
+      document.querySelectorAll("[data-med-sub]").forEach((x) => {
+        x.className = x.dataset.medSub === sub ? "btn-dark" : "btn-secondary";
+      });
+      ["boq", "prop", "pdf"].forEach((s) => {
+        const el = $(`med-panel-${s}`);
+        if (el) el.hidden = s !== sub;
+      });
+    });
+  });
+
+  async function loadProcessExtraTabs(processId) {
+    if (!processId) return;
+    const [boqRes, medRes, docRes, vistRes] = await Promise.all([
+      supabase.from("boq_items").select("id,article_ref,description,unit,quantity,unit_price,total_price").eq("process_id", processId).order("created_at"),
+      supabase.from("measurements").select("id,structural_element,description,area_m2,perimeter_ml,volume_m3").eq("process_id", processId).order("created_at"),
+      supabase.from("documents").select("id,file_name,drive_web_view_url,created_at").eq("entity_type", "process").eq("entity_id", processId).order("created_at", { ascending: false }),
+      supabase.from("site_inspections").select("id,inspection_date,inspector_name,findings,recommendations").eq("process_id", processId).order("inspection_date", { ascending: false })
+    ]);
+
+    const boqs = boqRes.data || [];
+    $("prj-boq-tbody").innerHTML = boqs.map((b) => `<tr>
+      <th>${esc(b.article_ref || "—")}</th>
+      <td style="white-space:normal;max-width:340px;">${esc(b.description)}</td>
+      <td>${esc(b.unit)}</td>
+      <td>${Number(b.quantity || 0)}</td>
+      <td>${fmtEur(b.unit_price)}</td>
+      <td><strong>${fmtEur(b.total_price)}</strong></td>
+      <td><button type="button" class="icon-action icon-del" data-del-boq="${b.id}" title="Apagar"><span class="material-symbols-outlined">delete</span></button></td>
+    </tr>`).join("") || `<tr><td colspan="7" class="muted" style="text-align:center;padding:16px;">Nenhum mapa de quantidades carregado. Clique em Importar CSV ou + Adicionar Artigo.</td></tr>`;
+
+    const meds = medRes.data || [];
+    $("prj-med-tbody").innerHTML = meds.map((m) => `<tr>
+      <th>${esc(m.structural_element || "—")}</th>
+      <td>${esc(m.description || "—")}</td>
+      <td>${Number(m.area_m2 || 0)}</td>
+      <td>${Number(m.perimeter_ml || 0)}</td>
+      <td>${Number(m.volume_m3 || 0)}</td>
+    </tr>`).join("") || `<tr><td colspan="5" class="muted" style="text-align:center;padding:16px;">Sem medições registadas.</td></tr>`;
+
+    const docs = docRes.data || [];
+    $("prj-docs-list").innerHTML = docs.map((d) => `
+      <div class="alloc-row">
+        <span>📄 <strong>${esc(d.file_name)}</strong> <small class="muted">(${fmtDate(d.created_at)})</small></span>
+        ${d.drive_web_view_url ? `<a href="${esc(d.drive_web_view_url)}" target="_blank" rel="noopener" class="pipe-pc-pill">Abrir no Drive</a>` : ""}
+      </div>
+    `).join("") || `<p class="muted" style="font-size:12px;">Sem plantas/PDFs carregados ainda.</p>`;
+
+    const vists = vistRes.data || [];
+    if ($("prj-badge-vist")) {
+      $("prj-badge-vist").textContent = String(vists.length);
+      $("prj-badge-vist").hidden = vists.length === 0;
+    }
+    $("prj-vist-list").innerHTML = vists.map((v) => `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+          <strong>${fmtDate(v.inspection_date)}</strong>
+          <span class="muted">${esc(v.inspector_name || "Técnico")}</span>
+        </div>
+        <div style="font-size:0.86rem;">${esc(v.findings)}</div>
+        ${v.recommendations ? `<div class="muted" style="font-size:0.8rem;margin-top:4px;">💡 ${esc(v.recommendations)}</div>` : ""}
+      </div>
+    `).join("") || `<div class="card" style="text-align:center;padding:28px;"><div style="font-size:28px;margin-bottom:6px;">📭</div><strong>Nenhuma Vistoria Encontrada</strong><p class="muted" style="margin:4px 0 0;font-size:12px;">Clique em "+ Nova Vistoria" para iniciar o registo deste processo.</p></div>`;
+  }
+
+  // BOQ add / delete / CSV import
+  $("btn-boq-add")?.addEventListener("click", () => { $("boq-add-row").hidden = false; });
+  $("btn-boq-cancel-row")?.addEventListener("click", () => { $("boq-add-row").hidden = true; });
+  $("btn-boq-save-row")?.addEventListener("click", async () => {
+    const pid = $("prj-id")?.value?.trim();
+    if (!pid) { alert("Guarde primeiro o Processo antes de adicionar artigos."); return; }
+    const desc = $("boq-desc").value.trim();
+    if (!desc) { alert("Indique a descrição do artigo."); return; }
+    const { error } = await supabase.from("boq_items").insert({
+      process_id: pid,
+      article_ref: $("boq-art").value.trim() || null,
+      description: desc,
+      unit: $("boq-unit").value.trim() || "un",
+      quantity: Number($("boq-qty").value || 0),
+      unit_price: Number($("boq-price").value || 0),
+      created_by: coreState.employee?.id || null
+    });
+    if (error) { alert("Erro: " + error.message); return; }
+    $("boq-art").value = ""; $("boq-desc").value = ""; $("boq-qty").value = "0"; $("boq-price").value = "0";
+    $("boq-add-row").hidden = true;
+    await loadProcessExtraTabs(pid);
+  });
+
+  $("prj-boq-tbody")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-del-boq]");
+    if (!btn) return;
+    await supabase.from("boq_items").delete().eq("id", btn.dataset.delBoq);
+    await loadProcessExtraTabs($("prj-id").value);
+  });
+
+  $("boq-csv-file")?.addEventListener("change", async (e) => {
+    const pid = $("prj-id")?.value?.trim();
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!pid) { alert("Guarde primeiro o Processo antes de importar o Mapa."); e.target.value = ""; return; }
+    const text = await file.text();
+    const lines = text.split(/\r?\n/).filter((l) => l.trim());
+    const rows = [];
+    for (let i = 1; i < lines.length; i++) {
+      const sep = lines[i].includes(";") ? ";" : ",";
+      const cols = lines[i].split(sep).map((c) => c.replace(/^"|"$/g, "").trim());
+      if (!cols[1] && !cols[0]) continue;
+      rows.push({
+        process_id: pid,
+        article_ref: cols[0] || null,
+        description: cols[1] || cols[0],
+        unit: cols[2] || "un",
+        quantity: parseFloat((cols[3] || "0").replace(",", ".")) || 0,
+        unit_price: parseFloat((cols[4] || "0").replace(",", ".")) || 0,
+        created_by: coreState.employee?.id || null
+      });
+    }
+    if (rows.length) {
+      const { error } = await supabase.from("boq_items").insert(rows);
+      if (error) alert("Erro ao importar: " + error.message);
+      else await loadProcessExtraTabs(pid);
+    }
+    e.target.value = "";
+  });
+
+  // Measurements add
+  $("btn-med-add")?.addEventListener("click", () => { $("med-add-row").hidden = false; });
+  $("btn-med-cancel-row")?.addEventListener("click", () => { $("med-add-row").hidden = true; });
+  $("btn-med-save-row")?.addEventListener("click", async () => {
+    const pid = $("prj-id")?.value?.trim();
+    if (!pid) { alert("Guarde primeiro o Processo."); return; }
+    const { error } = await supabase.from("measurements").insert({
+      process_id: pid,
+      measurement_kind: "proposal_summary",
+      structural_element: $("med-elem").value.trim() || "Geral",
+      description: $("med-desc").value.trim() || null,
+      area_m2: Number($("med-m2").value || 0),
+      perimeter_ml: Number($("med-ml").value || 0),
+      created_by: coreState.employee?.id || null
+    });
+    if (error) { alert("Erro: " + error.message); return; }
+    $("med-elem").value = ""; $("med-desc").value = ""; $("med-m2").value = "0"; $("med-ml").value = "0";
+    $("med-add-row").hidden = true;
+    await loadProcessExtraTabs(pid);
+  });
+
+  // PDF upload to Google Drive via drive-vault
+  $("prj-pdf-upload")?.addEventListener("change", async (e) => {
+    const pid = $("prj-id")?.value?.trim();
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!pid) { alert("Guarde primeiro o Processo antes de carregar plantas."); e.target.value = ""; return; }
+    const proc = mod.processes.find((p) => p.id === pid);
+    const folderName = `${proc?.process_code || "PRJ"} - ${proc?.name || "Processo"}`.replace(/[\/\\:*?"<>|]/g, " ").trim();
+    const b64 = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); });
+    const { error } = await supabase.functions.invoke("drive-vault", {
+      body: {
+        action: "upload",
+        root: "processes",
+        subPath: [folderName, "Plantas"],
+        fileName: file.name,
+        mimeType: file.type || "application/pdf",
+        fileBase64: b64,
+        entityType: "process",
+        entityId: pid,
+        docCategory: "planta_pdf"
+      }
+    });
+    if (error) alert("Erro no upload Drive: " + error.message);
+    else await loadProcessExtraTabs(pid);
+    e.target.value = "";
+  });
+
+  // Vistorias add
+  $("btn-vist-add")?.addEventListener("click", () => {
+    $("vist-date").value = new Date().toISOString().slice(0, 10);
+    $("vist-inspector").value = coreState.employee?.full_name || "";
+    $("vist-add-box").hidden = false;
+  });
+  $("btn-vist-cancel")?.addEventListener("click", () => { $("vist-add-box").hidden = true; });
+  $("btn-vist-save")?.addEventListener("click", async () => {
+    const pid = $("prj-id")?.value?.trim();
+    if (!pid) { alert("Guarde primeiro o Processo."); return; }
+    const findings = $("vist-findings").value.trim();
+    if (!findings) { alert("Descreva as constatações da vistoria."); return; }
+    const { error } = await supabase.from("site_inspections").insert({
+      process_id: pid,
+      inspection_date: $("vist-date").value || new Date().toISOString().slice(0, 10),
+      inspector_name: $("vist-inspector").value.trim() || null,
+      findings,
+      recommendations: $("vist-recs").value.trim() || null,
+      created_by: coreState.employee?.id || null
+    });
+    if (error) { alert("Erro: " + error.message); return; }
+    $("vist-findings").value = ""; $("vist-recs").value = "";
+    $("vist-add-box").hidden = true;
+    await loadProcessExtraTabs(pid);
+  });
 
   function fillPayTermsSelect(selectedVal = "") {
     const el = $("nc-pay-terms");
