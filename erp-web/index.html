@@ -3,17 +3,26 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CONCRETECARE ERP</title>
+  <title>Portal - ConcreteCare</title>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Teko:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <!-- LOGIN VIEW (Exact ConcreteCare Dark Brand Aesthetic) -->
+  <!-- LOGIN VIEW -->
   <main id="view-login" class="login-shell">
     <section class="login-card">
       <div class="login-logo-wrap">
-        <img src="./logo.svg" alt="CONCRETECARE" class="login-logo">
+        <div class="cc-brand-horizontal" aria-label="ConcreteCare Logo">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="300 50 410 710" width="24" height="40">
+            <path d="M 303 85 L 365 52 L 433 86 L 433 720 L 367 755 L 367 122 Z" fill="#ffffff" />
+            <polygon points="504,126 569,159 569,647 504,680" fill="#cbd5e1" />
+            <polygon points="640,194 705,227 705,574 640,607" fill="#94a3b8" />
+          </svg>
+          <span class="cc-wordmark">CONCRETE<span>CARE</span></span>
+        </div>
       </div>
-      <p class="login-sub">ERP Corporativo • Supabase</p>
+      <p class="login-sub">Portal ERP • Supabase</p>
 
       <form id="login-form" class="stack">
         <label class="field">
@@ -30,52 +39,128 @@
     </section>
   </main>
 
-  <!-- ERP SHELL (Exact Top Dark Header + Slim Left Icon Rail) -->
+  <!-- ERP SHELL (Exact GAS Header + Full 20-Module Material Symbols Sidebar) -->
   <div id="app-shell" class="erp-shell" hidden>
     <header class="topbar">
-      <div class="topbar-left">
-        <img src="./logo.svg" alt="CONCRETECARE" class="topbar-logo">
+      <div class="cc-brand-horizontal" aria-label="ConcreteCare Logo">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="300 50 410 710" width="24" height="40">
+          <path d="M 303 85 L 365 52 L 433 86 L 433 720 L 367 755 L 367 122 Z" fill="#ffffff" />
+          <polygon points="504,126 569,159 569,647 504,680" fill="#cbd5e1" />
+          <polygon points="640,194 705,227 705,574 640,607" fill="#94a3b8" />
+        </svg>
+        <span class="cc-wordmark">CONCRETE<span>CARE</span></span>
       </div>
 
       <div class="topbar-center">
-        <span id="topbar-user" class="topbar-link">👤 Meu Perfil</span>
-        <button id="btn-logout" type="button" class="topbar-link topbar-logout">↪ Sair</button>
-        <span class="topbar-bell" title="Alertas GPS (7d)">
-          🔔<span id="bell-count" class="bell-badge">0</span>
+        <span id="topbar-user" class="topbar-action topbar-profile">
+          <span class="material-symbols-outlined">account_circle</span>
+          <span id="topbar-user-name">Meu Perfil</span>
+        </span>
+        <button id="btn-logout" type="button" class="topbar-action topbar-logout">
+          <span class="material-symbols-outlined">logout</span>
+          <span>Sair</span>
+        </button>
+        <span class="topbar-bell" title="Alertas GPS (7 dias)">
+          <span class="material-symbols-outlined">notifications</span>
+          <span id="bell-count" class="bell-badge">0</span>
         </span>
       </div>
 
       <div class="topbar-right">
-        <button id="btn-quick-punch" type="button" class="btn-punch-top">● Registar Ponto</button>
+        <button id="btn-quick-punch" type="button" class="btn-punch-top">
+          <span class="material-symbols-outlined" style="font-size:15px;">radio_button_checked</span>
+          <span>Registar Saída</span>
+        </button>
       </div>
     </header>
 
     <div class="erp-body">
-      <!-- Slim Dark Icon Rail (Expands on hover like GAS ERP) -->
-      <aside class="icon-rail" aria-label="Navegação ERP">
-        <button type="button" class="rail-btn active" data-view="obras" title="Painel de Obras & Coordenação">
-          <span class="rail-ico">🏗️</span><span class="rail-lbl">Obras &amp; Coordenação</span>
+      <!-- Exact GAS Icon Rail (Zero text peek when collapsed, full labels on hover) -->
+      <aside class="icon-rail" aria-label="Módulos ERP">
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Dashboard" title="Dashboard">
+          <span class="material-symbols-outlined rail-ico">dashboard</span><span class="rail-lbl">Dashboard</span>
         </button>
-        <button type="button" class="rail-btn" data-view="assiduidade" title="Assiduidade Live">
-          <span class="rail-ico">⏱️</span><span class="rail-lbl">Assiduidade</span>
+
+        <div class="rail-section">Comercial</div>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Entidades (Wave 2C)" title="Entidades">
+          <span class="material-symbols-outlined rail-ico">domain</span><span class="rail-lbl">Entidades</span>
         </button>
-        <button type="button" class="rail-btn" data-view="diarios" title="Diários de Obra">
-          <span class="rail-ico">📋</span><span class="rail-lbl">Diários de Obra</span>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Contactos (Wave 2C)" title="Contactos">
+          <span class="material-symbols-outlined rail-ico">contact_phone</span><span class="rail-lbl">Contactos</span>
         </button>
-        <button type="button" class="rail-btn" data-view="stock" title="Stock & Inventário">
-          <span class="rail-ico">📦</span><span class="rail-lbl">Stock em Tempo Real</span>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Processos (Wave 2C)" title="Processos">
+          <span class="material-symbols-outlined rail-ico">folder_open</span><span class="rail-lbl">Processos</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Pipeline (Wave 2C)" title="Pipeline">
+          <span class="material-symbols-outlined rail-ico">trending_up</span><span class="rail-lbl">Pipeline</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="KPIs Comerciais (Wave 2C)" title="KPIs Comerciais">
+          <span class="material-symbols-outlined rail-ico">bar_chart</span><span class="rail-lbl">KPIs Comerciais</span>
+        </button>
+
+        <div class="rail-section">Produção</div>
+        <button type="button" class="rail-btn active" data-view="obras" title="Obras">
+          <span class="material-symbols-outlined rail-ico">foundation</span><span class="rail-lbl">Obras</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="diarios" title="Diários / Terreno App">
+          <span class="material-symbols-outlined rail-ico">construction</span><span class="rail-lbl">Terreno / Diários</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="stock" title="Inventário Obra">
+          <span class="material-symbols-outlined rail-ico">home_repair_service</span><span class="rail-lbl">Inventário Obra</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="stock" title="Inventário">
+          <span class="material-symbols-outlined rail-ico">inventory_2</span><span class="rail-lbl">Inventário</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Economato (Wave 2B)" title="Economato">
+          <span class="material-symbols-outlined rail-ico">warehouse</span><span class="rail-lbl">Economato</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Guia Transporte (Wave 2B)" title="Guia Transporte">
+          <span class="material-symbols-outlined rail-ico">local_shipping</span><span class="rail-lbl">Guia Transporte</span>
+        </button>
+
+        <div class="rail-section">Administração</div>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Centro de Custos (Wave 2D)" title="Centro de Custos">
+          <span class="material-symbols-outlined rail-ico">account_balance</span><span class="rail-lbl">Centro de Custos</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Financeiro / Admin (Wave 2D)" title="Financeiro / Admin">
+          <span class="material-symbols-outlined rail-ico">request_quote</span><span class="rail-lbl">Financeiro / Admin</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Engenharia (Wave 2C)" title="Engenharia">
+          <span class="material-symbols-outlined rail-ico">engineering</span><span class="rail-lbl">Engenharia</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Despesas (Wave 2D)" title="Despesas">
+          <span class="material-symbols-outlined rail-ico">receipt_long</span><span class="rail-lbl">Despesas</span>
+        </button>
+
+        <div class="rail-section">Qualidade &amp; Segurança</div>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Recursos Humanos (Wave 2D)" title="Recursos Humanos">
+          <span class="material-symbols-outlined rail-ico">badge</span><span class="rail-lbl">Recursos Humanos</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="assiduidade" title="Ponto (Relógio)">
+          <span class="material-symbols-outlined rail-ico">schedule</span><span class="rail-lbl">Ponto (Relógio)</span>
+        </button>
+
+        <div class="rail-section">Sistema</div>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Permissões" title="Permissões">
+          <span class="material-symbols-outlined rail-ico">shield_person</span><span class="rail-lbl">Permissões</span>
+        </button>
+        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Configurações" title="Configurações">
+          <span class="material-symbols-outlined rail-ico">settings</span><span class="rail-lbl">Configurações</span>
         </button>
       </aside>
 
       <main class="main-canvas">
-        <!-- VIEW 1: PAINEL DE OBRAS & COORDENAÇÃO (EXACT 6-COLUMN KANBAN) -->
+        <!-- VIEW 1: PAINEL DE OBRAS & COORDENAÇÃO -->
         <section id="sec-obras" class="view-section">
           <div class="page-head">
             <div>
               <h1>Painel de Obras &amp; Coordenação</h1>
-              <p class="page-sub">Monitorização e Planeamento em tempo real (Supabase). Clique em "Preparar" ou "Editar" nos cartões.</p>
+              <p class="page-sub">Monitorização e Planeamento. Clique em "Preparar" nos cartões cinzentos.</p>
             </div>
-            <button id="btn-refresh" type="button" class="btn-refresh">↻ Atualizar</button>
+            <button id="btn-refresh" type="button" class="btn-refresh">
+              <span class="material-symbols-outlined" style="font-size:17px;">sync</span>
+              <span>Atualizar</span>
+            </button>
           </div>
 
           <div class="filter-bar">
@@ -86,27 +171,22 @@
               <select id="filter-regiao" aria-label="Filtrar por Região">
                 <option value="">Todas as Regiões</option>
               </select>
-              <input id="obras-search" type="search" placeholder="Pesquisar código, projeto ou cliente...">
+              <input id="obras-search" type="search" placeholder="Pesquisar obra ou cliente...">
             </div>
-            <button id="btn-toggle-view" type="button" class="btn-purple">☰ Vista Lista / Kanban</button>
+            <button id="btn-toggle-view" type="button" class="btn-purple">
+              <span class="material-symbols-outlined" style="font-size:17px;">view_list</span>
+              <span>Vista Lista / Kanban</span>
+            </button>
           </div>
 
-          <!-- 6-COLUMN KANBAN BOARD -->
           <div id="obras-kanban" class="kanban-board"></div>
 
-          <!-- OPTIONAL LIST VIEW -->
           <div id="obras-list-wrap" tabindex="0" role="region" aria-labelledby="obras-caption" class="table-wrapper" hidden>
             <table class="data-table">
               <caption id="obras-caption" class="visually-hidden">Lista de Obras</caption>
               <thead>
                 <tr>
-                  <th>Código</th>
-                  <th>Projeto</th>
-                  <th>Cliente</th>
-                  <th>Estado</th>
-                  <th>Progresso</th>
-                  <th>Equipa</th>
-                  <th>Ação</th>
+                  <th>Código</th><th>Projeto</th><th>Cliente</th><th>Estado</th><th>Progresso</th><th>Equipa</th><th>Ação</th>
                 </tr>
               </thead>
               <tbody id="obras-tbody"></tbody>
@@ -114,11 +194,11 @@
           </div>
         </section>
 
-        <!-- VIEW 2: ASSIDUIDADE LIVE -->
+        <!-- VIEW 2: ASSIDUIDADE -->
         <section id="sec-assiduidade" class="view-section" hidden>
           <div class="page-head">
             <div>
-              <h1>Assiduidade &amp; Controlo GPS</h1>
+              <h1>Ponto (Relógio) &amp; Controlo GPS</h1>
               <p class="page-sub">Registos sincronizados em tempo real da App Terreno (Supabase).</p>
             </div>
             <div class="filter-group">
@@ -135,13 +215,7 @@
               <caption id="punches-caption" class="visually-hidden">Registos de Ponto</caption>
               <thead>
                 <tr>
-                  <th>Data / Hora</th>
-                  <th>Colaborador</th>
-                  <th>Evento</th>
-                  <th>Obra / Local</th>
-                  <th>Validação GPS</th>
-                  <th>Distância</th>
-                  <th>Selfie</th>
+                  <th>Data / Hora</th><th>Colaborador</th><th>Evento</th><th>Obra / Local</th><th>Validação GPS</th><th>Distância</th><th>Selfie</th>
                 </tr>
               </thead>
               <tbody id="punches-tbody"></tbody>
@@ -153,18 +227,18 @@
         <section id="sec-diarios" class="view-section" hidden>
           <div class="page-head">
             <div>
-              <h1>Diários de Obra</h1>
-              <p class="page-sub">Progresso diário e consumos de materiais submetidos pelos Líderes de Equipa.</p>
+              <h1>Terreno App — Diários de Obra</h1>
+              <p class="page-sub">Progresso diário e consumos submetidos pelos Líderes de Equipa.</p>
             </div>
           </div>
           <div id="diarios-list" class="diarios-grid"></div>
         </section>
 
-        <!-- VIEW 4: STOCK EM TEMPO REAL -->
+        <!-- VIEW 4: STOCK LIVE -->
         <section id="sec-stock" class="view-section" hidden>
           <div class="page-head">
             <div>
-              <h1>Stock &amp; Inventário em Tempo Real</h1>
+              <h1>Inventário &amp; Stock em Tempo Real</h1>
               <p class="page-sub">Saldos calculados automaticamente pela vista PostgreSQL <code>v_stock_balances</code>.</p>
             </div>
             <input id="stock-search" type="search" placeholder="Pesquisar local, código ou produto...">
@@ -175,22 +249,26 @@
               <caption id="stock-caption" class="visually-hidden">Saldos de Stock</caption>
               <thead>
                 <tr>
-                  <th>Localização</th>
-                  <th>Código</th>
-                  <th>Recurso</th>
-                  <th>Categoria</th>
-                  <th>Saldo</th>
+                  <th>Localização</th><th>Código</th><th>Recurso</th><th>Categoria</th><th>Saldo</th>
                 </tr>
               </thead>
               <tbody id="stock-tbody"></tbody>
             </table>
           </div>
         </section>
+
+        <!-- VIEW 5: PLACEHOLDER FOR NEXT WAVES -->
+        <section id="sec-coming-soon" class="view-section" hidden>
+          <div class="card" style="max-width:560px;">
+            <h2 id="coming-soon-title" style="margin:0 0 8px 0;color:#0056b3;">Módulo na Próxima Onda</h2>
+            <p class="muted">Os dados deste módulo já estão 100% migrados no seu Supabase. A interface deste módulo entra na próxima etapa (Wave 2B / 2C / 2D).</p>
+          </div>
+        </section>
       </main>
     </div>
   </div>
 
-  <!-- NATIVE MODAL DIALOG: PREPARAR / EDITAR OBRA & EQUIPA -->
+  <!-- NATIVE MODAL DIALOG -->
   <dialog id="dlg-obra" closedby="any" aria-labelledby="dlg-obra-title">
     <div class="dlg-header">
       <div>

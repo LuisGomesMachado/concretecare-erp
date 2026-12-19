@@ -94,7 +94,7 @@ async function enterErp(user) {
   state.user = user;
   const { data: emps } = await supabase.from("employees").select("id,full_name,app_role").eq("auth_user_id", user.id).limit(1);
   state.employee = emps?.[0] || null;
-  $("topbar-user").textContent = state.employee ? `👤 ${state.employee.full_name}` : `👤 ${user.email}`;
+  $("topbar-user-name").textContent = state.employee ? state.employee.full_name : user.email;
   $("view-login").hidden = true;
   $("app-shell").hidden = false;
   await loadAllData();
@@ -187,19 +187,19 @@ function renderObras() {
       const team = state.allocations.filter((a) => a.obra_id === o.id);
       const leader = team.find((a) => a.role === "lider_equipa") || team[0];
       const teamTxt = team.length
-        ? `👷 ${esc(team.map((a) => a.employees?.full_name?.split(" ")[0]).filter(Boolean).join(" / "))}`
-        : `<span class="obra-meta-empty">⚠️ Sem Equipa</span>`;
+        ? `${leader && leader.role === "lider_equipa" ? "⭐ " : ""}${esc(team.map((a) => a.employees?.full_name?.split(" ")[0]).filter(Boolean).join(" / "))}`
+        : `<span class="obra-meta-empty">Sem Equipa</span>`;
       const startDt = o.actual_start_date || o.planned_start_date || "-";
       const pct = Math.round(Number(o.progress_pct || 0));
       const isPrep = col.key === "prep";
 
       return `<article class="obra-card">
         <span class="obra-code-pill">${esc(o.obra_code)}</span>
-        <p class="obra-client">${esc(o.clients?.name || "Sem cliente")}</p>
-        <h3 class="obra-title">${esc(o.project_name)}</h3>
+        <p class="obra-client" title="${esc(o.clients?.name || "")}">${esc(o.clients?.name || "Sem cliente")}</p>
+        <h3 class="obra-title" title="${esc(o.project_name)}">${esc(o.project_name)}</h3>
         <div class="obra-meta">
-          <span>${leader && leader.role === "lider_equipa" ? "⭐ " : ""}${teamTxt}</span>
-          <span>📅 Início: ${esc(startDt)}</span>
+          <span class="obra-meta-team" title="${esc(team.map((a) => a.employees?.full_name).join(", "))}">${teamTxt}</span>
+          <span class="obra-meta-date">Início: ${esc(startDt)}</span>
         </div>
         <div class="obra-prog-row">
           <span>Progresso Execução</span>
@@ -207,12 +207,12 @@ function renderObras() {
         </div>
         <div class="obra-prog-track"><div class="obra-prog-fill" style="width:${pct}%"></div></div>
         <div class="obra-actions-4">
-          <button type="button" class="qbtn qbtn-blue" data-open-obra="${o.id}"><span>📈</span>Timeline</button>
-          <button type="button" class="qbtn qbtn-purple" data-open-obra="${o.id}"><span>📝</span>Atividades</button>
-          <button type="button" class="qbtn qbtn-green" data-open-obra="${o.id}"><span>🏛️</span>Financeiro</button>
-          <button type="button" class="qbtn qbtn-gray" data-open-obra="${o.id}"><span>✏️</span>Editar</button>
+          <button type="button" class="qbtn qbtn-blue" data-open-obra="${o.id}"><span class="material-symbols-outlined">timeline</span>Timeline</button>
+          <button type="button" class="qbtn qbtn-purple" data-open-obra="${o.id}"><span class="material-symbols-outlined">checklist</span>Atividades</button>
+          <button type="button" class="qbtn qbtn-green" data-open-obra="${o.id}"><span class="material-symbols-outlined">account_balance</span>Financeiro</button>
+          <button type="button" class="qbtn qbtn-gray" data-open-obra="${o.id}"><span class="material-symbols-outlined">edit_square</span>Editar</button>
         </div>
-        ${isPrep ? `<button type="button" class="btn-preparar" data-open-obra="${o.id}">🔧 Preparar Planeamento</button>` : ""}
+        ${isPrep ? `<button type="button" class="btn-preparar" data-open-obra="${o.id}"><span class="material-symbols-outlined">build</span>Preparar Planeamento</button>` : ""}
       </article>`;
     }).join("");
 
@@ -385,6 +385,9 @@ document.querySelectorAll(".rail-btn").forEach((btn) => {
     document.querySelectorAll(".rail-btn").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     const target = btn.dataset.view;
+    if (target === "coming-soon" && btn.dataset.label) {
+      $("coming-soon-title").textContent = btn.dataset.label;
+    }
     document.querySelectorAll(".view-section").forEach((sec) => { sec.hidden = sec.id !== `sec-${target}`; });
   });
 });
