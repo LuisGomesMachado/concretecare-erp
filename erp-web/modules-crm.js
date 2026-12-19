@@ -33,8 +33,8 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
   async function loadCrmData() {
     const [clRes, cnRes, prRes, propRes, gdRes] = await Promise.all([
       supabase.from("clients").select("id,client_code,internal_number,name,client_class,rating,categories,nif,city,email,phone,default_payment_terms").order("internal_number", { ascending: true, nullsFirst: false }).order("name"),
-      supabase.from("contacts").select("id,contact_code,full_name,job_role,email,phone,clients(name)").order("full_name"),
-      supabase.from("processes").select("id,process_code,name,phase,priority,city,is_urgent,clients(name),zones(name)").order("process_code", { ascending: false }),
+      supabase.from("contacts").select("id,contact_code,client_id,full_name,job_role,email,phone,rating,clients(name)").order("full_name"),
+      supabase.from("processes").select("id,process_code,client_id,name,phase,priority,city,is_urgent,clients(name),zones(name)").order("process_code", { ascending: false }),
       supabase.from("proposals").select("id,proposal_code,proposal_name,status,total_value,updated_at,processes(process_code,name,clients(name))").order("updated_at", { ascending: false }).limit(350),
       supabase.from("transport_guides").select("id,guide_code,status,dispatched_at,dispatched_by_name,received_by_name,origin:locations!transport_guides_origin_location_id_fkey(name),dest:locations!transport_guides_destination_location_id_fkey(name)").order("dispatched_at", { ascending: false }).limit(150)
     ]);
@@ -109,26 +109,38 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
 
   function renderContacts() {
     const q = ($("contacts-search")?.value || "").trim().toLowerCase();
-    const rows = mod.contacts.filter((c) => !q || `${c.full_name} ${c.clients?.name || ""} ${c.email || ""} ${c.phone || ""}`.toLowerCase().includes(q));
-    $("contacts-tbody").innerHTML = rows.map((c) => `<tr>
-      <th>${esc(c.full_name)}</th>
-      <td data-label="Empresa">${esc(c.clients?.name || "—")}</td>
-      <td data-label="Cargo">${esc(c.job_role || "—")}</td>
-      <td data-label="Email">${esc(c.email || "—")}</td>
-      <td data-label="Telemóvel">${esc(c.phone || "—")}</td>
-    </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem contactos encontrados.</td></tr>`;
+    const rows = mod.contacts.filter((c) => !q || `${c.full_name} ${c.clients?.name || ""} ${c.job_role || ""} ${c.phone || ""}`.toLowerCase().includes(q));
+    $("contacts-tbody").innerHTML = rows.map((c) => {
+      const rNum = Math.round(Number(c.rating || 0));
+      const stars = rNum > 0 ? `<span class="stars">${"★".repeat(rNum)}${"☆".repeat(Math.max(0, 5 - rNum))}</span>` : `<span class="muted">-</span>`;
+      return `<tr>
+        <th>${esc(c.full_name)}</th>
+        <td data-label="Cargo">${esc(c.job_role || "-")}</td>
+        <td data-label="Empresa">${esc(c.clients?.name || "-")}</td>
+        <td data-label="Ranking">${stars}</td>
+        <td data-label="Telemóvel">${esc(c.phone || "")}</td>
+        <td data-label="Ações">
+          <button type="button" class="icon-action icon-edit" data-edit-contact="${c.id}" title="Editar"><span class="material-symbols-outlined">edit</span></button>
+          <button type="button" class="icon-action icon-del" data-del-contact="${c.id}" title="Apagar"><span class="material-symbols-outlined">delete</span></button>
+        </td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="6" class="muted">Sem contactos encontrados.</td></tr>`;
   }
 
   function renderProcesses() {
     const q = ($("processes-search")?.value || "").trim().toLowerCase();
     const rows = mod.processes.filter((p) => !q || `${p.process_code} ${p.name} ${p.clients?.name || ""} ${p.city || ""}`.toLowerCase().includes(q));
+    const phaseLabel = { em_projeto: "Em projeto", em_obra: "Em obra", concluido: "Concluído", cancelado: "Cancelado" };
     $("processes-tbody").innerHTML = rows.map((p) => `<tr>
-      <th><code>${esc(p.process_code)}</code></th>
-      <td data-label="Projeto"><strong>${esc(p.name)}</strong>${p.is_urgent ? ' <span class="badge badge-danger">Urgente</span>' : ""}</td>
-      <td data-label="Cliente">${esc(p.clients?.name || "—")}</td>
-      <td data-label="Zona / Local">${esc(p.zones?.name || p.city || "—")}</td>
-      <td data-label="Prioridade"><span class="badge badge-neutral">${esc(p.priority)}</span></td>
-      <td data-label="Fase"><span class="badge badge-ok">${esc(p.phase)}</span></td>
+      <th><strong>${esc(p.name)}</strong> <small class="muted">(${esc(p.process_code)})</small>${p.is_urgent ? ' <span class="badge badge-danger">Urgente</span>' : ""}</th>
+      <td data-label="Enviado Por">${esc(p.clients?.name || "-")}</td>
+      <td data-label="Fase"><span class="badge ${p.phase === "em_obra" ? "badge-warn" : p.phase === "concluido" ? "badge-ok" : "badge-neutral"}">${esc(phaseLabel[p.phase] || p.phase)}</span></td>
+      <td data-label="Local">${esc(p.city || p.zones?.name || "-")}</td>
+      <td data-label="Prioridade"><span class="badge ${p.priority === "P0" ? "badge-danger" : p.priority === "P1" ? "badge-warn" : "badge-neutral"}">${esc(p.priority)}</span></td>
+      <td data-label="Ações">
+        <button type="button" class="icon-action icon-edit" data-edit-process="${p.id}" title="Editar"><span class="material-symbols-outlined">edit</span></button>
+        <button type="button" class="icon-action icon-del" data-del-process="${p.id}" title="Apagar"><span class="material-symbols-outlined">delete</span></button>
+      </td>
     </tr>`).join("") || `<tr><td colspan="6" class="muted">Sem processos encontrados.</td></tr>`;
   }
 
@@ -251,6 +263,57 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       return;
     }
 
+    const editCnt = e.target.closest("[data-edit-contact]");
+    if (editCnt) {
+      const c = mod.contacts.find((x) => x.id === editCnt.dataset.editContact);
+      if (!c) return;
+      fillClientSelect("cnt-client", c.client_id);
+      $("dlg-cnt-title").textContent = "Editar Contacto";
+      $("cnt-id").value = c.id;
+      $("cnt-name").value = c.full_name || "";
+      $("cnt-role").value = c.job_role || "";
+      $("cnt-phone").value = c.phone || "";
+      $("cnt-email").value = c.email || "";
+      $("cnt-rating").value = c.rating != null ? Math.round(Number(c.rating)) : "";
+      $("dlg-contact").showModal();
+      return;
+    }
+
+    const delCnt = e.target.closest("[data-del-contact]");
+    if (delCnt) {
+      const c = mod.contacts.find((x) => x.id === delCnt.dataset.delContact);
+      if (!c || !confirm(`Apagar o contacto "${c.full_name}"?`)) return;
+      const { error } = await supabase.from("contacts").delete().eq("id", c.id);
+      if (error) { alert("Erro ao apagar contacto: " + error.message); return; }
+      await loadCrmData();
+      return;
+    }
+
+    const editPrj = e.target.closest("[data-edit-process]");
+    if (editPrj) {
+      const p = mod.processes.find((x) => x.id === editPrj.dataset.editProcess);
+      if (!p) return;
+      fillClientSelect("prj-client", p.client_id);
+      $("dlg-prj-title").textContent = `Editar Processo (${p.process_code})`;
+      $("prj-id").value = p.id;
+      $("prj-name").value = p.name || "";
+      $("prj-city").value = p.city || "";
+      $("prj-phase").value = p.phase || "em_projeto";
+      $("prj-priority").value = p.priority || "P2";
+      $("dlg-process").showModal();
+      return;
+    }
+
+    const delPrj = e.target.closest("[data-del-process]");
+    if (delPrj) {
+      const p = mod.processes.find((x) => x.id === delPrj.dataset.delProcess);
+      if (!p || !confirm(`Apagar o processo "${p.name}"?`)) return;
+      const { error } = await supabase.from("processes").delete().eq("id", p.id);
+      if (error) { alert("Não foi possível apagar (pode ter orçamentos/propostas associadas): " + error.message); return; }
+      await loadCrmData();
+      return;
+    }
+
     const gBtn = e.target.closest("[data-confirm-guide]");
     if (!gBtn) return;
     const gid = gBtn.dataset.confirmGuide;
@@ -261,6 +324,67 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     }).eq("id", gid);
     if (error) { alert("Erro ao confirmar guia: " + error.message); return; }
     await supabase.from("stock_movements").update({ is_confirmed: true }).eq("guide_id", gid);
+    await loadCrmData();
+  });
+
+  function fillClientSelect(selectId, selectedId = "") {
+    const el = $(selectId);
+    if (!el) return;
+    el.innerHTML = `<option value="">— Selecionar Empresa —</option>` +
+      mod.clients.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+    el.value = selectedId || "";
+  }
+
+  $("btn-new-contact")?.addEventListener("click", () => {
+    fillClientSelect("cnt-client");
+    $("dlg-cnt-title").textContent = "Novo Contacto";
+    $("form-contact").reset();
+    $("cnt-id").value = "";
+    $("dlg-contact").showModal();
+  });
+  $("dlg-contact")?.addEventListener("close", () => { $("dlg-contact").returnValue = ""; });
+  $("form-contact")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const editId = $("cnt-id").value.trim();
+    const payload = {
+      full_name: $("cnt-name").value.trim(),
+      client_id: $("cnt-client").value || null,
+      job_role: $("cnt-role").value.trim() || null,
+      phone: $("cnt-phone").value.trim() || null,
+      email: $("cnt-email").value.trim() || null,
+      rating: $("cnt-rating").value !== "" ? Number($("cnt-rating").value) : null
+    };
+    const { error } = editId
+      ? await supabase.from("contacts").update(payload).eq("id", editId)
+      : await supabase.from("contacts").insert([{ contact_code: `CNT-${Date.now().toString().slice(-6)}`, ...payload }]);
+    if (error) { alert("Erro ao guardar contacto: " + error.message); return; }
+    $("dlg-contact").close();
+    await loadCrmData();
+  });
+
+  $("btn-new-process")?.addEventListener("click", () => {
+    fillClientSelect("prj-client");
+    $("dlg-prj-title").textContent = "Novo Processo";
+    $("form-process").reset();
+    $("prj-id").value = "";
+    $("dlg-process").showModal();
+  });
+  $("dlg-process")?.addEventListener("close", () => { $("dlg-process").returnValue = ""; });
+  $("form-process")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const editId = $("prj-id").value.trim();
+    const payload = {
+      name: $("prj-name").value.trim(),
+      client_id: $("prj-client").value || null,
+      city: $("prj-city").value.trim() || null,
+      phase: $("prj-phase").value,
+      priority: $("prj-priority").value
+    };
+    const { error } = editId
+      ? await supabase.from("processes").update(payload).eq("id", editId)
+      : await supabase.from("processes").insert([{ process_code: `PRJ-${Date.now().toString().slice(-5)}`, ...payload }]);
+    if (error) { alert("Erro ao guardar processo: " + error.message); return; }
+    $("dlg-process").close();
     await loadCrmData();
   });
 

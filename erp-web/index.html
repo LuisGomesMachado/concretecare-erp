@@ -286,37 +286,37 @@
           </div>
         </section>
 
-        <!-- VIEW: CONTACTOS -->
+        <!-- VIEW: CONTACTOS (EXACT GAS COLUMNS + ACTIONS) -->
         <section id="sec-contactos" class="view-section" hidden>
           <div class="page-head">
-            <div>
-              <h1>Contactos</h1>
-              <p class="page-sub">Diretores de obra, responsáveis e contactos comerciais.</p>
-            </div>
-            <input id="contacts-search" type="search" placeholder="Pesquisar nome, empresa ou email...">
+            <h1>Contactos</h1>
+          </div>
+          <div class="filter-bar">
+            <input id="contacts-search" type="search" placeholder="Pesquisar por nome ou empresa..." style="min-width:260px;">
+            <button id="btn-new-contact" type="button" class="btn-dark">+ Novo Contacto</button>
           </div>
           <div tabindex="0" role="region" aria-labelledby="contacts-caption" class="table-wrapper">
             <table class="data-table">
               <caption id="contacts-caption" class="visually-hidden">Contactos</caption>
-              <thead><tr><th>Nome</th><th>Empresa</th><th>Cargo</th><th>Email</th><th>Telemóvel</th></tr></thead>
+              <thead><tr><th>Nome</th><th>Cargo</th><th>Empresa</th><th>Ranking</th><th>Telemóvel</th><th>Ações</th></tr></thead>
               <tbody id="contacts-tbody"></tbody>
             </table>
           </div>
         </section>
 
-        <!-- VIEW: PROCESSOS -->
+        <!-- VIEW: PROCESSOS (EXACT GAS COLUMNS + ACTIONS) -->
         <section id="sec-projetos" class="view-section" hidden>
           <div class="page-head">
-            <div>
-              <h1>Processos &amp; Projetos</h1>
-              <p class="page-sub">Registo mestre de processos (<code>PRJ-xxxxx</code>) ligados a orçamentos, propostas e obras.</p>
-            </div>
-            <input id="processes-search" type="search" placeholder="Pesquisar código, projeto ou cliente...">
+            <h1>Processos</h1>
+          </div>
+          <div class="filter-bar">
+            <input id="processes-search" type="search" placeholder="Pesquisar processo..." style="min-width:260px;">
+            <button id="btn-new-process" type="button" class="btn-dark">+ Novo Processo</button>
           </div>
           <div tabindex="0" role="region" aria-labelledby="processes-caption" class="table-wrapper">
             <table class="data-table">
               <caption id="processes-caption" class="visually-hidden">Processos</caption>
-              <thead><tr><th>Código</th><th>Projeto</th><th>Cliente</th><th>Zona / Local</th><th>Prioridade</th><th>Fase</th></tr></thead>
+              <thead><tr><th>Processo</th><th>Enviado Por</th><th>Fase</th><th>Local</th><th>Prioridade</th><th>Ações</th></tr></thead>
               <tbody id="processes-tbody"></tbody>
             </table>
           </div>
@@ -450,6 +450,63 @@
         <label class="field"><span>Localidade</span><input id="nc-city"></label>
       </div>
       <button id="btn-save-client" type="submit" class="btn-blue">Guardar Entidade</button>
+    </form>
+  </dialog>
+
+  <!-- NATIVE MODAL DIALOG: NOVO / EDITAR CONTACTO -->
+  <dialog id="dlg-contact" closedby="any" aria-labelledby="dlg-cnt-title">
+    <div class="dlg-header">
+      <div><h1 id="dlg-cnt-title">Novo Contacto</h1></div>
+      <form method="dialog"><button type="submit" value="close" class="dlg-close" aria-label="Fechar">✕</button></form>
+    </div>
+    <form id="form-contact" class="dlg-body stack">
+      <input id="cnt-id" type="hidden">
+      <label class="field"><span>Nome Completo *</span><input id="cnt-name" required autofocus></label>
+      <div class="grid-2">
+        <label class="field"><span>Empresa</span><select id="cnt-client"></select></label>
+        <label class="field"><span>Cargo</span><input id="cnt-role" placeholder="Diretor de Obra..."></label>
+      </div>
+      <div class="grid-2">
+        <label class="field"><span>Telemóvel</span><input id="cnt-phone"></label>
+        <label class="field"><span>Email</span><input id="cnt-email" type="email"></label>
+      </div>
+      <label class="field"><span>Ranking (0–5)</span><input id="cnt-rating" type="number" min="0" max="5" step="1"></label>
+      <button type="submit" class="btn-blue">Guardar Contacto</button>
+    </form>
+  </dialog>
+
+  <!-- NATIVE MODAL DIALOG: NOVO / EDITAR PROCESSO -->
+  <dialog id="dlg-process" closedby="any" aria-labelledby="dlg-prj-title">
+    <div class="dlg-header">
+      <div><h1 id="dlg-prj-title">Novo Processo</h1></div>
+      <form method="dialog"><button type="submit" value="close" class="dlg-close" aria-label="Fechar">✕</button></form>
+    </div>
+    <form id="form-process" class="dlg-body stack">
+      <input id="prj-id" type="hidden">
+      <label class="field"><span>Nome do Processo / Projeto *</span><input id="prj-name" required autofocus></label>
+      <div class="grid-2">
+        <label class="field"><span>Cliente (Enviado Por)</span><select id="prj-client"></select></label>
+        <label class="field"><span>Localidade</span><input id="prj-city" placeholder="Lisboa, Porto..."></label>
+      </div>
+      <div class="grid-2">
+        <label class="field"><span>Fase</span>
+          <select id="prj-phase">
+            <option value="em_projeto">Em projeto</option>
+            <option value="em_obra">Em obra</option>
+            <option value="concluido">Concluído</option>
+            <option value="cancelado">Cancelado</option>
+          </select>
+        </label>
+        <label class="field"><span>Prioridade</span>
+          <select id="prj-priority">
+            <option value="P0">P0</option>
+            <option value="P1">P1</option>
+            <option value="P2" selected>P2</option>
+            <option value="P3">P3</option>
+          </select>
+        </label>
+      </div>
+      <button type="submit" class="btn-blue">Guardar Processo</button>
     </form>
   </dialog>
 
