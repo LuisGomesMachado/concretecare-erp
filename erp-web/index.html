@@ -94,7 +94,7 @@
         <button type="button" class="rail-btn" data-view="pipeline" title="Pipeline">
           <span class="material-symbols-outlined rail-ico">trending_up</span><span class="rail-lbl">Pipeline</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="KPIs Comerciais (Wave 2D)" title="KPIs Comerciais">
+        <button type="button" class="rail-btn" data-view="kpis-comerciais" title="KPIs Comerciais">
           <span class="material-symbols-outlined rail-ico">bar_chart</span><span class="rail-lbl">KPIs Comerciais</span>
         </button>
 
@@ -125,7 +125,7 @@
         <button type="button" class="rail-btn" data-view="coming-soon" data-label="Financeiro / Admin (Wave 2D)" title="Financeiro / Admin">
           <span class="material-symbols-outlined rail-ico">request_quote</span><span class="rail-lbl">Financeiro / Admin</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Engenharia (Wave 2C)" title="Engenharia">
+        <button type="button" class="rail-btn" data-view="engenharia" title="Engenharia">
           <span class="material-symbols-outlined rail-ico">engineering</span><span class="rail-lbl">Engenharia</span>
         </button>
         <button type="button" class="rail-btn" data-view="coming-soon" data-label="Despesas (Wave 2D)" title="Despesas">
@@ -133,7 +133,7 @@
         </button>
 
         <div class="rail-section">Qualidade &amp; Segurança</div>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Recursos Humanos (Wave 2D)" title="Recursos Humanos">
+        <button type="button" class="rail-btn" data-view="rh" title="Recursos Humanos">
           <span class="material-symbols-outlined rail-ico">badge</span><span class="rail-lbl">Recursos Humanos</span>
         </button>
         <button type="button" class="rail-btn" data-view="assiduidade" title="Ponto (Relógio)">
@@ -390,6 +390,142 @@
           </div>
         </section>
 
+        <!-- VIEW: KPIs COMERCIAIS & PRODUÇÃO -->
+        <section id="sec-kpis-comerciais" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Performance Global</h1>
+              <p class="page-sub">Métricas comerciais e operacionais (Produção) em tempo real.</p>
+            </div>
+            <button type="button" id="btn-kpis-refresh" class="btn-primary"><span class="material-symbols-outlined">refresh</span> Atualizar Dados</button>
+          </div>
+          <h3 style="color:#0056b3;border-bottom:2px solid #e2e8f0;padding-bottom:6px;margin:0 0 14px;">📊 KPIs Comerciais</h3>
+          <div id="kpi-comercial-ribbon" class="dash-kpi-grid" style="margin-bottom:24px;"></div>
+
+          <h3 style="color:#6f42c1;border-bottom:2px solid #e2e8f0;padding-bottom:6px;margin:0 0 14px;">🏗️ KPIs Produção</h3>
+          <div id="kpi-producao-ribbon" class="dash-kpi-grid" style="margin-bottom:24px;"></div>
+
+          <h3 style="color:#1e293b;border-bottom:2px solid #e2e8f0;padding-bottom:6px;margin:0 0 14px;">🏆 Top Clientes por Volume de Propostas</h3>
+          <div tabindex="0" role="region" aria-labelledby="kpi-top-cap" class="table-wrapper">
+            <table class="data-table">
+              <caption id="kpi-top-cap" class="visually-hidden">Top Clientes por Volume</caption>
+              <thead><tr><th>Cliente</th><th>Propostas</th><th>Enviadas (€)</th><th>Adjudicadas (€)</th></tr></thead>
+              <tbody id="kpi-top-clients-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: ENGENHARIA & MASTER DATA -->
+        <section id="sec-engenharia" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Engenharia &amp; Master Data</h1>
+              <p class="page-sub">Gestão de Atividades, Receitas (BOM), Recursos e Fornecedores.</p>
+            </div>
+            <button type="button" id="btn-eng-refresh" class="btn-secondary"><span class="material-symbols-outlined">sync</span> Atualizar</button>
+          </div>
+
+          <div class="pipe-tabs" role="tablist" aria-label="Engenharia">
+            <button type="button" role="tab" class="pipe-tab active-orc" aria-selected="true" data-eng-tab="ativ">🛠️ Atividades &amp; BOM <span id="badge-eng-ativ" class="pipe-tab-count">0</span></button>
+            <button type="button" role="tab" class="pipe-tab" aria-selected="false" data-eng-tab="rec">🧱 Recursos &amp; Preços <span id="badge-eng-rec" class="pipe-tab-count">0</span></button>
+            <button type="button" role="tab" class="pipe-tab" aria-selected="false" data-eng-tab="forn">🏢 Fornecedores <span id="badge-eng-forn" class="pipe-tab-count">0</span></button>
+          </div>
+
+          <div id="eng-panel-ativ">
+            <div class="page-head" style="margin-bottom:10px;">
+              <input id="eng-ativ-search" type="search" placeholder="Pesquisar atividade, código ou work type..." style="min-width:280px;">
+            </div>
+            <div tabindex="0" role="region" aria-labelledby="eng-ativ-cap" class="table-wrapper">
+              <table class="data-table">
+                <caption id="eng-ativ-cap" class="visually-hidden">Atividades e BOM</caption>
+                <thead><tr><th>Work Type</th><th>Código</th><th>Atividade</th><th>Unid.</th><th>Custo Direto</th><th>PVP Base</th><th>Ações</th></tr></thead>
+                <tbody id="eng-ativ-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="eng-panel-rec" hidden>
+            <div class="page-head" style="margin-bottom:10px;">
+              <input id="eng-rec-search" type="search" placeholder="Pesquisar recurso, categoria ou fornecedor..." style="min-width:280px;">
+            </div>
+            <div tabindex="0" role="region" aria-labelledby="eng-rec-cap" class="table-wrapper">
+              <table class="data-table">
+                <caption id="eng-rec-cap" class="visually-hidden">Recursos e Preços</caption>
+                <thead><tr><th>Código</th><th>Categoria</th><th>Recurso</th><th>Fornecedor</th><th>Unid.</th><th>Custo Base (€)</th><th>Ações</th></tr></thead>
+                <tbody id="eng-rec-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="eng-panel-forn" hidden>
+            <div class="page-head" style="margin-bottom:10px;">
+              <input id="eng-forn-search" type="search" placeholder="Pesquisar fornecedor ou NIF..." style="min-width:280px;">
+            </div>
+            <div tabindex="0" role="region" aria-labelledby="eng-forn-cap" class="table-wrapper">
+              <table class="data-table">
+                <caption id="eng-forn-cap" class="visually-hidden">Fornecedores</caption>
+                <thead><tr><th>Código</th><th>Fornecedor</th><th>NIF</th><th>Email</th><th>Telefone</th><th>Cond. Pagamento</th></tr></thead>
+                <tbody id="eng-forn-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: RECURSOS HUMANOS -->
+        <section id="sec-rh" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Recursos Humanos</h1>
+              <p class="page-sub">Colaboradores, validades médicas/legais e gestão de férias e ausências.</p>
+            </div>
+            <button type="button" id="btn-rh-refresh" class="btn-secondary"><span class="material-symbols-outlined">sync</span> Atualizar</button>
+          </div>
+
+          <div id="rh-kpi-ribbon" class="dash-kpi-grid" style="margin-bottom:20px;"></div>
+
+          <div class="grid-2" style="align-items:start;margin-bottom:20px;">
+            <div class="card" style="border-top:4px solid #dc3545;">
+              <h3 style="margin:0 0 8px;color:#dc3545;display:flex;align-items:center;gap:6px;"><span class="material-symbols-outlined">warning</span> Alertas de Validade (60 dias)</h3>
+              <div tabindex="0" role="region" aria-labelledby="rh-exp-cap" class="table-wrapper" style="max-height:260px;">
+                <table class="data-table">
+                  <caption id="rh-exp-cap" class="visually-hidden">Alertas de Validade</caption>
+                  <thead><tr><th>Colaborador</th><th>Documento</th><th>Expira em</th></tr></thead>
+                  <tbody id="rh-expiries-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card" style="border-top:4px solid #ffc107;">
+              <h3 style="margin:0 0 8px;color:#856404;display:flex;align-items:center;gap:6px;"><span class="material-symbols-outlined">event_note</span> Férias &amp; Ausências</h3>
+              <div tabindex="0" role="region" aria-labelledby="rh-leave-cap" class="table-wrapper" style="max-height:260px;">
+                <table class="data-table">
+                  <caption id="rh-leave-cap" class="visually-hidden">Férias e Ausências</caption>
+                  <thead><tr><th>Colaborador</th><th>Data</th><th>Motivo</th><th>Estado RH</th><th>Ações</th></tr></thead>
+                  <tbody id="rh-leaves-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="page-head" style="margin-bottom:10px;">
+            <h3 style="margin:0;">Colaboradores</h3>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="rh-emp-search" type="search" placeholder="Pesquisar nome, email ou NIF...">
+              <select id="rh-emp-filter">
+                <option value="active">Apenas Ativos</option>
+                <option value="all">Todos (incl. Histórico)</option>
+              </select>
+            </div>
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="rh-emp-cap" class="table-wrapper">
+            <table class="data-table">
+              <caption id="rh-emp-cap" class="visually-hidden">Colaboradores</caption>
+              <thead><tr><th>Nº</th><th>Colaborador</th><th>Cargo / Perfil</th><th>Email</th><th>Telefone</th><th>Estado</th><th>Ações</th></tr></thead>
+              <tbody id="rh-emp-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
         <!-- VIEW 5: PLACEHOLDER FOR NEXT WAVES -->
         <section id="sec-coming-soon" class="view-section" hidden>
           <div class="card" style="max-width:560px;">
@@ -617,6 +753,83 @@
       <footer class="modal-foot">
         <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
         <button type="submit" class="btn-primary">Guardar Alterações</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: ACTIVITY BOM RECIPE -->
+  <dialog id="dlg-bom" class="modal" style="max-width:640px;">
+    <header class="modal-head">
+      <h3 id="dlg-bom-title">Receita (BOM)</h3>
+      <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+    </header>
+    <div id="dlg-bom-body" class="modal-body"></div>
+  </dialog>
+
+  <!-- MODAL: EDIT RESOURCE -->
+  <dialog id="dlg-edit-resource" class="modal">
+    <form id="form-edit-resource" method="dialog">
+      <header class="modal-head">
+        <h3 id="dlg-er-title">Editar Recurso</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <input type="hidden" id="er-id">
+        <label>Nome do Recurso<input id="er-name" type="text" required></label>
+        <div class="grid-2">
+          <label>Unidade Base<input id="er-unit" type="text" required></label>
+          <label>Custo Base (€)<input id="er-cost" type="number" step="0.0001" min="0" required></label>
+        </div>
+        <label>Marca / Notas<input id="er-brand" type="text"></label>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-primary">Guardar Recurso</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: EDIT EMPLOYEE -->
+  <dialog id="dlg-edit-emp" class="modal">
+    <form id="form-edit-emp" method="dialog">
+      <header class="modal-head">
+        <h3 id="dlg-ee-title">Ficha de Colaborador</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <input type="hidden" id="ee-id">
+        <label>Nome Completo<input id="ee-name" type="text" required></label>
+        <div class="grid-2">
+          <label>Email<input id="ee-email" type="email"></label>
+          <label>Telefone<input id="ee-phone" type="text"></label>
+        </div>
+        <div class="grid-2">
+          <label>Perfil App
+            <select id="ee-role">
+              <option value="operacional">Operacional</option>
+              <option value="encarregado">Encarregado</option>
+              <option value="coordenacao">Coordenação</option>
+              <option value="comercial">Comercial</option>
+              <option value="financeiro">Financeiro</option>
+              <option value="admin">Admin</option>
+            </select>
+          </label>
+          <label>Estado
+            <select id="ee-status">
+              <option value="active">Ativo</option>
+              <option value="inactive">Inativo</option>
+              <option value="terminated">Cessado</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>Validade Exame Médico<input id="ee-med" type="date"></label>
+          <label>Validade Documento ID<input id="ee-idexp" type="date"></label>
+        </div>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-primary">Guardar Colaborador</button>
       </footer>
     </form>
   </dialog>

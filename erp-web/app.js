@@ -2,6 +2,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 import { initCrmAndWarehouseModules } from "./modules-crm.js";
+import { initWave2dModules } from "./modules-wave2d.js";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
@@ -152,7 +153,7 @@ async function loadAllData() {
     renderPunches();
     renderDiarios();
     renderStock();
-    await crmModules.loadCrmData();
+    await Promise.all([crmModules.loadCrmData(), wave2dModules.loadWave2dData()]);
   } finally {
     btn.disabled = false;
     btn.textContent = "↻ Atualizar";
@@ -434,4 +435,5 @@ document.addEventListener("click", async (e) => {
 });
 
 const crmModules = initCrmAndWarehouseModules(supabase, state);
+const wave2dModules = initWave2dModules(supabase, state);
 initAuth();
