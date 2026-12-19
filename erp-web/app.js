@@ -5,6 +5,7 @@ import { initCrmAndWarehouseModules } from "./modules-crm.js";
 import { initWave2dModules } from "./modules-wave2d.js";
 import { initFinanceAndAdminModules } from "./modules-finance.js";
 import { initInteractiveTools } from "./modules-tools.js";
+import { initQuoteAndProposalBuilders } from "./modules-builders.js";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
@@ -539,4 +540,5 @@ const crmModules = initCrmAndWarehouseModules(supabase, state);
 const wave2dModules = initWave2dModules(supabase, state);
 const finModules = initFinanceAndAdminModules(supabase, state);
 initInteractiveTools(supabase, state);
+initQuoteAndProposalBuilders(supabase, state);
 initAuth();

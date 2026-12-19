@@ -1325,20 +1325,28 @@
         </div>
 
         <!-- TAB 4: ORÇAMENTOS ASSOCIADOS -->
-        <div id="prj-tab-orcamentos" hidden>
+        <div id="prj-tab-orcamentos" class="stack" hidden>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <h4 style="margin:0;">🧮 Orçamentos Técnicos do Processo</h4>
+            <button type="button" id="btn-open-new-quote" class="btn-primary" style="font-size:12px;padding:6px 12px;">+ Novo Orçamento</button>
+          </div>
           <div class="table-wrapper">
             <table class="data-table">
-              <thead><tr><th>Código</th><th>Nome Orçamento</th><th>Estado</th><th>PVP (€)</th></tr></thead>
+              <thead><tr><th>Código</th><th>Nome Orçamento</th><th>Estado</th><th>PVP (€)</th><th>Ações</th></tr></thead>
               <tbody id="prj-assoc-orc-tbody"></tbody>
             </table>
           </div>
         </div>
 
-        <!-- TAB 3: PROPOSTAS ASSOCIADAS -->
-        <div id="prj-tab-propostas" hidden>
+        <!-- TAB 5: PROPOSTAS ASSOCIADAS -->
+        <div id="prj-tab-propostas" class="stack" hidden>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <h4 style="margin:0;color:#15803d;">📑 Propostas Comerciais do Processo</h4>
+            <button type="button" id="btn-open-new-proposal" class="btn-primary" style="background:#28a745;font-size:12px;padding:6px 12px;">+ Nova Proposta</button>
+          </div>
           <div class="table-wrapper">
             <table class="data-table">
-              <thead><tr><th>PC</th><th>Nome Proposta</th><th>Fase Pipeline</th><th>Valor (€)</th></tr></thead>
+              <thead><tr><th>PC</th><th>Nome Proposta</th><th>Fase Pipeline</th><th>Valor (€)</th><th>Ações</th></tr></thead>
               <tbody id="prj-assoc-prop-tbody"></tbody>
             </table>
           </div>
@@ -1649,6 +1657,133 @@
       <footer class="modal-foot">
         <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
         <button type="submit" class="btn-purple">💾 Guardar Obra</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: TECHNICAL QUOTE BUILDER (ORÇAMENTOS) -->
+  <dialog id="dlg-quote-builder" class="modal" closedby="any" style="width:min(1040px,96vw);">
+    <form id="form-quote-builder" method="dialog">
+      <header class="modal-head">
+        <div>
+          <h3><span class="material-symbols-outlined">calculate</span> <span id="qb-title">Novo Orçamento Técnico</span></h3>
+          <p id="qb-sub" class="muted" style="margin:2px 0 0;font-size:12px;"></p>
+        </div>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <input id="qb-id" type="hidden">
+        <input id="qb-process-id" type="hidden">
+        <div class="grid-4">
+          <label>Nome do Orçamento *<input id="qb-name" type="text" placeholder="Ex: Impermeabilização Laje Piso -1" required></label>
+          <label>Work Type<select id="qb-wt"></select></label>
+          <label>Opção<input id="qb-opt" type="text" value="A" maxlength="4"></label>
+          <label>Revisão<input id="qb-rev" type="number" min="1" value="1"></label>
+        </div>
+        <div class="grid-4">
+          <label>Equipa (Nº)<input id="qb-team" type="number" min="1" value="2"></label>
+          <label>TEO (Dias)<input id="qb-teo" type="number" step="0.5" min="0" value="0"></label>
+          <label>TEE (Dias)<input id="qb-tee" type="number" step="0.5" min="0" value="0"></label>
+          <label>Nº Betonagens<input id="qb-pours" type="number" min="0" value="0"></label>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:4px;">
+          <h4 class="dlg-subhead" style="margin:0;border:0;padding:0;">Linhas do Orçamento (Atividades &amp; FERC)</h4>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" id="btn-qb-import-boq" class="btn-secondary" style="font-size:12px;padding:5px 10px;">📋 Importar do Mapa (BOQ)</button>
+            <button type="button" id="btn-qb-add-line" class="btn-primary" style="font-size:12px;padding:5px 10px;">+ Adicionar Atividade</button>
+          </div>
+        </div>
+
+        <div class="table-wrapper" style="max-height:280px;">
+          <table class="data-table">
+            <thead><tr><th>Atividade</th><th>Elemento</th><th>Un</th><th>Qtd</th><th>FERC</th><th>CD Unit (€)</th><th>PVP Unit (€)</th><th>Total PVP (€)</th><th></th></tr></thead>
+            <tbody id="qb-lines-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="grid-3" id="qb-summary-bar" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;">
+          <div><span class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase;">Custo Direto Total</span><div id="qb-tot-cost" style="font-size:1.15rem;font-weight:800;color:#b91c1c;">0,00 €</div></div>
+          <div><span class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase;">PVP Total Orçamento</span><div id="qb-tot-pvp" style="font-size:1.15rem;font-weight:800;color:#0056b3;">0,00 €</div></div>
+          <div><span class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase;">Margem Bruta Estimada</span><div id="qb-tot-margin" style="font-size:1.15rem;font-weight:800;color:#15803d;">0%</div></div>
+        </div>
+
+        <details class="card" style="padding:10px 12px;">
+          <summary style="cursor:pointer;font-weight:700;font-size:0.86rem;color:#334155;">🧱 Ver Breakdown BOM Estimado (Materiais / Equipamentos / Mão de Obra)</summary>
+          <div id="qb-bom-preview" style="margin-top:8px;font-size:0.82rem;"></div>
+        </details>
+      </div>
+      <footer class="modal-foot" style="justify-content:space-between;flex-wrap:wrap;">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-secondary" data-qb-save="em_estudo">💾 Guardar Em Estudo</button>
+          <button type="button" class="btn-primary" style="background:#fd7e14;" data-qb-save="pendente_aprovacao">📤 Submeter p/ Aprovação</button>
+          <button type="button" class="btn-primary" style="background:#28a745;" data-qb-save="aprovado_tecnico">✓ Aprovar Técnico</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: COMMERCIAL PROPOSAL BUILDER (PROPOSTAS) -->
+  <dialog id="dlg-proposal-builder" class="modal" closedby="any" style="width:min(1040px,96vw);">
+    <form id="form-proposal-builder" method="dialog">
+      <header class="modal-head">
+        <div>
+          <h3><span class="material-symbols-outlined" style="color:#15803d;">description</span> <span id="pb-title">Nova Proposta Comercial</span></h3>
+          <p id="pb-sub" class="muted" style="margin:2px 0 0;font-size:12px;"></p>
+        </div>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <input id="pb-id" type="hidden">
+        <input id="pb-process-id" type="hidden">
+        <div class="grid-4">
+          <label>Código PC *<input id="pb-code" type="text" placeholder="PC-26701" required></label>
+          <label>Nome da Proposta *<input id="pb-name" type="text" placeholder="Proposta Impermeabilização" required></label>
+          <label>Cliente<select id="pb-client"></select></label>
+          <label>Importar de Orçamento<select id="pb-quote"><option value="">— Manual / Sem Orçamento —</option></select></label>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
+          <h4 class="dlg-subhead" style="margin:0;border:0;padding:0;">Artigos da Proposta Comercial</h4>
+          <button type="button" id="btn-pb-add-line" class="btn-primary" style="font-size:12px;padding:5px 10px;">+ Adicionar Linha</button>
+        </div>
+
+        <div class="table-wrapper" style="max-height:250px;">
+          <table class="data-table">
+            <thead><tr><th>Atividade / Artigo</th><th>Elemento</th><th>Un</th><th>Qtd</th><th>PVP Unit (€)</th><th>Total (€)</th><th></th></tr></thead>
+            <tbody id="pb-lines-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="grid-4" style="align-items:end;">
+          <label>Desconto (%)<input id="pb-disc" type="number" step="0.1" min="0" max="100" value="0"></label>
+          <label>Transporte / Logística (€)<input id="pb-ship" type="number" step="0.01" min="0" value="0"></label>
+          <label style="flex-direction:row;align-items:center;gap:6px;padding-bottom:8px;cursor:pointer;">
+            <input id="pb-vmo" type="checkbox" checked> Aplicar VMO (€1.800)
+          </label>
+          <div style="text-align:right;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 12px;">
+            <span class="muted" style="font-size:11px;font-weight:700;">TOTAL PROPOSTA (s/ IVA)</span>
+            <div id="pb-tot-final" style="font-size:1.25rem;font-weight:900;color:#15803d;">0,00 €</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <label>Condições de Pagamento<select id="pb-pay-sel"><option value="">— Selecionar Condição —</option></select></label>
+          <label>Validade (Data)<input id="pb-valid" type="date"></label>
+        </div>
+        <label>Cláusula de Pagamento (texto na proposta)<textarea id="pb-pay-text" rows="2"></textarea></label>
+      </div>
+      <footer class="modal-foot" style="justify-content:space-between;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button>
+          <button type="button" id="btn-pb-preview" class="btn-secondary">🖨️ Pré-visualizar PDF</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-secondary" data-pb-save="em_estudo_comercial">💾 Guardar Rascunho</button>
+          <button type="button" class="btn-primary" data-pb-save="enviada">📤 Marcar Enviada</button>
+          <button type="button" class="btn-primary" style="background:#28a745;" data-pb-save="adjudicada">🏆 Adjudicar (Criar Obra)</button>
+        </div>
       </footer>
     </form>
   </dialog>

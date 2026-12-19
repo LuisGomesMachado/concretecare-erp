@@ -1282,13 +1282,15 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
         <td>${esc(q.quote_name || q.project_name || "—")}</td>
         <td><span class="badge badge-neutral">${esc(q.status)}</span></td>
         <td><strong>${fmtEur(q.total_pvp)}</strong></td>
-      </tr>`).join("") || `<tr><td colspan="4" class="muted">Sem orçamentos associados.</td></tr>`;
+        <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-quote="${q.id}">✎ Abrir</button></td>
+      </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem orçamentos associados.</td></tr>`;
       $("prj-assoc-prop-tbody").innerHTML = assocProps.map((pr) => `<tr>
         <th><code>${esc(pr.proposal_code)}</code></th>
         <td>${esc(pr.proposal_name || pr.project_name || "—")}</td>
         <td><span class="badge badge-neutral">${esc(pr.kanban_stage || pr.status)}</span></td>
         <td><strong>${fmtEur(pr.total_value)}</strong></td>
-      </tr>`).join("") || `<tr><td colspan="4" class="muted">Sem propostas associadas.</td></tr>`;
+        <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-prop="${pr.id}">✎ Abrir</button></td>
+      </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem propostas associadas.</td></tr>`;
 
       renderPortalAclPanel();
       switchPrjTab("detalhes");
@@ -1448,6 +1450,62 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     $("dlg-process").close();
     await (coreState.refreshAll ? coreState.refreshAll() : loadCrmData());
   });
+
+  // Launch Technical Quote Builder & Commercial Proposal Builder from Process modal
+  $("btn-open-new-quote")?.addEventListener("click", () => {
+    const pid = $("prj-id")?.value?.trim();
+    if (!pid) { alert("Guarde primeiro o Processo antes de criar um Orçamento."); return; }
+    const p = mod.processes.find((x) => x.id === pid);
+    window.openQuoteBuilder?.({ processId: pid, processName: p?.name || $("prj-name").value, clientId: p?.client_id || null, city: p?.city || "" });
+  });
+
+  $("btn-open-new-proposal")?.addEventListener("click", () => {
+    const pid = $("prj-id")?.value?.trim();
+    if (!pid) { alert("Guarde primeiro o Processo antes de criar uma Proposta."); return; }
+    const p = mod.processes.find((x) => x.id === pid);
+    window.openProposalBuilder?.({ processId: pid, processName: p?.name || $("prj-name").value, clientId: p?.client_id || null, city: p?.city || "" });
+  });
+
+  $("prj-assoc-orc-tbody")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-open-quote]");
+    if (!btn) return;
+    const pid = $("prj-id")?.value?.trim();
+    const p = mod.processes.find((x) => x.id === pid);
+    window.openQuoteBuilder?.({ processId: pid, quoteId: btn.dataset.openQuote, processName: p?.name || "", clientId: p?.client_id || null, city: p?.city || "" });
+  });
+
+  $("prj-assoc-prop-tbody")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-open-prop]");
+    if (!btn) return;
+    const pid = $("prj-id")?.value?.trim();
+    const p = mod.processes.find((x) => x.id === pid);
+    window.openProposalBuilder?.({ processId: pid, proposalId: btn.dataset.openProp, processName: p?.name || "", clientId: p?.client_id || null, city: p?.city || "" });
+  });
+
+  window.refreshActiveProcessModal = () => {
+    const pid = $("prj-id")?.value?.trim();
+    if (!pid || !$("dlg-process")?.open) return;
+    const assocOrcs = mod.quotes.filter((q) => q.process_id === pid);
+    const assocProps = mod.proposals.filter((pr) => pr.process_id === pid);
+    $("prj-badge-orc").textContent = String(assocOrcs.length);
+    $("prj-badge-orc").hidden = assocOrcs.length === 0;
+    $("prj-badge-prop").textContent = String(assocProps.length);
+    $("prj-badge-prop").hidden = assocProps.length === 0;
+    $("prj-assoc-orc-tbody").innerHTML = assocOrcs.map((q) => `<tr>
+      <th><code>${esc(q.quote_code)}</code></th>
+      <td>${esc(q.quote_name || q.project_name || "—")}</td>
+      <td><span class="badge badge-neutral">${esc(q.status)}</span></td>
+      <td><strong>${fmtEur(q.total_pvp)}</strong></td>
+      <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-quote="${q.id}">✎ Abrir</button></td>
+    </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem orçamentos associados.</td></tr>`;
+    $("prj-assoc-prop-tbody").innerHTML = assocProps.map((pr) => `<tr>
+      <th><code>${esc(pr.proposal_code)}</code></th>
+      <td>${esc(pr.proposal_name || pr.project_name || "—")}</td>
+      <td><span class="badge badge-neutral">${esc(pr.kanban_stage || pr.status)}</span></td>
+      <td><strong>${fmtEur(pr.total_value)}</strong></td>
+      <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-prop="${pr.id}">✎ Abrir</button></td>
+    </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem propostas associadas.</td></tr>`;
+  };
 
   // Accessible Sortable Tables (modern-web-guidance: sortable-table)
   const collator = new Intl.Collator("pt-PT", { numeric: true, sensitivity: "base" });
