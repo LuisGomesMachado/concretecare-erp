@@ -111,7 +111,7 @@
         <button type="button" class="rail-btn" data-view="stock" title="Inventário">
           <span class="material-symbols-outlined rail-ico">inventory_2</span><span class="rail-lbl">Inventário</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Economato (Wave 2D)" title="Economato">
+        <button type="button" class="rail-btn" data-view="economato" title="Economato">
           <span class="material-symbols-outlined rail-ico">warehouse</span><span class="rail-lbl">Economato</span>
         </button>
         <button type="button" class="rail-btn" data-view="guia-transporte" title="Guia Transporte">
@@ -119,16 +119,16 @@
         </button>
 
         <div class="rail-section">Administração</div>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Centro de Custos (Wave 2D)" title="Centro de Custos">
+        <button type="button" class="rail-btn" data-view="centro-custos" title="Centro de Custos">
           <span class="material-symbols-outlined rail-ico">account_balance</span><span class="rail-lbl">Centro de Custos</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Financeiro / Admin (Wave 2D)" title="Financeiro / Admin">
+        <button type="button" class="rail-btn" data-view="financeiro" title="Financeiro / Admin">
           <span class="material-symbols-outlined rail-ico">request_quote</span><span class="rail-lbl">Financeiro / Admin</span>
         </button>
         <button type="button" class="rail-btn" data-view="engenharia" title="Engenharia">
           <span class="material-symbols-outlined rail-ico">engineering</span><span class="rail-lbl">Engenharia</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Despesas (Wave 2D)" title="Despesas">
+        <button type="button" class="rail-btn" data-view="despesas" title="Despesas">
           <span class="material-symbols-outlined rail-ico">receipt_long</span><span class="rail-lbl">Despesas</span>
         </button>
 
@@ -141,10 +141,10 @@
         </button>
 
         <div class="rail-section">Sistema</div>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Permissões" title="Permissões">
+        <button type="button" class="rail-btn" data-view="permissoes" title="Permissões">
           <span class="material-symbols-outlined rail-ico">shield_person</span><span class="rail-lbl">Permissões</span>
         </button>
-        <button type="button" class="rail-btn" data-view="coming-soon" data-label="Configurações" title="Configurações">
+        <button type="button" class="rail-btn" data-view="configuracoes" title="Configurações">
           <span class="material-symbols-outlined rail-ico">settings</span><span class="rail-lbl">Configurações</span>
         </button>
       </aside>
@@ -526,6 +526,139 @@
           </div>
         </section>
 
+        <!-- VIEW: ECONOMATO -->
+        <section id="sec-economato" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Economato &amp; Movimentos de Stock</h1>
+              <p class="page-sub">Registo rápido de entradas/saídas de armazém e histórico de movimentos.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="econ-search" type="search" placeholder="Pesquisar produto ou local...">
+              <button type="button" id="btn-new-stock-mov" class="btn-dark">+ Movimento Stock</button>
+            </div>
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="econ-cap" class="table-wrapper">
+            <table class="data-table">
+              <caption id="econ-cap" class="visually-hidden">Movimentos de Stock</caption>
+              <thead><tr><th>Data</th><th>Tipo</th><th>Produto / SKU</th><th>Quantidade</th><th>Origem</th><th>Destino</th><th>Notas</th></tr></thead>
+              <tbody id="econ-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: CENTRO DE CUSTOS -->
+        <section id="sec-centro-custos" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Controlo de Custos da Obra</h1>
+              <p class="page-sub">Receita adjudicada vs faturação, despesas alocadas e margem real por obra.</p>
+            </div>
+            <select id="cc-obra-select" style="min-width:300px;font-weight:700;">
+              <option value="">-- Todas as Obras (Resumo Global) --</option>
+            </select>
+          </div>
+          <div id="cc-kpi-ribbon" class="dash-kpi-grid" style="margin-bottom:20px;"></div>
+          <div tabindex="0" role="region" aria-labelledby="cc-cap" class="table-wrapper">
+            <table class="data-table">
+              <caption id="cc-cap" class="visually-hidden">Resumo Financeiro por Obra</caption>
+              <thead><tr><th>Obra</th><th>Projeto</th><th>Cliente</th><th>Adjudicado (€)</th><th>Faturado (€)</th><th>Pago (€)</th><th>Despesas (€)</th><th>Margem Real</th></tr></thead>
+              <tbody id="cc-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: FINANCEIRO / ADMIN -->
+        <section id="sec-financeiro" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Financeiro &amp; Faturação</h1>
+              <p class="page-sub">Controlo de Autos de Medição, Faturas TOConline e Recebimentos.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="fin-search" type="search" placeholder="Pesquisar fatura, obra ou descrição...">
+              <button type="button" id="btn-new-invoice" class="btn-dark">+ Nova Fatura / Auto</button>
+            </div>
+          </div>
+          <div id="fin-kpi-ribbon" class="dash-kpi-grid" style="margin-bottom:20px;"></div>
+          <div tabindex="0" role="region" aria-labelledby="fin-cap" class="table-wrapper">
+            <table class="data-table">
+              <caption id="fin-cap" class="visually-hidden">Faturas e Autos</caption>
+              <thead><tr><th>Código</th><th>Obra</th><th>Descrição</th><th>Valor (€)</th><th>Emissão</th><th>Vencimento</th><th>Estado</th><th>Ações</th></tr></thead>
+              <tbody id="fin-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: DESPESAS -->
+        <section id="sec-despesas" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Despesas &amp; Comprovativos</h1>
+              <p class="page-sub">Registo de despesas com upload direto para o Google Drive (drive-vault).</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="exp-search" type="search" placeholder="Pesquisar fornecedor, tipo ou notas...">
+              <button type="button" id="btn-new-expense" class="btn-dark">+ Nova Despesa</button>
+            </div>
+          </div>
+          <div id="exp-kpi-ribbon" class="dash-kpi-grid" style="margin-bottom:20px;"></div>
+          <div tabindex="0" role="region" aria-labelledby="exp-cap" class="table-wrapper">
+            <table class="data-table">
+              <caption id="exp-cap" class="visually-hidden">Despesas</caption>
+              <thead><tr><th>Data</th><th>Fornecedor</th><th>Categoria</th><th>Valor (€)</th><th>Submetido por</th><th>Comprovativo</th><th>Notas</th></tr></thead>
+              <tbody id="exp-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: PERMISSÕES -->
+        <section id="sec-permissoes" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Permissões &amp; Acessos</h1>
+              <p class="page-sub">Gestão de perfis RLS (Row Level Security) e contas ligadas ao Supabase Auth.</p>
+            </div>
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="perm-cap" class="table-wrapper">
+            <table class="data-table">
+              <caption id="perm-cap" class="visually-hidden">Permissões de Utilizadores</caption>
+              <thead><tr><th>Colaborador</th><th>Email</th><th>Supabase Auth</th><th>Perfil RLS</th><th>Estado</th></tr></thead>
+              <tbody id="perm-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: CONFIGURAÇÕES -->
+        <section id="sec-configuracoes" class="view-section" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Configurações do Sistema</h1>
+              <p class="page-sub">Tabelas auxiliares: Zonas Geográficas, Work Types e Condições de Pagamento.</p>
+            </div>
+          </div>
+          <div class="grid-2" style="align-items:start;margin-bottom:20px;">
+            <div class="card">
+              <h3 style="margin:0 0 10px;">Zonas Geográficas</h3>
+              <div id="cfg-zones-list" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+            </div>
+            <div class="card">
+              <h3 style="margin:0 0 10px;">Tipos de Obra (Work Types)</h3>
+              <div id="cfg-wt-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+            </div>
+          </div>
+          <div class="card">
+            <h3 style="margin:0 0 10px;">Condições de Pagamento</h3>
+            <div tabindex="0" role="region" aria-labelledby="cfg-pay-cap" class="table-wrapper">
+              <table class="data-table">
+                <caption id="cfg-pay-cap" class="visually-hidden">Condições de Pagamento</caption>
+                <thead><tr><th>Código</th><th>Resumo</th><th>Cláusula</th></tr></thead>
+                <tbody id="cfg-pay-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
         <!-- VIEW 5: PLACEHOLDER FOR NEXT WAVES -->
         <section id="sec-coming-soon" class="view-section" hidden>
           <div class="card" style="max-width:560px;">
@@ -830,6 +963,112 @@
       <footer class="modal-foot">
         <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
         <button type="submit" class="btn-primary">Guardar Colaborador</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: NEW INVOICE -->
+  <dialog id="dlg-new-invoice" class="modal">
+    <form id="form-new-invoice" method="dialog">
+      <header class="modal-head">
+        <h3>Nova Fatura / Auto de Medição</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <div class="grid-2">
+          <label>Código Fatura / TOConline<input id="inv-code" type="text" placeholder="FAT-2026-001" required></label>
+          <label>Obra<select id="inv-obra" required></select></label>
+        </div>
+        <label>Descrição<input id="inv-desc" type="text" placeholder="Auto nº 1 — Impermeabilização" required></label>
+        <div class="grid-2">
+          <label>Valor s/ IVA (€)<input id="inv-amount" type="number" step="0.01" min="0" required></label>
+          <label>Estado
+            <select id="inv-status">
+              <option value="pendente_toconline">Pendente TOConline</option>
+              <option value="aguardando_pagamento">Aguardando Pagamento</option>
+              <option value="pago">Pago</option>
+              <option value="vencido">Vencido</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>Data Emissão<input id="inv-issued" type="date" required></label>
+          <label>Data Vencimento<input id="inv-due" type="date"></label>
+        </div>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-primary">Registar Fatura</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: NEW EXPENSE (+ GOOGLE DRIVE VAULT UPLOAD) -->
+  <dialog id="dlg-new-expense" class="modal">
+    <form id="form-new-expense" method="dialog">
+      <header class="modal-head">
+        <h3>Nova Despesa</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <div class="grid-2">
+          <label>Data Fatura<input id="exp-date" type="date" required></label>
+          <label>Categoria
+            <select id="exp-type">
+              <option value="Material">Material</option>
+              <option value="Combustível">Combustível</option>
+              <option value="Alojamento">Alojamento</option>
+              <option value="Alimentação">Alimentação</option>
+              <option value="Portagens">Portagens</option>
+              <option value="Equipamento">Equipamento</option>
+              <option value="Outro">Outro</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>Fornecedor<input id="exp-supplier" type="text" required></label>
+          <label>Valor (€)<input id="exp-amount" type="number" step="0.01" min="0" required></label>
+        </div>
+        <label>Alocar à Obra (opcional)<select id="exp-obra"><option value="">— Despesa Geral / Sem Obra —</option></select></label>
+        <label>Comprovativo PDF / Foto (guardado no Google Drive)<input id="exp-file" type="file" accept="application/pdf,image/*"></label>
+        <label>Notas<input id="exp-notes" type="text"></label>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" id="btn-save-expense" class="btn-primary">Guardar Despesa</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- MODAL: NEW STOCK MOVEMENT -->
+  <dialog id="dlg-new-stock-mov" class="modal">
+    <form id="form-new-stock-mov" method="dialog">
+      <header class="modal-head">
+        <h3>Novo Movimento de Stock</h3>
+        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body">
+        <div class="grid-2">
+          <label>Tipo Movimento
+            <select id="sm-type">
+              <option value="entrada_compra">Entrada (Compra)</option>
+              <option value="saida_obra">Saída para Obra</option>
+              <option value="transferencia">Transferência</option>
+              <option value="ajuste">Ajuste Inventário</option>
+            </select>
+          </label>
+          <label>Quantidade<input id="sm-qty" type="number" step="0.01" min="0.01" required></label>
+        </div>
+        <label>Produto / SKU<select id="sm-item" required></select></label>
+        <div class="grid-2">
+          <label>Origem<select id="sm-origin"><option value="">— Fornecedor / Externo —</option></select></label>
+          <label>Destino<select id="sm-dest"><option value="">— Consumo / Obra —</option></select></label>
+        </div>
+        <label>Notas<input id="sm-notes" type="text"></label>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="btn-primary">Registar Movimento</button>
       </footer>
     </form>
   </dialog>
