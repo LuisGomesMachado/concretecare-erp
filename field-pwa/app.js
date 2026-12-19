@@ -277,13 +277,14 @@ async function handleLoginSubmit(e) {
       await kvSet("session", state.session);
       await enterApp(true);
     } else {
-      // Offline unlock against last saved session
-      const saved = await kvGet("session");
+      // Offline unlock against last verified user credentials (requires typing the real PIN!)
+      const saved = (await kvGet("session")) || (await kvGet("offlineCreds"));
       if (saved && saved.user && saved.user.nome === nome && saved.pinHash === pinHash) {
         state.session = saved;
+        await kvSet("session", state.session);
         await enterApp(false);
       } else {
-        throw new Error("Sem ligação à internet. Só é possível entrar offline com o último utilizador validado neste telemóvel.");
+        throw new Error("Sem ligação à internet ou PIN incorreto. Só é possível entrar offline com o último utilizador validado neste telemóvel.");
       }
     }
   } catch (err) {
@@ -1644,9 +1645,17 @@ async function init() {
     await triggerSync();
   });
   $("btn-logout").addEventListener("click", async () => {
+    if (state.session) {
+      // Keep hashed credentials only for offline PIN-verified unlock, but end the active session
+      await kvSet("offlineCreds", state.session);
+    }
+    await kvDelete("session");
     state.session = null;
     $("app-shell").hidden = true;
     $("view-login").hidden = false;
+    $("login-form").hidden = false;
+    $("login-2sv-form").hidden = true;
+    $("login-force-pin-form").hidden = true;
     $("login-pin").value = "";
     stopChronoLoop();
   });
