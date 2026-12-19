@@ -48,15 +48,31 @@ html, body {
   gap: 10px;
   user-select: none;
 }
+.cc-brand-horizontal svg { display: block; flex-shrink: 0; }
 .cc-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: #ffffff;
-  font-family: 'Agency FB', 'Teko', 'Segoe UI', sans-serif;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: 3.5px;
+  font-family: 'Teko', 'Agency FB', 'Segoe UI', sans-serif;
+  font-size: 24px;
+  font-weight: 400;
+  letter-spacing: 3px;
   line-height: 1;
+  transform: translateY(2px);
 }
-.cc-wordmark span { font-weight: 400; color: #cbd5e1; }
+.cc-wordmark span { font-weight: 300; color: #cbd5e1; }
+.cc-erp-tag {
+  font-style: normal;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.8px;
+  color: #94a3b8;
+  border-left: 1px solid #4b5563;
+  padding-left: 8px;
+  transform: translateY(-1px);
+}
 
 /* ================= LOGIN ================= */
 .login-shell {
@@ -147,7 +163,7 @@ html, body {
   background: var(--primary);
   display: flex;
   flex-direction: column;
-  padding: 10px 6px;
+  padding: 10px 0;
   gap: 2px;
   z-index: 90;
   transition: width 0.2s ease;
@@ -156,42 +172,46 @@ html, body {
   scrollbar-width: none;
 }
 .icon-rail::-webkit-scrollbar { display: none; }
-.icon-rail:hover { width: 235px; box-shadow: 4px 0 20px rgba(0,0,0,0.28); }
+.icon-rail:hover { width: 240px; box-shadow: 4px 0 20px rgba(0,0,0,0.28); }
 
 .rail-section {
-  font-size: 10px;
+  font-size: 11px;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: #8b949e;
-  padding: 10px 10px 4px 10px;
+  padding: 0;
+  height: 14px;
   white-space: nowrap;
   opacity: 0;
-  height: 10px;
   overflow: hidden;
-  border-top: 1px solid #3c3c3c;
-  margin-top: 6px;
-  transition: opacity 0.15s ease;
+  transition: opacity 0.15s ease, padding 0.15s ease, height 0.15s ease;
 }
-.icon-rail:hover .rail-section { opacity: 1; height: auto; border-top: 0; }
+.icon-rail:hover .rail-section {
+  opacity: 1;
+  height: auto;
+  padding: 16px 18px 6px 18px;
+}
 
 .rail-btn {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   width: 100%;
   background: transparent;
-  color: #cbd5e1;
+  color: #d1d5db;
   border: 0;
-  padding: 9px 10px;
-  border-radius: 7px;
+  border-left: 3px solid transparent;
+  padding: 10px 15px;
+  border-radius: 0;
   cursor: pointer;
   white-space: nowrap;
-  font-size: 0.86rem;
-  font-weight: 600;
+  font-size: 0.9rem;
+  font-weight: 400;
   text-align: left;
 }
 .rail-btn:hover { background: var(--primary-hover); color: #fff; }
-.rail-btn.active { background: #444a52; color: #fff; }
+.rail-btn.active { background: #444a52; color: #fff; font-weight: 600; border-left-color: #9ca3af; }
 .rail-ico { font-size: 21px !important; flex-shrink: 0; width: 24px; text-align: center; }
 .rail-lbl {
   opacity: 0;
