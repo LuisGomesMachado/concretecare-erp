@@ -85,6 +85,9 @@ function handleFieldSyncRequest(e) {
       case "field_login":
         return fieldJsonResponse_(handleFieldLogin_(body));
 
+      case "field_verify_2sv":
+        return fieldJsonResponse_(handleFieldVerify2SV_(body));
+
       case "field_bootstrap":
         return fieldJsonResponse_(handleFieldBootstrap_(body, params));
 
@@ -110,18 +113,49 @@ function handleFieldSyncRequest(e) {
 }
 
 // =========================================================================
-// 1. AUTHENTICATION
+// 1. AUTHENTICATION (ALPHANUMERIC PIN + 2SV ON NEW DEVICES)
 // =========================================================================
+function maskEmail_(email) {
+  const s = String(email || "").trim();
+  const parts = s.split("@");
+  if (parts.length !== 2) return s;
+  const local = parts[0];
+  const masked = local.length <= 2 ? (local[0] + "*") : (local[0] + "***" + local[local.length - 1]);
+  return masked + "@" + parts[1];
+}
+
 function handleFieldLogin_(body) {
   const nome = String(body.nome || "").trim();
   const pin = String(body.pin || "").trim();
   const deviceId = String(body.deviceId || "").trim();
 
-  if (!nome) {
-    return { ok: false, success: false, message: "Selecione o seu nome." };
+  if (!nome || !pin) {
+    return { ok: false, success: false, message: "Selecione o seu nome e introduza o PIN." };
   }
 
-  const res = validarLoginColaborador(nome, pin, deviceId);
+  // Check if this deviceId is ALREADY trusted in DB-Colaboradores Col J [9] BEFORE validarLoginColaborador updates it
+  let alreadyTrustedDevice = false;
+  let userEmail = "";
+  let userRowIndex = -1;
+  try {
+    const ss = SpreadsheetApp.openById(DB_SPREADSHEET_ID);
+    const sheet = ss.getSheetByName("DB-Colaboradores");
+    if (sheet && sheet.getLastRow() > 1) {
+      const data = sheet.getDataRange().getValues();
+      for (let i = 1; i < data.length; i++) {
+        if (String(data[i][1] || "").trim() === nome) {
+          userRowIndex = i + 1;
+          userEmail = String(data[i][4] || "").trim();
+          const savedDevice = String(data[i][9] || "").trim();
+          alreadyTrustedDevice = Boolean(deviceId && savedDevice && savedDevice === deviceId);
+          break;
+        }
+      }
+    }
+  } catch (e) {}
+
+  // Pass empty deviceId if not yet trusted so validarLoginColaborador validates PIN without trusting device yet
+  const res = validarLoginColaborador(nome, pin, alreadyTrustedDevice ? deviceId : "");
   if (!res || !res.success) {
     return {
       ok: false,
@@ -130,18 +164,96 @@ function handleFieldLogin_(body) {
     };
   }
 
+  const userObj = {
+    nome: res.nome,
+    cargo: res.cargo,
+    email: res.email,
+    zona: res.zona,
+    isLeader: Boolean(res.isLeader),
+    financialCloak: Boolean(res.financialCloak),
+    method: res.method || "pin"
+  };
+
+  // Trigger 2-Step Verification (2SV) if logging in from a NEW device and the worker has a valid email
+  const hasValidEmail = Boolean(userEmail && userEmail.includes("@") && userEmail.includes("."));
+  if (!alreadyTrustedDevice && deviceId && hasValidEmail) {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const cacheKey = "FIELD_2SV_" + Utilities.base64EncodeWebSafe(nome + "::" + deviceId).slice(0, 80);
+    CacheService.getScriptCache().put(cacheKey, JSON.stringify({
+      code: code,
+      user: userObj,
+      rowIndex: userRowIndex
+    }), 600); // 10 minutes TTL
+
+    try {
+      MailApp.sendEmail({
+        to: userEmail,
+        subject: "ConcreteCare Terreno — Código de Verificação (2SV): " + code,
+        body: `Olá ${nome},\n\nO seu código de verificação (2SV) para autorizar este telemóvel na app ConcreteCare Terreno é:\n\n${code}\n\nEste código é válido por 10 minutos. Após confirmar, este telemóvel ficará autorizado para trabalhar também em modo offline.\n\nConcreteCare`
+      });
+    } catch (mailErr) {
+      // If email quota/error occurs, fall back gracefully so field ops aren't blocked
+      return { ok: true, success: true, user: userObj, serverTime: new Date().toISOString() };
+    }
+
+    return {
+      ok: true,
+      success: true,
+      requires2SV: true,
+      maskedEmail: maskEmail_(userEmail),
+      message: "Código de 6 dígitos enviado para " + maskEmail_(userEmail)
+    };
+  }
+
+  // If no email on file yet, trust the device directly so user isn't locked out
+  if (!alreadyTrustedDevice && deviceId && userRowIndex >= 2) {
+    try {
+      SpreadsheetApp.openById(DB_SPREADSHEET_ID).getSheetByName("DB-Colaboradores").getRange(userRowIndex, 10).setValue(deviceId);
+    } catch (e) {}
+  }
+
   return {
     ok: true,
     success: true,
-    user: {
-      nome: res.nome,
-      cargo: res.cargo,
-      email: res.email,
-      zona: res.zona,
-      isLeader: Boolean(res.isLeader),
-      financialCloak: Boolean(res.financialCloak),
-      method: res.method || "pin"
-    },
+    requires2SV: false,
+    user: userObj,
+    serverTime: new Date().toISOString()
+  };
+}
+
+function handleFieldVerify2SV_(body) {
+  const nome = String(body.nome || "").trim();
+  const deviceId = String(body.deviceId || "").trim();
+  const code = String(body.code || "").trim();
+
+  if (!nome || !deviceId || !code) {
+    return { ok: false, success: false, message: "Introduza o código de 6 dígitos." };
+  }
+
+  const cacheKey = "FIELD_2SV_" + Utilities.base64EncodeWebSafe(nome + "::" + deviceId).slice(0, 80);
+  const cachedRaw = CacheService.getScriptCache().get(cacheKey);
+  if (!cachedRaw) {
+    return { ok: false, success: false, message: "Código expirado. Tente entrar novamente." };
+  }
+
+  let parsed = null;
+  try { parsed = JSON.parse(cachedRaw); } catch (e) {}
+  if (!parsed || String(parsed.code) !== code) {
+    return { ok: false, success: false, message: "Código incorreto. Verifique o seu email." };
+  }
+
+  // Mark device as trusted in DB-Colaboradores Col J (10)
+  try {
+    if (parsed.rowIndex >= 2) {
+      SpreadsheetApp.openById(DB_SPREADSHEET_ID).getSheetByName("DB-Colaboradores").getRange(parsed.rowIndex, 10).setValue(deviceId);
+    }
+    CacheService.getScriptCache().remove(cacheKey);
+  } catch (e) {}
+
+  return {
+    ok: true,
+    success: true,
+    user: parsed.user,
     serverTime: new Date().toISOString()
   };
 }

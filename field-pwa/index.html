@@ -37,25 +37,49 @@
         </div>
 
         <div class="field">
-          <label for="login-pin">PIN de Acesso <span aria-hidden="true">*</span></label>
+          <label for="login-pin">PIN Alfanumérico de Acesso <span aria-hidden="true">*</span></label>
           <input
             type="password"
             id="login-pin"
             name="pin"
-            inputmode="numeric"
             autocomplete="current-password"
             autocorrect="off"
             autocapitalize="none"
             spellcheck="false"
             enterkeyhint="done"
             required
-            placeholder="Introduza o seu PIN"
+            placeholder="Introduza o seu PIN (letras e números)"
           >
-          <span class="hint">Após o 1.º login com rede, o PIN funciona também em Modo Offline.</span>
+          <span class="hint">Em novos dispositivos é enviado um código 2SV por email. Após validar, funciona também em Modo Offline.</span>
         </div>
 
         <button type="submit" id="login-submit-btn" class="btn btn-primary">Entrar no Terreno</button>
         <p id="login-error" class="form-error" role="alert" hidden></p>
+      </form>
+
+      <!-- 2-STEP VERIFICATION (2SV) PANEL FOR NEW DEVICES -->
+      <form id="login-2sv-form" aria-label="Verificação em 2 Passos (2SV)" novalidate hidden>
+        <p id="login-2sv-info" class="form-success" style="margin-top:0; margin-bottom:1rem;"></p>
+        <div class="field">
+          <label for="login-2sv-code">Código de Verificação (6 dígitos) <span aria-hidden="true">*</span></label>
+          <input
+            type="text"
+            id="login-2sv-code"
+            name="code"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="6"
+            pattern="\d{6}"
+            enterkeyhint="done"
+            required
+            placeholder="000000"
+          >
+        </div>
+        <div class="btn-row">
+          <button type="button" id="btn-2sv-back" class="btn btn-secondary">← Voltar</button>
+          <button type="submit" id="btn-2sv-verify" class="btn btn-success">✓ Confirmar</button>
+        </div>
+        <p id="login-2sv-error" class="form-error" role="alert" hidden></p>
       </form>
     </div>
   </section>
@@ -278,23 +302,30 @@
               <strong id="kpi-fiab" class="kpi-value">N/A</strong>
             </div>
           </div>
+
+          <!-- TEAM RANKING BANNER (MATCHING PERSONAL RANK STYLE) -->
+          <div class="team-rank-banner">
+            <div class="team-rank-banner-head">
+              <div>
+                <span class="kpi-label">🏆 Ranking da Equipa</span>
+                <strong id="team-rank-my-pos" class="team-rank-pos">—</strong>
+              </div>
+              <span id="team-rank-podium" class="team-rank-podium"></span>
+            </div>
+            <details class="team-rank-details">
+              <summary>Ver classificação completa</summary>
+              <div id="perfil-leaderboard" style="margin-top:0.65rem;"></div>
+            </details>
+          </div>
         </div>
 
         <form id="perfil-form" aria-label="Perfil Completo do Colaborador" novalidate>
-          <!-- ACCORDION 1: GAMIFICAÇÃO -->
-          <details class="perfil-acc" name="perfil-acc">
-            <summary>🏆 Ranking da Equipa (Gamificação)</summary>
-            <div class="perfil-acc-body">
-              <div id="perfil-leaderboard"></div>
-            </div>
-          </details>
-
-          <!-- ACCORDION 2: DADOS PESSOAIS & ACESSO -->
+          <!-- ACCORDION 1: DADOS PESSOAIS & ACESSO -->
           <details class="perfil-acc" name="perfil-acc" open>
             <summary>👤 Dados Pessoais &amp; Acesso</summary>
             <div class="perfil-acc-body">
               <div class="field">
-                <label for="perfil-email">Email</label>
+                <label for="perfil-email">Email (usado para 2SV)</label>
                 <input type="text" id="perfil-email" name="email" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false">
               </div>
               <div class="field">
@@ -307,7 +338,7 @@
               </div>
               <div class="field">
                 <label for="perfil-nacionalidade">Nacionalidade</label>
-                <input type="text" id="perfil-nacionalidade" name="nacionalidade" placeholder="Ex: Portuguesa">
+                <select id="perfil-nacionalidade" name="nacionalidade"></select>
               </div>
               <div class="field">
                 <label for="perfil-estado-civil">Estado Civil</label>
@@ -322,17 +353,12 @@
               </div>
               <div class="field">
                 <label for="perfil-idioma">Idioma de Preferência</label>
-                <select id="perfil-idioma" name="idioma">
-                  <option value="">Selecionar...</option>
-                  <option value="Português">Português</option>
-                  <option value="Espanhol">Espanhol</option>
-                  <option value="Inglês">Inglês</option>
-                  <option value="Francês">Francês</option>
-                </select>
+                <select id="perfil-idioma" name="idioma"></select>
               </div>
               <div class="field">
-                <label for="perfil-new-pin">Alterar PIN (deixe vazio para manter)</label>
-                <input type="password" id="perfil-new-pin" name="pin" inputmode="numeric" autocomplete="new-password" placeholder="Novo PIN">
+                <label for="perfil-new-pin">Alterar PIN Alfanumérico (deixe vazio para manter)</label>
+                <input type="password" id="perfil-new-pin" name="pin" autocomplete="new-password" minlength="6" placeholder="Ex: Cc2026 (mín. 6 caracteres, letras + números)">
+                <span class="hint">Para maior segurança, o novo PIN deve ter pelo menos 6 caracteres com letras e números.</span>
               </div>
               <p id="perfil-readonly-info" class="item-meta"></p>
             </div>
@@ -472,12 +498,26 @@
                 </div>
                 <div class="field">
                   <label for="perfil-calca">Calças</label>
-                  <input type="text" id="perfil-calca" name="tamanhoCalca" placeholder="Ex: 42 / L">
+                  <select id="perfil-calca" name="tamanhoCalca">
+                    <option value="">—</option>
+                    <option value="XS">XS</option><option value="S">S</option>
+                    <option value="M">M</option><option value="L">L</option>
+                    <option value="XL">XL</option><option value="XXL">XXL</option>
+                    <option value="3XL">3XL</option>
+                  </select>
                 </div>
               </div>
               <div class="field">
                 <label for="perfil-calcado">Calçado de Segurança (N.º)</label>
-                <input type="text" id="perfil-calcado" name="tamanhoCalcado" inputmode="numeric" placeholder="Ex: 43">
+                <select id="perfil-calcado" name="tamanhoCalcado">
+                  <option value="">—</option>
+                  <option value="36">36</option><option value="37">37</option>
+                  <option value="38">38</option><option value="39">39</option>
+                  <option value="40">40</option><option value="41">41</option>
+                  <option value="42">42</option><option value="43">43</option>
+                  <option value="44">44</option><option value="45">45</option>
+                  <option value="46">46</option>
+                </select>
               </div>
             </div>
           </details>

@@ -12,9 +12,43 @@ import {
 } from "./db.js";
 import { SyncAdapter, syncOutbox } from "./sync.js";
 
+// --- Curated Dropdown Lists (Zero Typos) ---
+const NATIONALITIES_PT = [
+  "Portuguesa", "Brasileira", "Angolana", "Cabo-verdiana", "Guineense (Guiné-Bissau)",
+  "Moçambicana", "São-tomense", "Timorense",
+  "Alemã", "Argentina", "Australiana", "Austríaca", "Bangladesa", "Belga", "Bielorrussa",
+  "Boliviana", "Bósnia", "Búlgara", "Canadiana", "Chilena", "Chinesa", "Colombiana",
+  "Coreana", "Croata", "Cubana", "Dinamarquesa", "Egípcia", "Equatoriana", "Eslovaca",
+  "Eslovena", "Espanhola", "Estónia", "Filipina", "Finlandesa", "Francesa", "Ganesa",
+  "Georgiana", "Grega", "Holandesa", "Húngara", "Indiana", "Indonésia", "Iraniana",
+  "Irlandesa", "Italiana", "Japonesa", "Letã", "Lituana", "Luxemburguesa", "Marroquina",
+  "Mexicana", "Moldava", "Nepalesa", "Nigeriana", "Norte-americana", "Norueguesa",
+  "Paquistanesa", "Paraguaia", "Peruana", "Polaca", "Reino Unido (Britânica)", "Romena",
+  "Russa", "Senegalesa", "Sérvia", "Sueca", "Suíça", "Tunisina", "Turca", "Ucraniana",
+  "Uruguaia", "Venezuelana", "Vietnamita", "Outra"
+];
+
+const LANGUAGES_PT = [
+  "Português", "Espanhol", "Inglês", "Francês", "Crioulo Cabo-verdiano", "Crioulo da Guiné-Bissau",
+  "Alemão", "Árabe", "Bengali", "Búlgaro", "Chinês (Mandarim)", "Coreano", "Croata",
+  "Grego", "Hindi", "Holandês", "Húngaro", "Italiano", "Japonês", "Moldavo", "Nepalês",
+  "Polaco", "Romeno", "Russo", "Sérvio", "Turco", "Ucraniano", "Urdu", "Vietnamita", "Outro"
+];
+
+function populateSelectWithValue(selectEl, optionsList, currentVal) {
+  if (!selectEl) return;
+  const val = String(currentVal || "").trim();
+  const items = optionsList.slice();
+  if (val && !items.includes(val)) items.unshift(val);
+  selectEl.innerHTML = `<option value="">Selecionar...</option>` +
+    items.map((opt) => `<option value="${escapeHtml(opt)}">${escapeHtml(opt)}</option>`).join("");
+  selectEl.value = val;
+}
+
 // --- App State ---
 const state = {
   session: null,      // { user, pin, pinHash, loggedInAt }
+  pending2SV: null,   // { nome, pin, pinHash, deviceId }
   bootstrap: null,    // { userStatus, obras, allActiveObras, playlist, todayJobs, upcomingJobs, smartGate, lastSyncedAt }
   activeTask: null,   // { client_task_id, obraId, obraNome, atividade, zona, startedAt }
   activeTab: "ponto",
@@ -218,7 +252,20 @@ async function handleLoginSubmit(e) {
 
     if (navigator.onLine) {
       const res = await SyncAdapter.login(nome, pin, deviceId);
-      if (!res || !res.ok || !res.user) {
+      if (!res || !res.ok) {
+        throw new Error((res && res.message) || "PIN incorreto.");
+      }
+      if (res.requires2SV) {
+        state.pending2SV = { nome, pin, pinHash, deviceId };
+        $("login-form").hidden = true;
+        $("login-2sv-form").hidden = false;
+        $("login-2sv-info").textContent = res.message || `Código 2SV enviado para ${res.maskedEmail || "o seu email"}.`;
+        $("login-2sv-error").hidden = true;
+        $("login-2sv-code").value = "";
+        $("login-2sv-code").focus();
+        return;
+      }
+      if (!res.user) {
         throw new Error((res && res.message) || "PIN incorreto.");
       }
       state.session = { user: res.user, pin, pinHash, loggedInAt: new Date().toISOString() };
@@ -240,6 +287,45 @@ async function handleLoginSubmit(e) {
   } finally {
     btn.disabled = false;
     btn.textContent = "Entrar no Terreno";
+  }
+}
+
+async function handle2SVSubmit(e) {
+  e.preventDefault();
+  if (!state.pending2SV) return;
+  const errEl = $("login-2sv-error");
+  errEl.hidden = true;
+
+  const code = $("login-2sv-code").value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    errEl.textContent = "Introduza os 6 dígitos enviados para o seu email.";
+    errEl.hidden = false;
+    $("login-2sv-code").focus();
+    return;
+  }
+
+  const btn = $("btn-2sv-verify");
+  btn.disabled = true;
+  btn.textContent = "A verificar...";
+
+  try {
+    const { nome, pin, pinHash, deviceId } = state.pending2SV;
+    const res = await SyncAdapter.verify2SV(nome, deviceId, code);
+    if (!res || !res.ok || !res.user) {
+      throw new Error((res && res.message) || "Código 2SV inválido.");
+    }
+    state.session = { user: res.user, pin, pinHash, loggedInAt: new Date().toISOString() };
+    state.pending2SV = null;
+    $("login-2sv-form").hidden = true;
+    $("login-form").hidden = false;
+    await kvSet("session", state.session);
+    await enterApp(true);
+  } catch (err) {
+    errEl.textContent = err.message || "Falha na verificação 2SV.";
+    errEl.hidden = false;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "✓ Confirmar";
   }
 }
 
@@ -745,13 +831,13 @@ function renderPerfil() {
   $("kpi-qual").textContent = p.kpiQualidade || "N/A";
   $("kpi-fiab").textContent = p.kpiFiabilidade || "N/A";
 
-  // Accordion 2: Personal & Access
+  // Accordion 1: Personal & Access
   $("perfil-email").value = p.email || "";
   $("perfil-telefone").value = p.telefone || "";
   $("perfil-aniversario").value = p.aniversario || "";
-  $("perfil-nacionalidade").value = p.nacionalidade || "";
+  populateSelectWithValue($("perfil-nacionalidade"), NATIONALITIES_PT, p.nacionalidade);
   $("perfil-estado-civil").value = p.estadoCivil || "";
-  $("perfil-idioma").value = p.idioma || "";
+  populateSelectWithValue($("perfil-idioma"), LANGUAGES_PT, p.idioma);
   $("perfil-readonly-info").textContent = [
     p.consentimentoGps ? `RGPD GPS: ${p.consentimentoGps}` : "",
     p.dataContratacao ? `Data Contratação: ${p.dataContratacao}` : ""
@@ -777,18 +863,33 @@ function renderPerfil() {
   $("perfil-alergias").value = p.alergias || "";
   setDocPhotoPreview("doc-em-img", "doc-em-empty", state.tempPhotos.docEm || p.docEmFicheiroUrl);
 
-  // Accordion 5: EPI / Uniform Sizes
-  $("perfil-camisa").value = p.tamanhoCamisa || "";
-  $("perfil-calca").value = p.tamanhoCalca || "";
-  $("perfil-calcado").value = p.tamanhoCalcado || "";
+  // Accordion 5: EPI / Uniform Sizes (dropdowns)
+  populateSelectWithValue($("perfil-camisa"), ["XS", "S", "M", "L", "XL", "XXL", "3XL"], p.tamanhoCamisa);
+  populateSelectWithValue($("perfil-calca"), ["XS", "S", "M", "L", "XL", "XXL", "3XL"], p.tamanhoCalca);
+  populateSelectWithValue($("perfil-calcado"), ["36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46"], p.tamanhoCalcado);
 
-  // Leaderboard (Gamification)
+  // Team Ranking Banner + Expandable Full Leaderboard
   const lbEl = $("perfil-leaderboard");
   const lb = state.bootstrap?.leaderboard || [];
+  const myNameLow = String(p.nome || "").toLowerCase();
+  const myEntry = lb.find((item) => item.nome.toLowerCase() === myNameLow);
+  const myPosEl = $("team-rank-my-pos");
+  const podiumEl = $("team-rank-podium");
+
   if (lb.length === 0) {
+    myPosEl.textContent = "Sem classificação";
+    podiumEl.textContent = "";
     lbEl.innerHTML = `<p class="muted">Ranking ainda sem pontuações calculadas.</p>`;
   } else {
-    const myNameLow = String(p.nome || "").toLowerCase();
+    myPosEl.textContent = myEntry
+      ? `#${myEntry.position} de ${lb.length}`
+      : `${lb.length} classificados`;
+    const top3 = lb.slice(0, 3).map((item, idx) => {
+      const m = idx === 0 ? "🥇" : idx === 1 ? "🥈" : "🥉";
+      return `${m} ${item.nome.split(" ")[0]}`;
+    }).join(" • ");
+    podiumEl.textContent = top3;
+
     lbEl.innerHTML = lb.map((item) => {
       const isMe = item.nome.toLowerCase() === myNameLow;
       const medal = item.position === 1 ? "🥇" : item.position === 2 ? "🥈" : item.position === 3 ? "🥉" : `#${item.position}`;
@@ -811,6 +912,14 @@ async function handlePerfilSubmit(e) {
   feedback.hidden = true;
 
   const newPin = $("perfil-new-pin").value.trim();
+  if (newPin && (newPin.length < 6 || !/[a-zA-Z]/.test(newPin) || !/\d/.test(newPin))) {
+    feedback.className = "form-error";
+    feedback.textContent = "❌ O novo PIN deve ser alfanumérico (mín. 6 caracteres, com letras e números).";
+    feedback.hidden = false;
+    $("perfil-new-pin").focus();
+    return;
+  }
+  feedback.className = "form-success";
   const payload = {
     rowIndex: state.bootstrap?.profile?.rowIndex || -1,
     nome: state.session.user.nome,
@@ -1413,8 +1522,14 @@ async function init() {
   registerSW();
   installDialogLightDismissFallback();
 
-  // Bind Login
+  // Bind Login + 2SV
   $("login-form").addEventListener("submit", handleLoginSubmit);
+  $("login-2sv-form").addEventListener("submit", handle2SVSubmit);
+  $("btn-2sv-back").addEventListener("click", () => {
+    state.pending2SV = null;
+    $("login-2sv-form").hidden = true;
+    $("login-form").hidden = false;
+  });
 
   // Bind Header
   $("btn-refresh-data").addEventListener("click", async () => {
