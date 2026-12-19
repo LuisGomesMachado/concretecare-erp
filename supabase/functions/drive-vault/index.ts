@@ -78,7 +78,7 @@ async function getGoogleDriveToken(): Promise<string> {
   const header = b64uStr(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const claim = b64uStr(JSON.stringify({
     iss: sa.client_email,
-    scope: "https://www.googleapis.com/auth/drive",
+    scope: "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/documents",
     aud: "https://oauth2.googleapis.com/token",
     iat: now,
     exp: now + 3600
@@ -329,6 +329,177 @@ serve(async (req: Request) => {
           "Cache-Control": "private, max-age=300"
         }
       });
+    }
+
+    if (action === "generate_proposal_pdf") {
+      if (!caller.employee) return jsonResp({ ok: false, error: "FORBIDDEN" }, 403);
+      const proposalId = String(body.proposalId || "").trim();
+      const templateOverride = String(body.templateName || "").trim();
+      if (!proposalId) return jsonResp({ ok: false, error: "MISSING_PROPOSAL_ID" }, 400);
+
+      const sbHeaders = { apikey: caller.serviceKey, Authorization: `Bearer ${caller.serviceKey}` };
+      const propResp = await fetch(
+        `${caller.supaUrl}/rest/v1/proposals?id=eq.${encodeURIComponent(proposalId)}&select=*,clients(name,nif,city),processes(process_code,name,city),quotes(tee_days,teo_days,concrete_pours_cnt,work_types(name))&limit=1`,
+        { headers: sbHeaders }
+      );
+      const propRows = await propResp.json();
+      const prop = propRows?.[0];
+      if (!prop) return jsonResp({ ok: false, error: "PROPOSAL_NOT_FOUND" }, 404);
+
+      const linesResp = await fetch(
+        `${caller.supaUrl}/rest/v1/proposal_lines?proposal_id=eq.${encodeURIComponent(proposalId)}&order=sort_order.asc`,
+        { headers: sbHeaders }
+      );
+      const lines = (await linesResp.json()) || [];
+
+      // Resolve Google Doc template from public.document_templates
+      const wtName = prop.quotes?.work_types?.name || "Tanking";
+      const desiredName = templateOverride || `TEMPLATE_DOC_${wtName}`;
+      const tplResp = await fetch(
+        `${caller.supaUrl}/rest/v1/document_templates?select=name,drive_file_id&name=ilike.TEMPLATE_DOC*`,
+        { headers: sbHeaders }
+      );
+      const tpls = (await tplResp.json()) || [];
+      const tpl = tpls.find((t: any) => String(t.name).toLowerCase() === desiredName.toLowerCase())
+        || tpls.find((t: any) => String(t.name).toLowerCase().includes(String(wtName).toLowerCase()))
+        || tpls[0];
+      if (!tpl?.drive_file_id) {
+        return jsonResp({ ok: false, error: "TEMPLATE_NOT_FOUND", desiredName }, 404);
+      }
+
+      const token = await getGoogleDriveToken();
+      const shortPc = String(prop.proposal_code || "PC").split(" - ")[0].trim();
+      const projName = prop.project_name || prop.processes?.name || prop.proposal_name || shortPc;
+      const folderName = `${prop.processes?.process_code || shortPc} - ${projName}`.replace(/[\/\\:*?"<>|]/g, " ").trim();
+      const targetFolder = await resolveFolderPath(token, "processes", [folderName, "Propostas"]);
+
+      // 1. Copy template Google Doc into target folder
+      const copyResp = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(tpl.drive_file_id)}/copy?supportsAllDrives=true&fields=id,name`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ name: `TMP_${shortPc}_${Date.now()}`, parents: [targetFolder.id] })
+        }
+      );
+      const tempDoc = await copyResp.json();
+      if (!copyResp.ok || !tempDoc.id) {
+        throw new Error(`Falha ao copiar template Google Doc (${tpl.name}): ${JSON.stringify(tempDoc)}`);
+      }
+
+      try {
+        const fmtEur = (n: number) =>
+          Number(n || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const todayPt = new Intl.DateTimeFormat("pt-PT", { timeZone: "Europe/Lisbon" }).format(new Date());
+
+        const linesText = lines.length
+          ? lines.map((l: any, idx: number) =>
+              `${idx + 1}. ${l.activity_name}${l.structural_element ? ` (${l.structural_element})` : ""} — ${Number(l.quantity || 0)} ${l.unit || "m2"} × € ${fmtEur(l.unit_pvp)} = € ${fmtEur(l.line_total || Number(l.quantity || 0) * Number(l.unit_pvp || 0))}`
+            ).join("\n")
+          : (prop.proposal_name || projName);
+
+        const firstLine = lines[0] || {};
+        const replacements: Record<string, string> = {
+          "{{PC_NUMBER}}": shortPc,
+          "{{DIRECTOR}}": String(body.directorName || "A/C Direção"),
+          "{{CLIENT_NAME}}": prop.clients?.name || "Cliente",
+          "{{PROJECT}}": projName,
+          "{{QUOTE_NAME}}": prop.proposal_name || projName,
+          "{{PROPOSAL_NAME}}": prop.proposal_name || projName,
+          "{{LOCALIDADE}}": prop.city || prop.processes?.city || prop.clients?.city || "-",
+          "{{DATE}}": todayPt,
+          "{{TEE}}": String(prop.quotes?.tee_days ?? "-"),
+          "{{TEO}}": String(prop.quotes?.teo_days ?? "-"),
+          "{{Betonagens}}": String(prop.quotes?.concrete_pours_cnt ?? prop.concrete_pours_cnt ?? "-"),
+          "{{OBSERVACOES}}": prop.notes || "",
+          "{{CONDICOES}}": prop.payment_terms_text || "Conforme condições acordadas.",
+          "{{ARTIGO}}": lines.length === 1 ? "1" : "1.." + Math.max(1, lines.length),
+          "{{REF}}": firstLine.activity_code || "400",
+          "{{DESC}}": linesText,
+          "{{UN}}": lines.length === 1 ? (firstLine.unit || "m2") : "Glb",
+          "{{QTD}}": lines.length === 1 ? String(firstLine.quantity || 1) : "1",
+          "{{PU}}": "€ " + fmtEur(lines.length === 1 ? firstLine.unit_pvp : prop.total_value),
+          "{{D_PERC}}": prop.discount_pct ? `${prop.discount_pct}%` : "-",
+          "{{TOTAL}}": "€ " + fmtEur(prop.total_value),
+          "{{TOTAL_FINAL}}": "€ " + fmtEur(prop.total_value)
+        };
+
+        const requests = Object.entries(replacements).map(([placeholder, value]) => ({
+          replaceAllText: {
+            containsText: { text: placeholder, matchCase: false },
+            replaceText: value
+          }
+        }));
+
+        // 2. Replace placeholders via Google Docs API
+        const batchResp = await fetch(
+          `https://docs.googleapis.com/v1/documents/${encodeURIComponent(tempDoc.id)}:batchUpdate`,
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ requests })
+          }
+        );
+        if (!batchResp.ok) {
+          throw new Error(`Google Docs API batchUpdate falhou: ${await batchResp.text()}`);
+        }
+
+        // 3. Export filled Google Doc as PDF
+        const pdfResp = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(tempDoc.id)}/export?mimeType=application/pdf`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (!pdfResp.ok) {
+          throw new Error(`Drive PDF export falhou: ${await pdfResp.text()}`);
+        }
+        const pdfBytes = new Uint8Array(await pdfResp.arrayBuffer());
+        const finalPdfName = `${shortPc} - ${projName.replace(/[\/\\:*?"<>|]/g, " ").trim()}.pdf`;
+
+        // 4. Upload final PDF into Process/Propostas folder
+        const uploaded = await uploadMultipartToDrive(token, targetFolder.id, finalPdfName, "application/pdf", pdfBytes);
+
+        // 5. Register in public.documents & link to proposals.pdf_document_id
+        const docResp = await fetch(`${caller.supaUrl}/rest/v1/documents`, {
+          method: "POST",
+          headers: { ...sbHeaders, "Content-Type": "application/json", Prefer: "return=representation" },
+          body: JSON.stringify([{
+            entity_type: "proposal",
+            entity_id: proposalId,
+            doc_category: "proposta_pdf",
+            file_name: finalPdfName,
+            mime_type: "application/pdf",
+            file_size_bytes: pdfBytes.byteLength,
+            storage_provider: "google_drive",
+            drive_file_id: uploaded.id,
+            drive_folder_id: targetFolder.id,
+            drive_web_view_url: uploaded.url,
+            uploaded_by_id: caller.employee.id
+          }])
+        });
+        const docs = await docResp.json();
+        const savedDoc = docs?.[0] || null;
+        if (savedDoc?.id) {
+          await fetch(`${caller.supaUrl}/rest/v1/proposals?id=eq.${encodeURIComponent(proposalId)}`, {
+            method: "PATCH",
+            headers: { ...sbHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ pdf_document_id: savedDoc.id })
+          });
+        }
+
+        return jsonResp({
+          ok: true,
+          templateUsed: tpl.name,
+          document: savedDoc,
+          driveFileId: uploaded.id,
+          driveUrl: uploaded.url
+        });
+      } finally {
+        // Delete temporary Google Doc copy
+        await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(tempDoc.id)}?supportsAllDrives=true`,
+          { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }
+        ).catch(() => {});
+      }
     }
 
     return jsonResp({ ok: false, error: "UNKNOWN_ACTION", action }, 400);

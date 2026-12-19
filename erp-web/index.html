@@ -1775,9 +1775,16 @@
         <label>Cláusula de Pagamento (texto na proposta)<textarea id="pb-pay-text" rows="2"></textarea></label>
       </div>
       <footer class="modal-foot" style="justify-content:space-between;flex-wrap:wrap;">
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button>
-          <button type="button" id="btn-pb-preview" class="btn-secondary">🖨️ Pré-visualizar PDF</button>
+          <select id="pb-tpl-sel" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;" title="Template Google Docs">
+            <option value="">Template Auto</option>
+            <option value="TEMPLATE_DOC_Tanking">Tanking</option>
+            <option value="TEMPLATE_DOC_Restore">Restore</option>
+            <option value="TEMPLATE_DOC_Seal">Seal</option>
+          </select>
+          <button type="button" id="btn-pb-drive-pdf" class="btn-dark" style="font-size:12px;">📄 Gerar PDF (Drive)</button>
+          <button type="button" id="btn-pb-preview" class="btn-secondary" style="font-size:12px;">🖨️ Pré-visualizar</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn-secondary" data-pb-save="em_estudo_comercial">💾 Guardar Rascunho</button>
