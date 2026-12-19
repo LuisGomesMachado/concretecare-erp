@@ -980,36 +980,159 @@
             </label>
           </div>
 
-          <h4 class="dlg-subhead">Entidades Envolvidas</h4>
-          <div class="grid-2">
-            <label class="field"><span>📥 Processo Enviado Por (Origem)</span>
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e5e7eb;padding-bottom:6px;margin-top:10px;">
+            <h4 class="dlg-subhead" style="margin:0;border:0;padding:0;">Entidades Envolvidas</h4>
+            <label style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;font-size:0.8rem;font-weight:700;color:#0d6efd;background:#e9ecef;padding:5px 10px;border-radius:6px;cursor:pointer;">
+              <input id="prj-is-particular" type="checkbox"> Processo Particular (Privado)
+            </label>
+          </div>
+
+          <div style="background:#f8f9fa;padding:10px 12px;border-radius:6px;border-left:4px solid #17a2b8;">
+            <label class="field"><span style="color:#0e7490;">📥 Processo Enviado Por (Origem):</span>
               <select id="prj-source">
                 <option value="">-- Selecione a Origem --</option>
-                <option value="cliente">Cliente / Empreiteiro Geral</option>
                 <option value="promotor">Promotor</option>
                 <option value="arquitetura">Arquitetura</option>
                 <option value="engenharia">Engenharia</option>
                 <option value="fiscalizacao">Fiscalização</option>
+                <option value="cliente">Cliente / Empreiteiro Geral</option>
                 <option value="Lindy AI (Email RFQ)">Lindy AI (Email RFQ)</option>
               </select>
             </label>
-            <label class="field"><span>Cliente / Empreiteiro Geral</span><select id="prj-client"></select></label>
           </div>
-          <div class="grid-2">
-            <label class="field"><span>Promotor / Dono de Obra</span><input id="prj-promoter" placeholder="Nome da entidade..."></label>
-            <label class="field"><span>Contacto Promotor</span><input id="prj-promoter-c" placeholder="Nome / telefone..."></label>
+
+          <!-- B2C: PROCESSO PARTICULAR -->
+          <div id="prj-b2c-container" hidden style="background:#f4f8fc;padding:14px;border-radius:6px;border:1px solid #cce5ff;">
+            <label class="field"><span style="color:#0056b3;">Contacto do Cliente Privado</span>
+              <div class="input-plus-row">
+                <input id="prj-particular-contact" list="dl-all-contacts" placeholder="Pesquisar contacto...">
+                <button type="button" class="btn-quick-cnt" data-quick-cnt="prj-particular-contact" data-quick-role="Particular" title="Adicionar Novo Contacto">+</button>
+              </div>
+            </label>
+            <small class="muted">(O CRM assumirá este contacto como Dono de Obra e Cliente na Proposta Comercial)</small>
           </div>
-          <div class="grid-2">
-            <label class="field"><span>Atelier Arquitetura</span><input id="prj-arch" placeholder="Atelier..."></label>
-            <label class="field"><span>Arquiteto Resp.</span><input id="prj-arch-c" placeholder="Arquiteto..."></label>
+
+          <!-- B2B: ENTIDADES ENVOLVIDAS -->
+          <div id="prj-b2b-container" class="stack">
+            <div class="grid-3">
+              <label class="field"><span>Promotor / Dono de Obra</span>
+                <div class="input-plus-row">
+                  <input id="prj-promoter" list="dl-all-clients" placeholder="Pesquisar..." data-ent-pair="prj-promoter-c">
+                  <button type="button" class="btn-quick-ent" data-quick-ent="prj-promoter" data-quick-cat="Dono Obra / Promotor" title="Adicionar Nova Entidade">+</button>
+                </div>
+              </label>
+              <label class="field"><span>Contacto Promotor</span>
+                <div class="input-plus-row">
+                  <input id="prj-promoter-c" list="dl-prj-promoter-c" placeholder="Contactos...">
+                  <datalist id="dl-prj-promoter-c"></datalist>
+                  <button type="button" class="btn-quick-cnt" data-quick-cnt="prj-promoter-c" data-quick-parent="prj-promoter" data-quick-role="Promotor" title="Adicionar Novo Contacto">+</button>
+                </div>
+              </label>
+              <label class="field"><span>Atelier Arquitetura</span>
+                <div class="input-plus-row">
+                  <input id="prj-arch" list="dl-all-clients" placeholder="Pesquisar..." data-ent-pair="prj-arch-c">
+                  <button type="button" class="btn-quick-ent" data-quick-ent="prj-arch" data-quick-cat="Atelier Arquitectura" title="Adicionar Nova Entidade">+</button>
+                </div>
+              </label>
+            </div>
+
+            <div class="grid-3">
+              <label class="field"><span>Arquiteto Resp.</span>
+                <div class="input-plus-row">
+                  <input id="prj-arch-c" list="dl-prj-arch-c" placeholder="Contactos...">
+                  <datalist id="dl-prj-arch-c"></datalist>
+                  <button type="button" class="btn-quick-cnt" data-quick-cnt="prj-arch-c" data-quick-parent="prj-arch" data-quick-role="Arquiteto" title="Adicionar Novo Contacto">+</button>
+                </div>
+              </label>
+              <label class="field"><span>Gabinete Engenharia</span>
+                <div class="input-plus-row">
+                  <input id="prj-eng" list="dl-all-clients" placeholder="Pesquisar..." data-ent-pair="prj-eng-c">
+                  <button type="button" class="btn-quick-ent" data-quick-ent="prj-eng" data-quick-cat="Gabinete Engenharia e Projeto" title="Adicionar Nova Entidade">+</button>
+                </div>
+              </label>
+              <label class="field"><span>Engenheiro Resp.</span>
+                <div class="input-plus-row">
+                  <input id="prj-eng-c" list="dl-prj-eng-c" placeholder="Contactos...">
+                  <datalist id="dl-prj-eng-c"></datalist>
+                  <button type="button" class="btn-quick-cnt" data-quick-cnt="prj-eng-c" data-quick-parent="prj-eng" data-quick-role="Engenheiro" title="Adicionar Novo Contacto">+</button>
+                </div>
+              </label>
+            </div>
+
+            <div class="grid-3">
+              <label class="field"><span>Empresa Fiscalização</span>
+                <div class="input-plus-row">
+                  <input id="prj-sup" list="dl-all-clients" placeholder="Pesquisar..." data-ent-pair="prj-sup-c">
+                  <button type="button" class="btn-quick-ent" data-quick-ent="prj-sup" data-quick-cat="Fiscalização" title="Adicionar Nova Entidade">+</button>
+                </div>
+              </label>
+              <label class="field"><span>Engenheiro Fiscal</span>
+                <div class="input-plus-row">
+                  <input id="prj-sup-c" list="dl-prj-sup-c" placeholder="Contactos...">
+                  <datalist id="dl-prj-sup-c"></datalist>
+                  <button type="button" class="btn-quick-cnt" data-quick-cnt="prj-sup-c" data-quick-parent="prj-sup" data-quick-role="Fiscal" title="Adicionar Novo Contacto">+</button>
+                </div>
+              </label>
+              <label class="field"><span>Notas / Observações</span>
+                <input id="prj-notes" placeholder="Observações do processo...">
+              </label>
+            </div>
+
+            <h4 class="dlg-subhead">Estado da Empreitada</h4>
+            <label style="display:inline-flex;flex-direction:row;align-items:center;gap:8px;font-size:0.88rem;font-weight:700;color:#1f2937;cursor:pointer;">
+              <input id="prj-is-adjudicada" type="checkbox" style="width:17px;height:17px;">
+              Obra já adjudicada a um Empreiteiro Geral?
+            </label>
+
+            <div id="prj-adjudicada-fields" hidden style="background:#f9fafb;padding:14px;border-radius:6px;border:1px solid #d1d5db;">
+              <div class="grid-3">
+                <label class="field"><span>Empreiteiro Geral (Cliente)</span>
+                  <div class="input-plus-row">
+                    <input id="prj-client-name" list="dl-all-clients" placeholder="Pesquisar..." data-ent-pair="prj-dir,prj-enc">
+                    <button type="button" class="btn-quick-ent" data-quick-ent="prj-client-name" data-quick-cat="Construtora" title="Adicionar Nova Entidade">+</button>
+                  </div>
+                </label>
+                <label class="field"><span>Diretor de Obra</span>
+                  <div class="input-plus-row">
+                    <input id="prj-dir" list="dl-prj-dir" placeholder="Contactos...">
+                    <datalist id="dl-prj-dir"></datalist>
+                    <button type="button" class="btn-quick-cnt" data-quick-cnt="prj-dir" data-quick-parent="prj-client-name" data-quick-role="Diretor de Obra" title="Adicionar Novo Contacto">+</button>
+                  </div>
+                </label>
+                <label class="field"><span>Encarregado</span>
+                  <div class="input-plus-row">
+                    <input id="prj-enc" list="dl-prj-enc" placeholder="Contactos...">
+                    <datalist id="dl-prj-enc"></datalist>
+                    <button type="button" class="btn-quick-cnt" data-quick-cnt="prj-enc" data-quick-parent="prj-client-name" data-quick-role="Encarregado" title="Adicionar Novo Contacto">+</button>
+                  </div>
+                </label>
+              </div>
+            </div>
           </div>
-          <div class="grid-2">
-            <label class="field"><span>Gabinete Engenharia</span><input id="prj-eng" placeholder="Gabinete..."></label>
-            <label class="field"><span>Engenheiro Resp.</span><input id="prj-eng-c" placeholder="Engenheiro..."></label>
-          </div>
-          <div class="grid-2">
-            <label class="field"><span>Fiscalização</span><input id="prj-sup" placeholder="Entidade fiscalizadora..."></label>
-            <label class="field"><span>Notas / Observações</span><input id="prj-notes" placeholder="Observações do processo..."></label>
+
+          <datalist id="dl-all-clients"></datalist>
+          <datalist id="dl-all-contacts"></datalist>
+
+          <!-- CONTROLO DE ACESSOS AO PORTAL & TIMELINE -->
+          <div class="portal-acl-box">
+            <div class="portal-acl-head">
+              <div>
+                <h4><span class="material-symbols-outlined" style="color:#0284c7;font-size:20px;">admin_panel_settings</span> Controlo de Acessos ao Portal &amp; Timeline (Entidades do Processo)</h4>
+                <p>Todas as entidades associadas ao processo têm acesso ativo por defeito. Pode restringir entidades específicas ou alternar entre <strong>Acesso Completo (€)</strong> e <strong>Apenas Técnico (Cronograma &amp; Fotos)</strong>.</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <button type="button" id="btn-acl-refresh" class="btn-secondary" style="font-size:12px;padding:6px 10px;"><span class="material-symbols-outlined" style="font-size:15px;">sync</span> Atualizar Lista</button>
+                <button type="button" id="btn-acl-save" class="btn-primary" style="font-size:12px;padding:6px 12px;background:#0284c7;"><span class="material-symbols-outlined" style="font-size:15px;">verified_user</span> Guardar Acessos</button>
+              </div>
+            </div>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead><tr><th>Entidade / Contacto</th><th>Papel no Processo</th><th>Acesso ao Portal</th><th>Nível de Visibilidade</th><th>Link Direto</th></tr></thead>
+                <tbody id="prj-portal-acl-tbody">
+                  <tr><td colspan="5" class="muted">Preencha ou carregue um processo para gerir as permissões de acesso ao Portal.</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 

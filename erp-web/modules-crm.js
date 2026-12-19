@@ -64,21 +64,25 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     guides: [],
     zones: [],
     paymentTerms: [],
+    portalGrants: [],
+    quickEntTarget: null,
+    quickCntTarget: null,
     activePipeTab: "comercial",
     groupedPipe: [],
     loaded: false
   };
 
   async function loadCrmData() {
-    const [clRes, cnRes, prRes, qRes, propRes, gdRes, zRes, ptRes] = await Promise.all([
+    const [clRes, cnRes, prRes, qRes, propRes, gdRes, zRes, ptRes, aclRes] = await Promise.all([
       supabase.from("clients").select("id,client_code,internal_number,name,client_class,rating,categories,nif,address,postal_code,city,email,phone,linkedin_url,billing_close_day,payment_due_days,default_payment_terms").order("internal_number", { ascending: true, nullsFirst: false }).order("name"),
       supabase.from("contacts").select("id,contact_code,client_id,salutation,full_name,job_role,email,phone,linkedin_url,rating,clients(name)").order("full_name"),
-      supabase.from("processes").select("id,process_code,client_id,name,country,district,zone_id,city,address,phase,kanban_status,priority,source,is_urgent,is_suspended,promoter_name,promoter_contact,architecture_firm,architect_name,engineering_firm,engineer_name,supervision_firm,notes,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
+      supabase.from("processes").select("id,process_code,client_id,primary_contact_id,site_manager_contact_id,name,country,district,zone_id,city,address,phase,kanban_status,priority,source,is_urgent,is_suspended,promoter_name,promoter_contact,architecture_firm,architect_name,engineering_firm,engineer_name,supervision_firm,supervisor_name,notes,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
       supabase.from("quotes").select("id,quote_code,process_id,quote_name,status,total_pvp,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(350),
       supabase.from("proposals").select("id,proposal_code,process_id,proposal_name,status,kanban_stage,total_value,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(400),
       supabase.from("transport_guides").select("id,guide_code,status,dispatched_at,dispatched_by_name,received_by_name,origin:locations!transport_guides_origin_location_id_fkey(name),dest:locations!transport_guides_destination_location_id_fkey(name)").order("dispatched_at", { ascending: false }).limit(150),
       supabase.from("zones").select("id,name").order("name"),
-      supabase.from("payment_terms").select("id,code,short_label").order("code")
+      supabase.from("payment_terms").select("id,code,short_label").order("code"),
+      supabase.from("portal_access_grants").select("id,process_id,contact_id,entity_role,can_access,can_view_financials").limit(1000)
     ]);
 
     mod.clients = clRes.data || [];
@@ -89,7 +93,9 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     mod.guides = gdRes.data || [];
     mod.zones = zRes.data || [];
     mod.paymentTerms = ptRes.data || [];
+    mod.portalGrants = aclRes.data || [];
     mod.loaded = true;
+    populateGlobalDatalists();
 
     renderDashboard();
     renderClients();
@@ -624,6 +630,191 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
   $("pipeline-search")?.addEventListener("input", renderPipeline);
   $("guides-search")?.addEventListener("input", renderGuides);
 
+  function populateGlobalDatalists() {
+    const dlCli = $("dl-all-clients");
+    if (dlCli) dlCli.innerHTML = mod.clients.map((c) => `<option value="${esc(c.name)}"></option>`).join("");
+    const dlCnt = $("dl-all-contacts");
+    if (dlCnt) dlCnt.innerHTML = mod.contacts.map((c) => `<option value="${esc(c.full_name)}"></option>`).join("");
+  }
+
+  function refreshPairedContactDatalist(companyName, targetIdsCsv) {
+    const cli = mod.clients.find((c) => normKey(c.name) === normKey(companyName));
+    const list = cli ? mod.contacts.filter((cn) => cn.client_id === cli.id) : mod.contacts;
+    const opts = list.map((cn) => `<option value="${esc(cn.full_name)}"></option>`).join("");
+    for (const tid of String(targetIdsCsv || "").split(",")) {
+      const dl = $(`dl-${tid.trim()}`);
+      if (dl) dl.innerHTML = opts;
+    }
+  }
+
+  function syncProcessToggles() {
+    const isPart = Boolean($("prj-is-particular")?.checked);
+    if ($("prj-b2c-container")) $("prj-b2c-container").hidden = !isPart;
+    if ($("prj-b2b-container")) $("prj-b2b-container").hidden = isPart;
+    const isAdj = Boolean($("prj-is-adjudicada")?.checked);
+    if ($("prj-adjudicada-fields")) $("prj-adjudicada-fields").hidden = !isAdj;
+  }
+
+  $("prj-is-particular")?.addEventListener("change", () => { syncProcessToggles(); renderPortalAclPanel(); });
+  $("prj-is-adjudicada")?.addEventListener("change", () => { syncProcessToggles(); renderPortalAclPanel(); });
+
+  document.querySelectorAll("[data-ent-pair]").forEach((inp) => {
+    const sync = () => refreshPairedContactDatalist(inp.value, inp.dataset.entPair);
+    inp.addEventListener("input", sync);
+    inp.addEventListener("change", () => { sync(); renderPortalAclPanel(); });
+  });
+
+  // Inline Green + (Quick Create Company) & Blue + (Quick Create Contact)
+  document.addEventListener("click", (e) => {
+    const qEnt = e.target.closest("[data-quick-ent]");
+    if (qEnt) {
+      mod.quickEntTarget = qEnt.dataset.quickEnt;
+      $("dlg-nc-title").textContent = "Nova Entidade (Rápida)";
+      $("form-new-client").reset();
+      $("nc-id").value = "";
+      const cat = normKey(qEnt.dataset.quickCat || "");
+      document.querySelectorAll(".nc-cat-cb").forEach((cb) => {
+        cb.checked = Boolean(cat && normKey(cb.value) === cat);
+      });
+      fillPayTermsSelect("");
+      $("nc-badge-proc").hidden = true;
+      $("nc-badge-cont").hidden = true;
+      switchCliTab("detalhes");
+      dlgClient.showModal();
+      return;
+    }
+
+    const qCnt = e.target.closest("[data-quick-cnt]");
+    if (qCnt) {
+      mod.quickCntTarget = qCnt.dataset.quickCnt;
+      const parentName = qCnt.dataset.quickParent ? ($(qCnt.dataset.quickParent)?.value || "") : "";
+      const parentCli = mod.clients.find((c) => normKey(c.name) === normKey(parentName));
+      fillClientSelect("cnt-client", parentCli?.id || "");
+      $("dlg-cnt-title").textContent = "Adicionar Novo Contacto";
+      $("form-contact").reset();
+      $("cnt-id").value = "";
+      if (parentCli?.id) $("cnt-client").value = parentCli.id;
+      if (qCnt.dataset.quickRole) $("cnt-role").value = qCnt.dataset.quickRole;
+      $("dlg-contact").showModal();
+      return;
+    }
+
+    const copyBtn = e.target.closest("[data-copy-portal-link]");
+    if (copyBtn) {
+      navigator.clipboard?.writeText(copyBtn.dataset.copyPortalLink).then(() => {
+        copyBtn.textContent = "✓ Copiado";
+        setTimeout(() => { copyBtn.textContent = "🔗 Link"; }, 1400);
+      });
+    }
+  });
+
+  function collectProcessStakeholders() {
+    const rows = [];
+    const seen = new Set();
+    const add = (role, entityName, contactName) => {
+      const eName = String(entityName || "").trim();
+      const cName = String(contactName || "").trim();
+      if (!eName && !cName) return;
+      const cli = mod.clients.find((c) => normKey(c.name) === normKey(eName));
+      const cnt = mod.contacts.find((c) => normKey(c.full_name) === normKey(cName))
+        || (cli ? mod.contacts.find((c) => c.client_id === cli.id) : null);
+      const key = `${role}:${cnt?.id || cName}:${cli?.id || eName}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      rows.push({
+        role,
+        entityName: cli?.name || eName || "Particular",
+        nif: cli?.nif || "",
+        email: cnt?.email || cli?.email || "",
+        contactId: cnt?.id || null,
+        contactName: cnt?.full_name || cName || "Sem contacto específico"
+      });
+    };
+
+    if ($("prj-is-particular")?.checked) {
+      add("cliente", "Cliente Particular", $("prj-particular-contact")?.value);
+    } else {
+      if ($("prj-is-adjudicada")?.checked) {
+        add("cliente", $("prj-client-name")?.value, $("prj-dir")?.value);
+        if ($("prj-enc")?.value?.trim()) add("cliente", $("prj-client-name")?.value, $("prj-enc")?.value);
+      }
+      add("promotor", $("prj-promoter")?.value, $("prj-promoter-c")?.value);
+      add("arquitetura", $("prj-arch")?.value, $("prj-arch-c")?.value);
+      add("engenharia", $("prj-eng")?.value, $("prj-eng-c")?.value);
+      add("fiscalizacao", $("prj-sup")?.value, $("prj-sup-c")?.value);
+    }
+    return rows;
+  }
+
+  function renderPortalAclPanel() {
+    const tbody = $("prj-portal-acl-tbody");
+    if (!tbody) return;
+    const pid = $("prj-id")?.value?.trim() || "";
+    const proc = mod.processes.find((p) => p.id === pid);
+    const prjCode = proc?.process_code || "NOVO";
+    const items = collectProcessStakeholders();
+    const grantsByContact = new Map(
+      mod.portalGrants.filter((g) => g.process_id === pid).map((g) => [g.contact_id, g])
+    );
+
+    const roleLabel = {
+      cliente: "Empreiteiro Geral",
+      promotor: "Promotor",
+      arquitetura: "Arquitetura",
+      engenharia: "Engenharia",
+      fiscalizacao: "Fiscalização"
+    };
+
+    tbody.innerHTML = items.map((it) => {
+      const grant = it.contactId ? grantsByContact.get(it.contactId) : null;
+      const canAccess = grant ? grant.can_access : true;
+      const canFin = grant ? grant.can_view_financials : true;
+      const portalUrl = `${window.location.origin}/?portal=${encodeURIComponent(prjCode)}`;
+      return `<tr data-acl-contact="${it.contactId || ""}" data-acl-role="${it.role}">
+        <th>
+          <div style="font-weight:800;color:#0f172a;">${esc(it.entityName)}</div>
+          <div class="muted" style="font-size:11px;font-weight:400;">${esc(it.contactName)}${it.nif ? ` • NIF: ${esc(it.nif)}` : ""}${it.email ? ` • ${esc(it.email)}` : ""}</div>
+        </th>
+        <td><span class="badge badge-neutral">${roleLabel[it.role] || it.role}</span></td>
+        <td>
+          <label style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;cursor:pointer;font-weight:700;color:${canAccess ? "#15803d" : "#b91c1c"};">
+            <input type="checkbox" class="acl-access-cb" ${canAccess ? "checked" : ""} ${it.contactId ? "" : "disabled"}>
+            ${canAccess ? "Autorizado" : "Bloqueado"}
+          </label>
+        </td>
+        <td>
+          <select class="acl-fin-sel" style="padding:4px 8px;font-size:12px;" ${it.contactId ? "" : "disabled"}>
+            <option value="true" ${canFin ? "selected" : ""}>💼 Completo (€)</option>
+            <option value="false" ${!canFin ? "selected" : ""}>🏗️ Apenas Técnico</option>
+          </select>
+        </td>
+        <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-copy-portal-link="${esc(portalUrl)}">🔗 Link</button></td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="5" class="muted">Adicione entidades/contactos acima e clique em "Atualizar Lista".</td></tr>`;
+  }
+
+  $("btn-acl-refresh")?.addEventListener("click", renderPortalAclPanel);
+  $("btn-acl-save")?.addEventListener("click", async () => {
+    const pid = $("prj-id")?.value?.trim();
+    if (!pid) { alert("Guarde primeiro o Processo antes de gravar as permissões do Portal."); return; }
+    const rows = Array.from(document.querySelectorAll("#prj-portal-acl-tbody tr[data-acl-contact]"))
+      .filter((tr) => tr.dataset.aclContact)
+      .map((tr) => ({
+        process_id: pid,
+        contact_id: tr.dataset.aclContact,
+        entity_role: tr.dataset.aclRole || "cliente",
+        can_access: tr.querySelector(".acl-access-cb")?.checked ?? true,
+        can_view_financials: tr.querySelector(".acl-fin-sel")?.value === "true",
+        granted_by: coreState.employee?.id || null
+      }));
+    if (!rows.length) { alert("Nenhum contacto registado encontrado nesta lista para guardar."); return; }
+    const { error } = await supabase.from("portal_access_grants").upsert(rows, { onConflict: "process_id,contact_id" });
+    if (error) { alert("Erro ao guardar acessos: " + error.message); return; }
+    await loadCrmData();
+    renderPortalAclPanel();
+    alert(`✓ ${rows.length} acesso(s) ao Portal guardados com sucesso!`);
+  });
+
   // Helper: Modal tab switchers for Entidade & Processo
   function switchCliTab(tab) {
     ["detalhes", "processos", "contactos"].forEach((t) => {
@@ -712,9 +903,17 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       ? await supabase.from("clients").update(payload).eq("id", editId)
       : await supabase.from("clients").insert([{ client_code: `CLI-${Date.now().toString().slice(-6)}`, ...payload }]);
     if (error) { alert("Erro ao guardar entidade: " + error.message); return; }
+    const savedName = payload.name;
     e.target.reset();
     dlgClient.close();
     await loadCrmData();
+    if (mod.quickEntTarget && $(mod.quickEntTarget)) {
+      const targetEl = $(mod.quickEntTarget);
+      targetEl.value = savedName;
+      if (targetEl.dataset.entPair) refreshPairedContactDatalist(savedName, targetEl.dataset.entPair);
+      mod.quickEntTarget = null;
+      renderPortalAclPanel();
+    }
   });
 
   // Edit/Delete client, contact, process + Confirm receipt of a transport guide
@@ -810,7 +1009,6 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     if (editPrj) {
       const p = mod.processes.find((x) => x.id === editPrj.dataset.editProcess);
       if (!p) return;
-      fillClientSelect("prj-client", p.client_id);
       fillZoneSelect(p.zone_id);
       $("dlg-prj-title").textContent = `Editar Processo (${p.process_code})`;
       $("prj-id").value = p.id;
@@ -831,7 +1029,20 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       $("prj-eng").value = p.engineering_firm || "";
       $("prj-eng-c").value = p.engineer_name || "";
       $("prj-sup").value = p.supervision_firm || "";
+      $("prj-sup-c").value = p.supervisor_name || "";
       $("prj-notes").value = p.notes || "";
+
+      const primaryCnt = mod.contacts.find((c) => c.id === p.primary_contact_id);
+      const siteMgrCnt = mod.contacts.find((c) => c.id === p.site_manager_contact_id);
+      const isPart = !p.client_id && Boolean(primaryCnt) && !p.promoter_name && !p.architecture_firm;
+      $("prj-is-particular").checked = isPart;
+      $("prj-particular-contact").value = isPart ? (primaryCnt?.full_name || "") : "";
+      $("prj-is-adjudicada").checked = Boolean(p.client_id);
+      $("prj-client-name").value = p.clients?.name || "";
+      $("prj-dir").value = !isPart ? (primaryCnt?.full_name || "") : "";
+      $("prj-enc").value = siteMgrCnt?.full_name || "";
+      syncProcessToggles();
+      document.querySelectorAll("[data-ent-pair]").forEach((inp) => refreshPairedContactDatalist(inp.value, inp.dataset.entPair));
 
       const assocOrcs = mod.quotes.filter((q) => q.process_id === p.id);
       const assocProps = mod.proposals.filter((pr) => pr.process_id === p.id);
@@ -852,6 +1063,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
         <td><strong>${fmtEur(pr.total_value)}</strong></td>
       </tr>`).join("") || `<tr><td colspan="4" class="muted">Sem propostas associadas.</td></tr>`;
 
+      renderPortalAclPanel();
       switchPrjTab("detalhes");
       $("dlg-process").showModal();
       return;
@@ -914,21 +1126,31 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       ? await supabase.from("contacts").update(payload).eq("id", editId)
       : await supabase.from("contacts").insert([{ contact_code: `CNT-${Date.now().toString().slice(-6)}`, ...payload }]);
     if (error) { alert("Erro ao guardar contacto: " + error.message); return; }
+    const savedContactName = payload.full_name;
     $("dlg-contact").close();
     await loadCrmData();
+    if (mod.quickCntTarget && $(mod.quickCntTarget)) {
+      $(mod.quickCntTarget).value = savedContactName;
+      mod.quickCntTarget = null;
+      renderPortalAclPanel();
+    }
   });
 
   $("btn-new-process")?.addEventListener("click", () => {
-    fillClientSelect("prj-client");
     fillZoneSelect("");
     $("dlg-prj-title").textContent = "Criar Novo Processo";
     $("form-process").reset();
     $("prj-id").value = "";
     $("prj-country").value = "Portugal";
+    $("prj-is-particular").checked = false;
+    $("prj-is-adjudicada").checked = false;
+    syncProcessToggles();
+    document.querySelectorAll("[data-ent-pair]").forEach((inp) => refreshPairedContactDatalist("", inp.dataset.entPair));
     $("prj-badge-orc").hidden = true;
     $("prj-badge-prop").hidden = true;
     $("prj-assoc-orc-tbody").innerHTML = `<tr><td colspan="4" class="muted">Sem orçamentos associados.</td></tr>`;
     $("prj-assoc-prop-tbody").innerHTML = `<tr><td colspan="4" class="muted">Sem propostas associadas.</td></tr>`;
+    renderPortalAclPanel();
     switchPrjTab("detalhes");
     $("dlg-process").showModal();
   });
@@ -936,9 +1158,22 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
   $("form-process")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const editId = $("prj-id").value.trim();
+    const isPart = Boolean($("prj-is-particular")?.checked);
+    const isAdj = Boolean($("prj-is-adjudicada")?.checked);
+    const empCli = isAdj && !isPart
+      ? mod.clients.find((c) => normKey(c.name) === normKey($("prj-client-name")?.value))
+      : null;
+    const primaryCntName = isPart ? $("prj-particular-contact")?.value : (isAdj ? $("prj-dir")?.value : "");
+    const primaryCnt = mod.contacts.find((c) => normKey(c.full_name) === normKey(primaryCntName));
+    const siteMgrCnt = isAdj && !isPart
+      ? mod.contacts.find((c) => normKey(c.full_name) === normKey($("prj-enc")?.value))
+      : null;
+
     const payload = {
       name: $("prj-name").value.trim(),
-      client_id: $("prj-client").value || null,
+      client_id: empCli?.id || null,
+      primary_contact_id: primaryCnt?.id || null,
+      site_manager_contact_id: siteMgrCnt?.id || null,
       country: $("prj-country").value.trim() || "Portugal",
       zone_id: $("prj-zone").value || null,
       district: $("prj-district").value.trim() || null,
@@ -949,13 +1184,14 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       is_urgent: $("prj-urgent").checked,
       is_suspended: $("prj-suspended").checked,
       source: $("prj-source").value || null,
-      promoter_name: $("prj-promoter").value.trim() || null,
-      promoter_contact: $("prj-promoter-c").value.trim() || null,
-      architecture_firm: $("prj-arch").value.trim() || null,
-      architect_name: $("prj-arch-c").value.trim() || null,
-      engineering_firm: $("prj-eng").value.trim() || null,
-      engineer_name: $("prj-eng-c").value.trim() || null,
-      supervision_firm: $("prj-sup").value.trim() || null,
+      promoter_name: isPart ? (primaryCntName || null) : ($("prj-promoter").value.trim() || null),
+      promoter_contact: isPart ? null : ($("prj-promoter-c").value.trim() || null),
+      architecture_firm: isPart ? null : ($("prj-arch").value.trim() || null),
+      architect_name: isPart ? null : ($("prj-arch-c").value.trim() || null),
+      engineering_firm: isPart ? null : ($("prj-eng").value.trim() || null),
+      engineer_name: isPart ? null : ($("prj-eng-c").value.trim() || null),
+      supervision_firm: isPart ? null : ($("prj-sup").value.trim() || null),
+      supervisor_name: isPart ? null : ($("prj-sup-c").value.trim() || null),
       notes: $("prj-notes").value.trim() || null
     };
     const { error } = editId
