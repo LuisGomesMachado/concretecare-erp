@@ -34,7 +34,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     const [clRes, cnRes, prRes, propRes, gdRes] = await Promise.all([
       supabase.from("clients").select("id,client_code,internal_number,name,client_class,rating,categories,nif,city,email,phone,default_payment_terms").order("internal_number", { ascending: true, nullsFirst: false }).order("name"),
       supabase.from("contacts").select("id,contact_code,client_id,full_name,job_role,email,phone,rating,clients(name)").order("full_name"),
-      supabase.from("processes").select("id,process_code,client_id,name,phase,priority,city,is_urgent,clients(name),zones(name)").order("process_code", { ascending: false }),
+      supabase.from("processes").select("id,process_code,client_id,name,phase,priority,city,is_urgent,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
       supabase.from("proposals").select("id,proposal_code,proposal_name,status,total_value,updated_at,processes(process_code,name,clients(name))").order("updated_at", { ascending: false }).limit(350),
       supabase.from("transport_guides").select("id,guide_code,status,dispatched_at,dispatched_by_name,received_by_name,origin:locations!transport_guides_origin_location_id_fkey(name),dest:locations!transport_guides_destination_location_id_fkey(name)").order("dispatched_at", { ascending: false }).limit(150)
     ]);
@@ -92,10 +92,10 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
         : `<span class="muted">-</span>`;
       const cats = Array.isArray(c.categories) && c.categories.length ? esc(c.categories.join(", ")) : `<span class="muted">-</span>`;
       return `<tr>
-        <th>${cod}</th>
+        <th data-value="${c.internal_number ?? 999999}">${cod}</th>
         <td data-label="Empresa"><strong>${esc(c.name)}</strong></td>
         <td data-label="Classe">${classeHtml}</td>
-        <td data-label="Ranking">${starsHtml}</td>
+        <td data-label="Ranking" data-value="${ratingNum}">${starsHtml}</td>
         <td data-label="Categorias">${cats}</td>
         <td data-label="NIF">${esc(c.nif || "")}</td>
         <td data-label="Telefone">${esc(c.phone || "")}</td>
@@ -117,7 +117,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
         <th>${esc(c.full_name)}</th>
         <td data-label="Cargo">${esc(c.job_role || "-")}</td>
         <td data-label="Empresa">${esc(c.clients?.name || "-")}</td>
-        <td data-label="Ranking">${stars}</td>
+        <td data-label="Ranking" data-value="${rNum}">${stars}</td>
         <td data-label="Telemóvel">${esc(c.phone || "")}</td>
         <td data-label="Ações">
           <button type="button" class="icon-action icon-edit" data-edit-contact="${c.id}" title="Editar"><span class="material-symbols-outlined">edit</span></button>
@@ -131,12 +131,13 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     const q = ($("processes-search")?.value || "").trim().toLowerCase();
     const rows = mod.processes.filter((p) => !q || `${p.process_code} ${p.name} ${p.clients?.name || ""} ${p.city || ""}`.toLowerCase().includes(q));
     const phaseLabel = { em_projeto: "Em projeto", em_obra: "Em obra", concluido: "Concluído", cancelado: "Cancelado" };
+    const prioOrder = { P0: 0, P1: 1, P2: 2, P3: 3 };
     $("processes-tbody").innerHTML = rows.map((p) => `<tr>
-      <th><strong>${esc(p.name)}</strong> <small class="muted">(${esc(p.process_code)})</small>${p.is_urgent ? ' <span class="badge badge-danger">Urgente</span>' : ""}</th>
+      <th data-value="${esc(p.name)}"><strong>${esc(p.name)}</strong> <small class="muted">(${esc(p.process_code)})</small>${p.is_urgent ? ' <span class="badge badge-danger">Urgente</span>' : ""}</th>
       <td data-label="Enviado Por">${esc(p.clients?.name || "-")}</td>
       <td data-label="Fase"><span class="badge ${p.phase === "em_obra" ? "badge-warn" : p.phase === "concluido" ? "badge-ok" : "badge-neutral"}">${esc(phaseLabel[p.phase] || p.phase)}</span></td>
       <td data-label="Local">${esc(p.city || p.zones?.name || "-")}</td>
-      <td data-label="Prioridade"><span class="badge ${p.priority === "P0" ? "badge-danger" : p.priority === "P1" ? "badge-warn" : "badge-neutral"}">${esc(p.priority)}</span></td>
+      <td data-label="Prioridade" data-value="${prioOrder[p.priority] ?? 9}"><span class="badge ${p.priority === "P0" ? "badge-danger" : p.priority === "P1" ? "badge-warn" : "badge-neutral"}">${esc(p.priority)}</span></td>
       <td data-label="Ações">
         <button type="button" class="icon-action icon-edit" data-edit-process="${p.id}" title="Editar"><span class="material-symbols-outlined">edit</span></button>
         <button type="button" class="icon-action icon-del" data-del-process="${p.id}" title="Apagar"><span class="material-symbols-outlined">delete</span></button>
@@ -387,6 +388,54 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     $("dlg-process").close();
     await loadCrmData();
   });
+
+  // Accessible Sortable Tables (modern-web-guidance: sortable-table)
+  const collator = new Intl.Collator("pt-PT", { numeric: true, sensitivity: "base" });
+  const sortStatusEl = $("table-sort-status");
+
+  function attachSortableTable(tableEl) {
+    if (!tableEl) return;
+    const sortBy = (button) => {
+      const th = button.closest("th");
+      const tbody = tableEl.tBodies[0];
+      if (!th || !tbody) return;
+      const direction = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+      for (const h of tableEl.tHead.rows[0].cells) h.removeAttribute("aria-sort");
+      th.setAttribute("aria-sort", direction);
+
+      const colIdx = th.cellIndex;
+      const isNum = th.dataset.type === "number";
+      const factor = direction === "ascending" ? 1 : -1;
+      const keyed = [...tbody.rows].map((row) => {
+        const cell = row.cells[colIdx];
+        const raw = cell?.dataset.value ?? cell?.textContent.trim() ?? "";
+        return { row, val: isNum ? Number(raw) : raw };
+      });
+      keyed.sort((a, b) => factor * (isNum ? (a.val - b.val) : collator.compare(a.val, b.val)));
+
+      // Move existing <tr> nodes in place (preserves focus & DOM identity)
+      for (const item of keyed) {
+        if (typeof tbody.moveBefore === "function") tbody.moveBefore(item.row, null);
+        else tbody.appendChild(item.row);
+      }
+      if (sortStatusEl) {
+        sortStatusEl.textContent = `Ordenado por ${button.textContent.trim()}, ${direction}, ${keyed.length} linhas`;
+      }
+    };
+
+    tableEl.addEventListener("command", (event) => {
+      if (event.command === "--sort") sortBy(event.source);
+    });
+    if (!("commandForElement" in HTMLButtonElement.prototype)) {
+      for (const btn of tableEl.tHead.querySelectorAll('button[command="--sort"]')) {
+        btn.addEventListener("click", () => sortBy(btn));
+      }
+    }
+  }
+
+  attachSortableTable($("tbl-clients"));
+  attachSortableTable($("tbl-contacts"));
+  attachSortableTable($("tbl-processes"));
 
   return { loadCrmData, renderDashboard };
 }
