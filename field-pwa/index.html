@@ -297,25 +297,19 @@
               <span class="kpi-label">Qualidade</span>
               <strong id="kpi-qual" class="kpi-value">N/A</strong>
             </div>
-            <div class="kpi-card kpi-slate kpi-wide">
+            <div class="kpi-card kpi-slate">
               <span class="kpi-label">Fiabilidade</span>
               <strong id="kpi-fiab" class="kpi-value">N/A</strong>
             </div>
+            <button type="button" id="btn-toggle-leaderboard" class="kpi-card kpi-gold kpi-btn" aria-expanded="false" aria-controls="team-rank-drawer">
+              <span class="kpi-label">🏆 Ranking Equipa</span>
+              <strong id="team-rank-my-pos" class="kpi-value">—</strong>
+              <span id="team-rank-podium" class="kpi-sub"></span>
+            </button>
           </div>
 
-          <!-- TEAM RANKING BANNER (MATCHING PERSONAL RANK STYLE) -->
-          <div class="team-rank-banner">
-            <div class="team-rank-banner-head">
-              <div>
-                <span class="kpi-label">🏆 Ranking da Equipa</span>
-                <strong id="team-rank-my-pos" class="team-rank-pos">—</strong>
-              </div>
-              <span id="team-rank-podium" class="team-rank-podium"></span>
-            </div>
-            <details class="team-rank-details">
-              <summary>Ver classificação completa</summary>
-              <div id="perfil-leaderboard" style="margin-top:0.65rem;"></div>
-            </details>
+          <div id="team-rank-drawer" class="team-rank-drawer" hidden>
+            <div id="perfil-leaderboard"></div>
           </div>
         </div>
 
@@ -500,10 +494,10 @@
                   <label for="perfil-calca">Calças</label>
                   <select id="perfil-calca" name="tamanhoCalca">
                     <option value="">—</option>
-                    <option value="XS">XS</option><option value="S">S</option>
-                    <option value="M">M</option><option value="L">L</option>
-                    <option value="XL">XL</option><option value="XXL">XXL</option>
-                    <option value="3XL">3XL</option>
+                    <option value="2XS">2XS</option><option value="XS">XS</option>
+                    <option value="S">S</option><option value="M">M</option>
+                    <option value="L">L</option><option value="XL">XL</option>
+                    <option value="XXL">XXL</option><option value="3XL">3XL</option>
                   </select>
                 </div>
               </div>

@@ -630,46 +630,27 @@ textarea:user-invalid {
 .kpi-slate { border-inline-start: 4px solid var(--brand-dark); }
 .kpi-slate .kpi-value { color: var(--brand-dark); }
 
-/* Team Ranking Banner (matching personal rank KPI style) */
-.team-rank-banner {
-  margin-top: 0.75rem;
+.kpi-btn {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
   background: #fffbeb;
-  border: 1px solid #fcd34d;
-  border-inline-start: 4px solid #d97706;
-  border-radius: 12px;
-  padding: 0.85rem 1rem;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  border-color: #fcd34d;
 }
 
-.team-rank-banner-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.team-rank-pos {
-  font-size: 1.35rem;
-  font-weight: 900;
-  color: #b45309;
-}
-
-.team-rank-podium {
-  font-size: 0.78rem;
+.kpi-sub {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
   font-weight: 700;
   color: var(--muted);
-  text-align: right;
 }
 
-.team-rank-details {
-  margin-top: 0.5rem;
-}
-
-.team-rank-details summary {
-  font-size: 0.82rem;
-  font-weight: 800;
-  color: var(--brand-dark);
-  cursor: pointer;
+.team-rank-drawer {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
 }
 
 /* Profile Avatar & Accordion */

@@ -865,7 +865,7 @@ function renderPerfil() {
 
   // Accordion 5: EPI / Uniform Sizes (dropdowns)
   populateSelectWithValue($("perfil-camisa"), ["XS", "S", "M", "L", "XL", "XXL", "3XL"], p.tamanhoCamisa);
-  populateSelectWithValue($("perfil-calca"), ["XS", "S", "M", "L", "XL", "XXL", "3XL"], p.tamanhoCalca);
+  populateSelectWithValue($("perfil-calca"), ["2XS", "XS", "S", "M", "L", "XL", "XXL", "3XL"], p.tamanhoCalca);
   populateSelectWithValue($("perfil-calcado"), ["36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46"], p.tamanhoCalcado);
 
   // Team Ranking Banner + Expandable Full Leaderboard
@@ -877,18 +877,14 @@ function renderPerfil() {
   const podiumEl = $("team-rank-podium");
 
   if (lb.length === 0) {
-    myPosEl.textContent = "Sem classificação";
-    podiumEl.textContent = "";
+    myPosEl.textContent = "N/A";
+    podiumEl.textContent = "Toque para ver";
     lbEl.innerHTML = `<p class="muted">Ranking ainda sem pontuações calculadas.</p>`;
   } else {
     myPosEl.textContent = myEntry
-      ? `#${myEntry.position} de ${lb.length}`
-      : `${lb.length} classificados`;
-    const top3 = lb.slice(0, 3).map((item, idx) => {
-      const m = idx === 0 ? "🥇" : idx === 1 ? "🥈" : "🥉";
-      return `${m} ${item.nome.split(" ")[0]}`;
-    }).join(" • ");
-    podiumEl.textContent = top3;
+      ? `#${myEntry.position}/${lb.length}`
+      : `${lb.length} eq.`;
+    podiumEl.textContent = "Ver classificação ▾";
 
     lbEl.innerHTML = lb.map((item) => {
       const isMe = item.nome.toLowerCase() === myNameLow;
@@ -1635,6 +1631,13 @@ async function init() {
   $("btn-add-extra-product").addEventListener("click", appendExtraProductRow);
   $("leader-alert-banner").addEventListener("click", () => switchTab("diario"));
   $("perfil-form").addEventListener("submit", handlePerfilSubmit);
+  $("btn-toggle-leaderboard").addEventListener("click", () => {
+    const drawer = $("team-rank-drawer");
+    const btn = $("btn-toggle-leaderboard");
+    const isOpen = !drawer.hidden;
+    drawer.hidden = isOpen;
+    btn.setAttribute("aria-expanded", String(!isOpen));
+  });
   bindPhotoInput("diario-foto", "diario-foto-preview", "diario");
 
   // Bind Profile Avatar + Document Photo Inputs (ID Front/Back, AR, Medical Exam)
