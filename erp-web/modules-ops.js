@@ -80,28 +80,60 @@ export function initOpsModules(supabase, coreState) {
 
   window.loadObraOpsTabs = loadObraOpsTabs;
 
-  // Save Preparação dates + Checklist submission
+  // Save Preparação dates + Checklist submission & answers (normalized schema)
   $("btn-save-prep")?.addEventListener("click", async () => {
     const oid = coreState.activeObraId;
     if (!oid) return;
     const start = $("prep-start-date").value || null;
     const end = $("prep-end-date").value || null;
-    const answers = Array.from(document.querySelectorAll(".prep-chk-cb")).map((cb) => ({
-      question_id: cb.dataset.qid,
-      checked: cb.checked
-    }));
-    await supabase.from("obras").update({
+    const { error: uErr } = await supabase.from("obras").update({
       planned_start_date: start,
       planned_end_date: end,
       planning_status: "concluido"
     }).eq("id", oid);
-    await supabase.from("checklist_submissions").insert({
-      obra_id: oid,
-      phase: "preparacao",
-      submitted_by_id: coreState.employee?.id || null,
-      answers_json: answers
-    }).catch(() => {});
+    if (uErr) { alert("Erro ao guardar datas: " + uErr.message); return; }
+
+    const cbs = Array.from(document.querySelectorAll(".prep-chk-cb"));
+    if (cbs.length) {
+      const { data: sub, error: sErr } = await supabase.from("checklist_submissions").insert({
+        obra_id: oid,
+        phase: "preparacao",
+        submitted_by_id: coreState.employee?.id || null
+      }).select("id").single();
+      if (!sErr && sub?.id) {
+        const ansRows = cbs.map((cb) => ({
+          submission_id: sub.id,
+          question_id: cb.dataset.qid,
+          question_label: cb.closest("label")?.querySelector("span")?.textContent || "Item",
+          answer_value: cb.checked ? "Sim" : "Não"
+        }));
+        await supabase.from("checklist_answers").insert(ansRows);
+      }
+    }
     alert("✓ Preparação e Checklist guardadas!");
+    await coreState.refreshAll?.();
+  });
+
+  // Import Atividades directly from linked Proposal lines
+  $("btn-import-prop-zones")?.addEventListener("click", async () => {
+    const oid = coreState.activeObraId;
+    const obra = (coreState.obras || []).find((x) => x.id === oid);
+    if (!obra?.proposal_id) { alert("Esta obra não tem proposta comercial ligada para importar."); return; }
+    const { data: lines } = await supabase.from("proposal_lines").select("*").eq("proposal_id", obra.proposal_id).order("sort_order");
+    if (!lines?.length) { alert("A proposta associada não tem linhas de atividade."); return; }
+    const rows = lines.map((l) => ({
+      obra_id: oid,
+      proposal_line_id: l.id,
+      activity_id: l.activity_id || null,
+      activity_name: l.activity_name,
+      area_name: l.structural_element || "Zona Principal",
+      unit: l.unit || "m2",
+      planned_qty: Number(l.quantity || 0),
+      progress_pct: 0
+    }));
+    const { error } = await supabase.from("obra_zones").insert(rows);
+    if (error) { alert("Erro ao importar: " + error.message); return; }
+    await loadObraOpsTabs(oid);
     await coreState.refreshAll?.();
   });
 

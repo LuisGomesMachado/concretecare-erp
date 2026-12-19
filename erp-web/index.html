@@ -726,6 +726,10 @@
       <!-- TAB 1: EDITAR & EQUIPA -->
       <div id="obra-tab-editar" class="stack">
         <div class="grid-2">
+          <label class="field"><span>Nome da Obra *</span><input id="dlg-obra-name" type="text"></label>
+          <label class="field"><span>Localidade</span><input id="dlg-obra-city" type="text"></label>
+        </div>
+        <div class="grid-2">
           <label class="field">
             <span>Coluna / Estado</span>
             <select id="dlg-obra-status">
@@ -745,9 +749,14 @@
             <input id="dlg-obra-progress" type="number" min="0" max="100" step="1">
           </label>
         </div>
+        <div class="grid-2">
+          <label class="field"><span>Morada</span><input id="dlg-obra-address" type="text" placeholder="Rua, nº..."></label>
+          <label class="field"><span>Coordenadas GPS (Lat, Lng)</span><input id="dlg-obra-gps" type="text" placeholder="38.7223, -9.1393"></label>
+        </div>
+        <label class="field"><span>Observações</span><input id="dlg-obra-notes" type="text"></label>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button id="btn-save-obra" type="button" class="btn-blue" style="flex:1;">Guardar Estado &amp; Progresso</button>
+          <button id="btn-save-obra" type="button" class="btn-blue" style="flex:1;">💾 Guardar Dados da Obra</button>
           <button id="btn-clone-warranty" type="button" class="btn-secondary" title="Abrir Garantia ligada a esta Obra">🛡️ Abrir Garantia (GAR-*)</button>
         </div>
 
@@ -779,9 +788,12 @@
 
       <!-- TAB 2: ATIVIDADES (INTERACTIVE CRUD) -->
       <div id="obra-tab-atividades" class="stack" hidden>
-        <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <h3 style="margin:0;">Atividades &amp; Zonas Planeadas</h3>
-          <button type="button" id="btn-add-zone-toggle" class="btn-primary" style="font-size:12px;padding:5px 10px;">+ Nova Área / Atividade</button>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="btn-import-prop-zones" class="btn-secondary" style="font-size:12px;padding:5px 10px;">📥 Importar da Proposta</button>
+            <button type="button" id="btn-add-zone-toggle" class="btn-primary" style="font-size:12px;padding:5px 10px;">+ Nova Área / Atividade</button>
+          </div>
         </div>
         <div id="zone-add-form" class="card" hidden>
           <div class="grid-4">
@@ -866,7 +878,11 @@
       <!-- TAB 3: FINANCEIRO -->
       <div id="obra-tab-financeiro" class="stack" hidden>
         <div id="dlg-obra-fin-kpis" class="grid-2"></div>
-        <h3 style="margin:6px 0 0;">Faturas &amp; Autos</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="btn-obra-emit-inv" class="btn-primary" style="background:#28a745;font-size:12px;padding:6px 12px;">🧾 Emitir Fatura desta Obra</button>
+          <button type="button" id="btn-obra-emit-auto" class="btn-secondary" style="font-size:12px;padding:6px 12px;">📋 Novo Auto de Medição</button>
+        </div>
+        <h3 style="margin:4px 0 0;">Faturas, Autos &amp; Despesas</h3>
         <div id="dlg-obra-fin-inv" class="stack-sm"></div>
       </div>
 

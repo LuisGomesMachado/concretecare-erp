@@ -124,7 +124,7 @@ async function loadAllData() {
     const [empRes, znLookRes, obRes, alRes, znRes, pnRes, drRes, stRes] = await Promise.all([
       supabase.from("employees").select("id,full_name,app_role,status").eq("status", "active").order("full_name"),
       supabase.from("zones").select("id,name").order("name"),
-      supabase.from("obras").select("id,obra_code,project_name,status,progress_pct,city,zone_id,planned_start_date,actual_start_date,clients(name),zones(name)").order("obra_code", { ascending: false }),
+      supabase.from("obras").select("id,obra_code,project_name,status,progress_pct,city,address,latitude,longitude,notes,client_id,proposal_id,zone_id,planned_start_date,planned_end_date,actual_start_date,clients(name),zones(name)").order("obra_code", { ascending: false }),
       supabase.from("obra_allocations").select("id,obra_id,employee_id,role,start_date,end_date,employees(full_name)"),
       supabase.from("obra_zones").select("id,obra_id,activity_name,area_name,planned_qty,unit,progress_pct,planned_start_date,planned_end_date,employees(full_name)"),
       supabase.from("attendance_punches").select("id,event_type,gps_status,distance_meters,is_flagged,is_hq_or_remote,recorded_at,employees!attendance_punches_employee_id_fkey(full_name),obras(obra_code,project_name),documents(storage_bucket,storage_path)").order("recorded_at", { ascending: false }).limit(200),
@@ -225,7 +225,7 @@ function renderObras() {
           <button type="button" class="qbtn qbtn-green" data-open-obra="${o.id}" data-open-tab="financeiro"><span class="material-symbols-outlined">account_balance</span>Financeiro</button>
           <button type="button" class="qbtn qbtn-gray" data-open-obra="${o.id}" data-open-tab="editar"><span class="material-symbols-outlined">edit_square</span>Editar</button>
         </div>
-        ${isPrep ? `<button type="button" class="btn-preparar" data-open-obra="${o.id}" data-open-tab="editar"><span class="material-symbols-outlined">build</span>Preparar Planeamento</button>` : ""}
+        ${isPrep ? `<button type="button" class="btn-preparar" data-open-obra="${o.id}" data-open-tab="preparacao"><span class="material-symbols-outlined">build</span>Preparar Planeamento</button>` : ""}
       </article>`;
     }).join("");
 
@@ -363,20 +363,27 @@ async function openObraDialog(obraId, initialTab = "editar") {
   state.activeObraId = obraId;
   $("dlg-obra-title").textContent = `${obra.obra_code} — ${obra.project_name}`;
   $("dlg-obra-sub").textContent = `${obra.clients?.name || "Sem cliente"}${obra.city ? " • " + obra.city : ""}`;
+  if ($("dlg-obra-name")) $("dlg-obra-name").value = obra.project_name || "";
+  if ($("dlg-obra-city")) $("dlg-obra-city").value = obra.city || "";
+  if ($("dlg-obra-address")) $("dlg-obra-address").value = obra.address || "";
+  if ($("dlg-obra-gps")) $("dlg-obra-gps").value = (obra.latitude != null && obra.longitude != null) ? `${obra.latitude}, ${obra.longitude}` : "";
+  if ($("dlg-obra-notes")) $("dlg-obra-notes").value = obra.notes || "";
   $("dlg-obra-status").value = obra.status;
   $("dlg-obra-progress").value = Math.round(Number(obra.progress_pct || 0));
   $("alloc-emp").innerHTML = state.employees.map((e) => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
   renderObraDialogSublists();
-  window.loadObraOpsTabs?.(obraId);
   switchObraModalTab(initialTab);
   dlgObra.showModal();
+  window.loadObraOpsTabs?.(obraId);
 
-  // Load live Financial + Timeline tabs in background
+  // Load live Financial + Unified Timeline tabs in background
   const eur = (v) => new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR" }).format(Number(v || 0));
-  const [finSumRes, invRes, diarioRes] = await Promise.all([
+  const [finSumRes, invRes, autoRes, diarioRes, punchRes] = await Promise.all([
     supabase.from("v_obra_financial_summary").select("*").eq("obra_id", obraId).maybeSingle(),
     supabase.from("invoices").select("invoice_code,description,amount,issued_at,status").eq("obra_id", obraId).order("issued_at", { ascending: false }),
-    supabase.from("daily_site_reports").select("report_date,occurrences,weather_morning,weather_afternoon,employees!daily_site_reports_submitted_by_id_fkey(full_name)").eq("obra_id", obraId).order("report_date", { ascending: false }).limit(20)
+    supabase.from("measurement_autos").select("auto_code,auto_number,net_value,created_at").eq("obra_id", obraId).order("created_at", { ascending: false }),
+    supabase.from("daily_site_reports").select("report_date,occurrences,weather_morning,weather_afternoon,employees!daily_site_reports_submitted_by_id_fkey(full_name)").eq("obra_id", obraId).order("report_date", { ascending: false }).limit(20),
+    supabase.from("attendance_punches").select("event_type,recorded_at,employees!attendance_punches_employee_id_fkey(full_name)").eq("obra_id", obraId).order("recorded_at", { ascending: false }).limit(15)
   ]);
 
   const fs = finSumRes.data || {};
@@ -388,22 +395,23 @@ async function openObraDialog(obraId, initialTab = "editar") {
     <div class="card"><strong>Despesas Alocadas</strong><div style="font-size:1.1rem;color:#b91c1c;font-weight:800;">${eur(cost)}</div></div>
     <div class="card"><strong>Margem Estimada</strong><div style="font-size:1.1rem;font-weight:800;">${rev > 0 ? Math.round(((rev - cost) / rev) * 100) + "%" : "—"}</div></div>
   `;
-  $("dlg-obra-fin-inv").innerHTML = (invRes.data || []).map((i) => `
-    <div class="alloc-row">
-      <span><strong>${esc(i.invoice_code)}</strong> — ${esc(i.description)}</span>
-      <span><strong>${eur(i.amount)}</strong> <span class="badge ${i.status === "pago" ? "badge-ok" : "badge-warn"}">${esc(i.status)}</span></span>
-    </div>
-  `).join("") || `<p class="muted">Sem faturas emitidas para esta obra.</p>`;
+  const finItems = [
+    ...(invRes.data || []).map((i) => `<div class="alloc-row"><span>🧾 <strong>${esc(i.invoice_code)}</strong> — ${esc(i.description)}</span><span><strong>${eur(i.amount)}</strong> <span class="badge ${i.status === "pago" ? "badge-ok" : "badge-warn"}">${esc(i.status)}</span></span></div>`),
+    ...(autoRes.data || []).map((a) => `<div class="alloc-row"><span>📋 <strong>${esc(a.auto_code)}</strong> (Auto #${a.auto_number})</span><strong>${eur(a.net_value)}</strong></div>`)
+  ];
+  $("dlg-obra-fin-inv").innerHTML = finItems.join("") || `<p class="muted">Sem faturas ou autos emitidos para esta obra.</p>`;
 
-  $("dlg-obra-timeline").innerHTML = (diarioRes.data || []).map((d) => `
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-        <strong>${esc(d.report_date)}</strong>
-        <span class="muted">${esc(d.employees?.full_name || "")} • ${esc(d.weather_morning || "sol")}/${esc(d.weather_afternoon || "sol")}</span>
-      </div>
-      <div style="font-size:0.86rem;">${esc(d.occurrences || "Sem ocorrências registadas.")}</div>
-    </div>
-  `).join("") || `<p class="muted">Sem diários de obra registados para esta obra.</p>`;
+  const timelineItems = [
+    ...(diarioRes.data || []).map((d) => ({
+      ts: d.report_date || "",
+      html: `<div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:4px;"><strong>📋 Diário • ${esc(d.report_date)}</strong><span class="muted">${esc(d.employees?.full_name || "")} • ${esc(d.weather_morning || "sol")}/${esc(d.weather_afternoon || "sol")}</span></div><div style="font-size:0.86rem;">${esc(d.occurrences || "Trabalhos registados sem ocorrências.")}</div></div>`
+    })),
+    ...(punchRes.data || []).map((p) => ({
+      ts: String(p.recorded_at || "").slice(0, 10),
+      html: `<div class="alloc-row"><span>⏱ <strong>${esc(p.employees?.full_name || "Colaborador")}</strong> — ${p.event_type === "entrada" ? "Entrada em Obra" : "Saída de Obra"}</span><span class="muted">${fmtDateTime(p.recorded_at)}</span></div>`
+    }))
+  ].sort((a, b) => b.ts.localeCompare(a.ts));
+  $("dlg-obra-timeline").innerHTML = timelineItems.map((x) => x.html).join("") || `<p class="muted">Sem diários ou registos de ponto ainda para esta obra.</p>`;
 }
 
 function renderObraDialogSublists() {
@@ -415,24 +423,50 @@ function renderObraDialogSublists() {
       <button type="button" class="btn-danger-sm" data-del-alloc="${a.id}">Remover</button>
     </div>
   `).join("") || `<p class="muted">Nenhum colaborador alocado.</p>`;
-
-  const zones = state.zones.filter((z) => z.obra_id === oid);
-  $("dlg-zones-list").innerHTML = zones.map((z) => `
-    <div class="alloc-row">
-      <span><strong>${esc(z.activity_name)}</strong> (${esc(z.area_name)}) — ${Number(z.planned_qty)} ${esc(z.unit)}</span>
-      <span class="badge badge-neutral">${Math.round(Number(z.progress_pct || 0))}%</span>
-    </div>
-  `).join("") || `<p class="muted">Sem zonas/atividades planeadas.</p>`;
 }
 
 $("btn-save-obra").addEventListener("click", async () => {
   if (!state.activeObraId) return;
   const status = $("dlg-obra-status").value;
   const progress_pct = Math.max(0, Math.min(100, Number($("dlg-obra-progress").value || 0)));
-  const { error } = await supabase.from("obras").update({ status, progress_pct }).eq("id", state.activeObraId);
+  let latitude = null, longitude = null;
+  const gpsRaw = ($("dlg-obra-gps")?.value || "").trim();
+  if (gpsRaw.includes(",")) {
+    const [la, lo] = gpsRaw.split(",").map((v) => parseFloat(v.trim()));
+    if (isFinite(la) && isFinite(lo)) { latitude = la; longitude = lo; }
+  }
+  const patch = {
+    status,
+    progress_pct,
+    project_name: ($("dlg-obra-name")?.value || "").trim() || undefined,
+    city: ($("dlg-obra-city")?.value || "").trim() || null,
+    address: ($("dlg-obra-address")?.value || "").trim() || null,
+    notes: ($("dlg-obra-notes")?.value || "").trim() || null,
+    ...(latitude !== null ? { latitude, longitude } : {})
+  };
+  const { error } = await supabase.from("obras").update(patch).eq("id", state.activeObraId);
   if (error) { alert("Erro ao guardar: " + error.message); return; }
   await loadAllData();
   dlgObra.close();
+});
+
+$("btn-obra-emit-inv")?.addEventListener("click", () => {
+  const oid = state.activeObraId;
+  dlgObra.close();
+  $("form-new-invoice").reset();
+  $("inv-issued").value = new Date().toISOString().slice(0, 10);
+  $("inv-obra").innerHTML = (state.obras || []).map((o) => `<option value="${o.id}">${esc(o.obra_code)} — ${esc(o.project_name)}</option>`).join("");
+  if (oid) $("inv-obra").value = oid;
+  $("dlg-new-invoice").showModal();
+});
+
+$("btn-obra-emit-auto")?.addEventListener("click", () => {
+  const oid = state.activeObraId;
+  dlgObra.close();
+  $("form-auto-medicao").reset();
+  $("am-obra").innerHTML = (state.obras || []).map((o) => `<option value="${o.id}">${esc(o.obra_code)} — ${esc(o.project_name)}</option>`).join("");
+  if (oid) $("am-obra").value = oid;
+  $("dlg-auto-medicao").showModal();
 });
 
 $("form-add-alloc").addEventListener("submit", async (e) => {
