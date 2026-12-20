@@ -620,15 +620,8 @@ export function initOpsModules(supabase, coreState) {
 
     const qObj = fo.proposals?.quotes || {};
     const lg = qObj.logistics_json || {};
-    const noites = Number(lg.totalNoites ?? qObj.total_nights ?? 0);
-    const refeicoes = Number(lg.totalRefeicoes ?? qObj.total_meals ?? 0);
-    const viagens = Number(lg.totalViagens ?? qObj.total_trips ?? 0);
-    const km = Number(lg.totalKmCalculado ?? qObj.total_km ?? 0);
-    const logLines = [];
-    if (noites > 0) logLines.push(`<li>🏨 <strong>${noites}</strong> Noite(s) de Hotel</li>`);
-    if (refeicoes > 0) logLines.push(`<li>🍽️ <strong>${refeicoes}</strong> Refeições</li>`);
-    if (viagens > 0) logLines.push(`<li>🚐 <strong>${viagens}</strong> Viagem(ns) (Ida/Volta)</li>`);
-    if (km > 0) logLines.push(`<li>🚗 <strong>${km.toFixed(0)} km</strong> de Deslocação</li>`);
+    const indItems = Array.isArray(lg.custosIndiretos) ? lg.custosIndiretos.filter((x) => Number(x.qtd || 0) > 0) : [];
+    const logLines = indItems.map((x) => `<li><strong>${Number(x.qtd)} ${esc(x.unidade || "un")}</strong> - ${esc(x.nome || "Custo Indireto")}</li>`);
 
     if ($("pw-erp-dashboard")) {
       $("pw-erp-dashboard").innerHTML = `
