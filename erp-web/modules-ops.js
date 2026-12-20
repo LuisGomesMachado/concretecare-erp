@@ -590,12 +590,17 @@ export function initOpsModules(supabase, coreState) {
     const fmtList = (m, emptyMsg) => m.size
       ? `<ul>${Array.from(m.entries()).map(([k, v]) => { const [n, u] = k.split("|"); return `<li><strong>${v.toFixed(2)} ${esc(u)}</strong> - ${esc(n)}</li>`; }).join("")}</ul>`
       : `<div class="muted">${emptyMsg}</div>`;
+    const fmtToolsList = (m, emptyMsg) => m.size
+      ? `<ul>${Array.from(m.keys()).map((k) => `<li><strong>${esc(k.split("|")[0])}</strong></li>`).join("")}</ul>`
+      : `<div class="muted">${emptyMsg}</div>`;
 
     const qObj = fo.proposals?.quotes || {};
     const logLines = [];
-    if (qObj.total_trips) logLines.push(`<li><strong>${qObj.total_trips}</strong> Viagens (${qObj.total_km || 0} km)</li>`);
-    if (qObj.total_meals) logLines.push(`<li><strong>${qObj.total_meals}</strong> Refeições</li>`);
-    if (qObj.total_nights) logLines.push(`<li><strong>${qObj.total_nights}</strong> Noites Hotel</li>`);
+    if (qObj.total_nights != null && Number(qObj.total_nights) > 0) logLines.push(`<li>🏨 <strong>${Number(qObj.total_nights)}</strong> Noites de Hotel</li>`);
+    if (qObj.total_meals != null && Number(qObj.total_meals) > 0) logLines.push(`<li>🍽️ <strong>${Number(qObj.total_meals)}</strong> Refeições</li>`);
+    if ((qObj.total_km != null && Number(qObj.total_km) > 0) || (qObj.total_trips != null && Number(qObj.total_trips) > 0)) {
+      logLines.push(`<li>🚗 <strong>${Number(qObj.total_km || 0)} km</strong>${qObj.total_trips ? ` (${Number(qObj.total_trips)} viagens)` : ""}</li>`);
+    }
 
     if ($("pw-erp-dashboard")) {
       $("pw-erp-dashboard").innerHTML = `
@@ -605,7 +610,7 @@ export function initOpsModules(supabase, coreState) {
         </div>
         <div class="pw-res-box" style="--rb-bg:#fef9e7;--rb-bd:#fde68a;--rb-col:#b45309;">
           <h5><span class="material-symbols-outlined" style="font-size:16px;">construction</span> Ferramentas</h5>
-          ${fmtList(tools, "Sem ferramentas BOM.")}
+          ${fmtToolsList(tools, "Sem ferramentas BOM.")}
         </div>
         <div class="pw-res-box" style="--rb-bg:#eff6ff;--rb-bd:#bfdbfe;--rb-col:#1d4ed8;">
           <h5><span class="material-symbols-outlined" style="font-size:16px;">groups</span> Mão de Obra</h5>
