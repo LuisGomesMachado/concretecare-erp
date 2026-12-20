@@ -476,7 +476,7 @@ export function initOpsModules(supabase, coreState) {
 
     // Load full Dossier data in parallel
     const [fullObraRes, qChkRes, clientCntsRes] = await Promise.all([
-      supabase.from("obras").select("*,processes(id,process_code,address,city,latitude,longitude,primary_contact_id,site_manager_contact_id),proposals(id,proposal_code,quote_id,quotes(teo_days,team_size,total_trips,total_km,total_meals,total_nights))").eq("id", obraId).single(),
+      supabase.from("obras").select("*,processes(id,process_code,address,city,latitude,longitude,primary_contact_id,site_manager_contact_id),proposals(id,proposal_code,quote_id,quotes(teo_days,team_size,total_trips,total_km,total_meals,total_nights,logistics_json))").eq("id", obraId).single(),
       supabase.from("checklist_questions").select("id,question_text,answer_type,phase").eq("is_active", true).order("sort_order"),
       obra.client_id ? supabase.from("contacts").select("id,full_name,job_role,email,phone").eq("client_id", obra.client_id).limit(10) : Promise.resolve({ data: [] })
     ]);
@@ -573,40 +573,68 @@ export function initOpsModules(supabase, coreState) {
     const actIds = [...new Set(hired.map((h) => h.activity_id).filter(Boolean))];
     const mats = new Map(), tools = new Map(), labor = new Map();
     if (actIds.length) {
-      const { data: recs } = await supabase.from("activity_recipes").select("activity_id,qty_per_unit,resources(name,unit,category)").in("activity_id", actIds);
+      const { data: recs } = await supabase.from("activity_recipes").select("activity_id,qty_per_unit,resources(name,unit,sale_unit,pack_quantity,yield_m2,yield_ml,yield_m3,category)").in("activity_id", actIds);
       for (const h of hired) {
         if (!h.activity_id) continue;
         for (const r of (recs || []).filter((x) => x.activity_id === h.activity_id)) {
-          const cat = String(r.resources?.category || "").toLowerCase();
-          const k = `${r.resources?.name || "Recurso"}|${r.resources?.unit || "un"}`;
-          const add = Number(h.quantity || 0) * Number(r.qty_per_unit || 0);
-          if (cat === "tool" || cat === "equipment" || cat === "equipamento" || cat === "machine" || cat === "epi") tools.set(k, (tools.get(k) || 0) + add);
-          else if (cat === "labor" || cat === "mao_obra") labor.set(k, (labor.get(k) || 0) + add);
-          else mats.set(k, (mats.get(k) || 0) + add);
+          const res = r.resources || {};
+          const cat = String(res.category || "").toLowerCase();
+          let u = String(res.unit || "un").trim();
+          let add = Number(h.quantity || 0) * Number(r.qty_per_unit || 0);
+
+          if (cat === "tool" || cat === "equipment" || cat === "equipamento" || cat === "machine" || cat === "epi") {
+            tools.set(`${res.name || "Ferramenta"}|${u}`, (tools.get(`${res.name || "Ferramenta"}|${u}`) || 0) + add);
+          } else if (cat === "labor" || cat === "mao_obra") {
+            const k = `${res.name || "Equipa"}|dias`;
+            labor.set(k, (labor.get(k) || 0) + (add / 8));
+          } else {
+            // Convert m2 / ml / m3 to L or KG when resource has yield configured
+            const uLow = u.toLowerCase();
+            const su = String(res.sale_unit || "").toLowerCase();
+            const targetUnit = (su.includes("l") || su.includes("garraf") || uLow === "lt" || uLow === "l") ? "L" : "KG";
+            if (uLow === "m2" && Number(res.yield_m2) > 0) {
+              add = add / Number(res.yield_m2);
+              u = targetUnit;
+            } else if (uLow === "ml" && Number(res.yield_ml) > 0) {
+              add = add / Number(res.yield_ml);
+              u = targetUnit;
+            } else if (uLow === "m3" && Number(res.yield_m3) > 0) {
+              add = add / Number(res.yield_m3);
+              u = targetUnit;
+            } else if (uLow === "lt") {
+              u = "L";
+            }
+            const k = `${res.name || "Material"}|${u}`;
+            mats.set(k, (mats.get(k) || 0) + add);
+          }
         }
       }
     }
 
-    const fmtList = (m, emptyMsg) => m.size
-      ? `<ul>${Array.from(m.entries()).map(([k, v]) => { const [n, u] = k.split("|"); return `<li><strong>${v.toFixed(2)} ${esc(u)}</strong> - ${esc(n)}</li>`; }).join("")}</ul>`
+    const fmtList = (m, emptyMsg, decimals = 2) => m.size
+      ? `<ul>${Array.from(m.entries()).map(([k, v]) => { const [n, u] = k.split("|"); return `<li><strong>${v.toFixed(decimals)} ${esc(u)}</strong> - ${esc(n)}</li>`; }).join("")}</ul>`
       : `<div class="muted">${emptyMsg}</div>`;
     const fmtToolsList = (m, emptyMsg) => m.size
       ? `<ul>${Array.from(m.keys()).map((k) => `<li><strong>${esc(k.split("|")[0])}</strong></li>`).join("")}</ul>`
       : `<div class="muted">${emptyMsg}</div>`;
 
     const qObj = fo.proposals?.quotes || {};
+    const lg = qObj.logistics_json || {};
+    const noites = Number(lg.totalNoites ?? qObj.total_nights ?? 0);
+    const refeicoes = Number(lg.totalRefeicoes ?? qObj.total_meals ?? 0);
+    const viagens = Number(lg.totalViagens ?? qObj.total_trips ?? 0);
+    const km = Number(lg.totalKmCalculado ?? qObj.total_km ?? 0);
     const logLines = [];
-    if (qObj.total_nights != null && Number(qObj.total_nights) > 0) logLines.push(`<li>🏨 <strong>${Number(qObj.total_nights)}</strong> Noites de Hotel</li>`);
-    if (qObj.total_meals != null && Number(qObj.total_meals) > 0) logLines.push(`<li>🍽️ <strong>${Number(qObj.total_meals)}</strong> Refeições</li>`);
-    if ((qObj.total_km != null && Number(qObj.total_km) > 0) || (qObj.total_trips != null && Number(qObj.total_trips) > 0)) {
-      logLines.push(`<li>🚗 <strong>${Number(qObj.total_km || 0)} km</strong>${qObj.total_trips ? ` (${Number(qObj.total_trips)} viagens)` : ""}</li>`);
-    }
+    if (noites > 0) logLines.push(`<li>🏨 <strong>${noites}</strong> Noite(s) de Hotel</li>`);
+    if (refeicoes > 0) logLines.push(`<li>🍽️ <strong>${refeicoes}</strong> Refeições</li>`);
+    if (viagens > 0) logLines.push(`<li>🚐 <strong>${viagens}</strong> Viagem(ns) (Ida/Volta)</li>`);
+    if (km > 0) logLines.push(`<li>🚗 <strong>${km.toFixed(0)} km</strong> de Deslocação</li>`);
 
     if ($("pw-erp-dashboard")) {
       $("pw-erp-dashboard").innerHTML = `
         <div class="pw-res-box" style="--rb-bg:#eefbf1;--rb-bd:#bbf7d0;--rb-col:#15803d;">
           <h5><span class="material-symbols-outlined" style="font-size:16px;">inventory_2</span> Materiais</h5>
-          ${fmtList(mats, "Sem materiais BOM.")}
+          ${fmtList(mats, "Sem materiais BOM.", 2)}
         </div>
         <div class="pw-res-box" style="--rb-bg:#fef9e7;--rb-bd:#fde68a;--rb-col:#b45309;">
           <h5><span class="material-symbols-outlined" style="font-size:16px;">construction</span> Ferramentas</h5>
@@ -614,7 +642,7 @@ export function initOpsModules(supabase, coreState) {
         </div>
         <div class="pw-res-box" style="--rb-bg:#eff6ff;--rb-bd:#bfdbfe;--rb-col:#1d4ed8;">
           <h5><span class="material-symbols-outlined" style="font-size:16px;">groups</span> Mão de Obra</h5>
-          ${fmtList(labor, "Sem horas BOM.")}
+          ${fmtList(labor, "Sem dias BOM.", 1)}
         </div>
         <div class="pw-res-box" style="--rb-bg:#f5f3ff;--rb-bd:#ddd6fe;--rb-col:#6d28d9;">
           <h5><span class="material-symbols-outlined" style="font-size:16px;">local_shipping</span> Logística</h5>
