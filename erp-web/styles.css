@@ -1005,3 +1005,78 @@ dialog::backdrop { background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(2px
 .admin-act-orange { background: #fd7e14; }
 .admin-act-orange:hover { background: #e8690a; }
 .pac-container { z-index: 999999 !important; }
+
+/* Exact GAS 4-Step Preparação Wizard */
+dialog.prep-wizard { width: min(1100px, 95vw); height: 90dvh; max-height: 92dvh; }
+.prep-wiz-head {
+  background: #0056b3;
+  color: #fff;
+  padding: 16px 22px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+}
+.prep-wiz-head h2 { margin: 0; font-size: 1.2rem; font-weight: 800; color: #fff; }
+.prep-wiz-head span { font-size: 0.82rem; color: #dbeafe; }
+.prep-wiz-close { background: transparent; border: 0; color: #fff; font-size: 1.5rem; cursor: pointer; line-height: 1; }
+.prep-wiz-tabs {
+  display: flex;
+  background: #eef2f5;
+  border-bottom: 1px solid #d1d5db;
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+.prep-wiz-tab {
+  flex: 1;
+  min-width: 150px;
+  text-align: center;
+  padding: 12px 10px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #6b7280;
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+}
+.prep-wiz-tab.active {
+  background: #fff;
+  color: #0056b3;
+  border-bottom-color: #0056b3;
+}
+.prep-wiz-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 24px;
+  background: #fafafa;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.prep-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 16px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+.prep-card h4 {
+  margin: 0 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 0.94rem;
+  color: #1f2937;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.prep-wiz-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 22px;
+  background: #fff;
+  border-top: 1px solid #e5e7eb;
+  flex-shrink: 0;
+}

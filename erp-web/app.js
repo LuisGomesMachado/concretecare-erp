@@ -517,7 +517,12 @@ $("stock-search").addEventListener("input", renderStock);
 
 document.addEventListener("click", async (e) => {
   const openBtn = e.target.closest("[data-open-obra]");
-  if (openBtn) return openObraDialog(openBtn.dataset.openObra, openBtn.dataset.openTab || "editar");
+  if (openBtn) {
+    if (openBtn.dataset.openTab === "preparacao" && window.openPreparacaoWizard) {
+      return window.openPreparacaoWizard(openBtn.dataset.openObra);
+    }
+    return openObraDialog(openBtn.dataset.openObra, openBtn.dataset.openTab || "editar");
+  }
 
   const delBtn = e.target.closest("[data-del-alloc]");
   if (delBtn) {

@@ -2057,6 +2057,129 @@
     </form>
   </dialog>
 
+  <!-- DEDICATED 4-STEP GAS PREPARAÇÃO DE OBRA WIZARD -->
+  <dialog id="dlg-preparacao-wizard" class="prep-wizard" closedby="any">
+    <div class="prep-wiz-head">
+      <div>
+        <h2 id="pw-title">Preparação de Obra</h2>
+        <span id="pw-sub">A carregar dados...</span>
+      </div>
+      <button type="button" class="prep-wiz-close" onclick="this.closest('dialog').close()" aria-label="Fechar">×</button>
+    </div>
+
+    <div class="prep-wiz-tabs" role="tablist">
+      <button type="button" role="tab" class="prep-wiz-tab active" data-pw-step="1">1. Dossier da Obra</button>
+      <button type="button" role="tab" class="prep-wiz-tab" data-pw-step="2">2. Visita ao Terreno</button>
+      <button type="button" role="tab" class="prep-wiz-tab" data-pw-step="3">3. Alocação de Recursos</button>
+      <button type="button" role="tab" class="prep-wiz-tab" data-pw-step="4">4. Guia de Transporte</button>
+    </div>
+
+    <div class="prep-wiz-body">
+      <!-- STEP 1: DOSSIER DA OBRA -->
+      <div id="pw-step-1" class="stack">
+        <div class="grid-2">
+          <div class="prep-card">
+            <h4><span class="material-symbols-outlined" style="color:#17a2b8;font-size:18px;">contact_phone</span> Contactos do Cliente</h4>
+            <div id="pw-contacts" style="font-size:0.86rem;line-height:1.7;color:#374151;"></div>
+          </div>
+          <div class="prep-card">
+            <h4><span class="material-symbols-outlined" style="color:#dc3545;font-size:18px;">location_on</span> Localização</h4>
+            <div id="pw-location" style="font-size:0.86rem;color:#374151;"></div>
+          </div>
+        </div>
+
+        <div class="prep-card" style="border-left:4px solid #28a745;">
+          <h4><span class="material-symbols-outlined" style="color:#28a745;font-size:18px;">format_list_bulleted</span> Hired Activities</h4>
+          <div class="table-wrapper">
+            <table class="data-table">
+              <thead><tr><th>Atividade Contratada</th><th>Elemento</th><th>Qtd</th><th>Un</th></tr></thead>
+              <tbody id="pw-hired-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="prep-card">
+          <h4><span class="material-symbols-outlined" style="color:#fd7e14;font-size:18px;">history</span> Vistoria Inicial (Comercial)</h4>
+          <div id="pw-vistoria" style="font-size:0.86rem;color:#475569;"></div>
+        </div>
+      </div>
+
+      <!-- STEP 2: VISITA AO TERRENO -->
+      <div id="pw-step-2" class="stack" hidden>
+        <div class="prep-card" style="border-left:4px solid #17a2b8;">
+          <h4><span class="material-symbols-outlined" style="color:#17a2b8;font-size:18px;">fact_check</span> Checklist de Verificação no Local</h4>
+          <div id="pw-checklist-grid" class="grid-2"></div>
+          <label class="field" style="margin-top:12px;"><span>Observações Gerais</span><textarea id="pw-chk-obs" rows="2"></textarea></label>
+        </div>
+
+        <div class="prep-card" style="border-left:4px solid #ffc107;">
+          <h4 style="justify-content:space-between;">
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="material-symbols-outlined" style="color:#d97706;font-size:18px;">calendar_month</span> Datas Solicitadas pelo Cliente</span>
+            <span id="pw-teo-badge" style="font-size:12px;color:#8a5a00;background:#fff8e6;border:1px solid #ffe599;padding:3px 10px;border-radius:12px;">TEO: --</span>
+          </h4>
+          <div class="grid-2">
+            <label class="field"><span>Início</span><input id="pw-start-date" type="date"></label>
+            <label class="field"><span>Fim <small class="muted">(calculado via TEO)</small></span><input id="pw-end-date" type="date"></label>
+          </div>
+        </div>
+
+        <div class="prep-card" style="border-left:4px solid #fd7e14;">
+          <h4><span class="material-symbols-outlined" style="color:#fd7e14;font-size:18px;">add_a_photo</span> Registo Fotográfico e Croquis</h4>
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+            <label class="btn-secondary" style="cursor:pointer;font-size:12px;">
+              📸 Carregar Fotos / PDF (Google Drive)
+              <input id="pw-photo-upload" type="file" multiple accept="image/*,application/pdf" hidden>
+            </label>
+            <span id="pw-photo-status" class="muted" style="font-size:12px;"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 3: ALOCAÇÃO DE RECURSOS -->
+      <div id="pw-step-3" class="stack" hidden>
+        <div class="prep-card" style="border-left:4px solid #6f42c1;">
+          <h4 style="justify-content:space-between;">
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="material-symbols-outlined" style="color:#6f42c1;font-size:18px;">groups</span> Equipa Alocada à Obra</span>
+            <span id="pw-team-badge" style="font-size:12px;color:#5b21b6;background:#f3e8ff;border:1px solid #d8b4fe;padding:3px 10px;border-radius:12px;">Previsto no Orçamento: --</span>
+          </h4>
+          <div class="grid-3" style="margin-bottom:12px;">
+            <select id="pw-add-emp"></select>
+            <select id="pw-add-role">
+              <option value="operacional">Operacional</option>
+              <option value="lider_equipa">⭐ Líder de Equipa</option>
+              <option value="encarregado">Encarregado</option>
+            </select>
+            <button type="button" id="btn-pw-add-emp" class="btn-purple">+ Adicionar Recurso</button>
+          </div>
+          <div class="table-wrapper">
+            <table class="data-table">
+              <thead><tr><th>Líder</th><th>Colaborador</th><th>Perfil</th><th>CC Rank</th><th>Ações</th></tr></thead>
+              <tbody id="pw-team-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 4: GUIA DE TRANSPORTE -->
+      <div id="pw-step-4" class="stack" hidden>
+        <div class="prep-card" style="border-left:4px solid #0056b3;">
+          <h4><span class="material-symbols-outlined" style="color:#0056b3;font-size:18px;">local_shipping</span> Guia de Transporte — Expedição de Materiais</h4>
+          <p class="muted" style="margin:0 0 12px;font-size:12px;">Materiais calculados a partir das atividades contratadas (BOM) — clique abaixo para emitir a Guia de Transporte em PDF.</p>
+          <div id="pw-bom-list" class="stack-sm" style="margin-bottom:12px;"></div>
+          <button type="button" id="btn-pw-open-guide" class="btn-dark">🚚 Abrir Emissão de Guia de Transporte</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="prep-wiz-foot">
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+      <div style="display:flex;gap:10px;">
+        <button type="button" id="btn-pw-save" class="btn-secondary" style="border-color:#fd7e14;color:#c2410c;">💾 Guardar</button>
+        <button type="button" id="btn-pw-next" class="btn-primary">Prosseguir ➔</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBnGU3Y13sCqcAU75iWaIlL8LRFaTgCXvs&libraries=places&callback=initErpMapsAutocomplete"></script>
   <script type="module" src="./app.js"></script>
