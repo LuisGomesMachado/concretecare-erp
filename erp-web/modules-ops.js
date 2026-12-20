@@ -476,7 +476,7 @@ export function initOpsModules(supabase, coreState) {
 
     // Load full Dossier data in parallel
     const [fullObraRes, qChkRes, clientCntsRes] = await Promise.all([
-      supabase.from("obras").select("*,processes(id,process_code,address,city,latitude,longitude,primary_contact_id,site_manager_contact_id),proposals(id,proposal_code,quote_id,quotes(teo_days,team_size))").eq("id", obraId).single(),
+      supabase.from("obras").select("*,processes(id,process_code,address,city,latitude,longitude,primary_contact_id,site_manager_contact_id),proposals(id,proposal_code,quote_id,quotes(teo_days,team_size,total_trips,total_km,total_meals,total_nights))").eq("id", obraId).single(),
       supabase.from("checklist_questions").select("id,question_text,answer_type,phase").eq("is_active", true).order("sort_order"),
       obra.client_id ? supabase.from("contacts").select("id,full_name,job_role,email,phone").eq("client_id", obra.client_id).limit(10) : Promise.resolve({ data: [] })
     ]);
@@ -569,26 +569,155 @@ export function initOpsModules(supabase, coreState) {
     $("pw-add-emp").innerHTML = (coreState.employees || []).map((e) => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
     await renderPwTeam();
 
-    // 4. Step 4 — BOM Material Summary
+    // 4. Step 3 & Step 4 — 4-Card Resource Dashboard (Materiais, Ferramentas, Mão de Obra, Logística) + Activity Area Splitter
     const actIds = [...new Set(hired.map((h) => h.activity_id).filter(Boolean))];
+    const mats = new Map(), tools = new Map(), labor = new Map();
     if (actIds.length) {
       const { data: recs } = await supabase.from("activity_recipes").select("activity_id,qty_per_unit,resources(name,unit,category)").in("activity_id", actIds);
-      const totals = new Map();
       for (const h of hired) {
         if (!h.activity_id) continue;
-        for (const r of (recs || []).filter((x) => x.activity_id === h.activity_id && x.resources?.category === "material")) {
-          const k = `${r.resources.name}|${r.resources.unit}`;
-          totals.set(k, (totals.get(k) || 0) + Number(h.quantity || 0) * Number(r.qty_per_unit || 0));
+        for (const r of (recs || []).filter((x) => x.activity_id === h.activity_id)) {
+          const cat = String(r.resources?.category || "material").toLowerCase();
+          const k = `${r.resources?.name || "Recurso"}|${r.resources?.unit || "un"}`;
+          const add = Number(h.quantity || 0) * Number(r.qty_per_unit || 0);
+          if (cat === "equipment" || cat === "equipamento") tools.set(k, (tools.get(k) || 0) + add);
+          else if (cat === "labor" || cat === "mao_obra") labor.set(k, (labor.get(k) || 0) + add);
+          else mats.set(k, (mats.get(k) || 0) + add);
         }
       }
-      $("pw-bom-list").innerHTML = Array.from(totals.entries()).map(([k, q]) => {
-        const [name, unit] = k.split("|");
-        return `<div class="alloc-row"><strong>${esc(name)}</strong><span>${q.toFixed(2)} ${esc(unit)}</span></div>`;
-      }).join("") || `<p class="muted">Sem materiais BOM associados às atividades.</p>`;
-    } else {
-      $("pw-bom-list").innerHTML = `<p class="muted">Sem materiais BOM calculados.</p>`;
     }
+
+    const fmtList = (m, emptyMsg) => m.size
+      ? `<ul>${Array.from(m.entries()).map(([k, v]) => { const [n, u] = k.split("|"); return `<li><strong>${v.toFixed(2)} ${esc(u)}</strong> - ${esc(n)}</li>`; }).join("")}</ul>`
+      : `<div class="muted">${emptyMsg}</div>`;
+
+    const qObj = fo.proposals?.quotes || {};
+    const logLines = [];
+    if (qObj.total_trips) logLines.push(`<li><strong>${qObj.total_trips}</strong> Viagens (${qObj.total_km || 0} km)</li>`);
+    if (qObj.total_meals) logLines.push(`<li><strong>${qObj.total_meals}</strong> Refeições</li>`);
+    if (qObj.total_nights) logLines.push(`<li><strong>${qObj.total_nights}</strong> Noites Hotel</li>`);
+
+    if ($("pw-erp-dashboard")) {
+      $("pw-erp-dashboard").innerHTML = `
+        <div class="pw-res-box" style="--rb-bg:#eefbf1;--rb-bd:#bbf7d0;--rb-col:#15803d;">
+          <h5><span class="material-symbols-outlined" style="font-size:16px;">inventory_2</span> Materiais</h5>
+          ${fmtList(mats, "Sem materiais BOM.")}
+        </div>
+        <div class="pw-res-box" style="--rb-bg:#fef9e7;--rb-bd:#fde68a;--rb-col:#b45309;">
+          <h5><span class="material-symbols-outlined" style="font-size:16px;">construction</span> Ferramentas</h5>
+          ${fmtList(tools, "Sem ferramentas BOM.")}
+        </div>
+        <div class="pw-res-box" style="--rb-bg:#eff6ff;--rb-bd:#bfdbfe;--rb-col:#1d4ed8;">
+          <h5><span class="material-symbols-outlined" style="font-size:16px;">groups</span> Mão de Obra</h5>
+          ${fmtList(labor, "Sem horas BOM.")}
+        </div>
+        <div class="pw-res-box" style="--rb-bg:#f5f3ff;--rb-bd:#ddd6fe;--rb-col:#6d28d9;">
+          <h5><span class="material-symbols-outlined" style="font-size:16px;">local_shipping</span> Logística</h5>
+          ${logLines.length ? `<ul>${logLines.join("")}</ul>` : `<div style="color:#dc2626;font-size:11px;">⚠️ Logística não detalhada</div>`}
+        </div>
+      `;
+    }
+
+    // Per-Activity Area Splitting Cards (Step 3 bottom)
+    const { data: existingZones } = await supabase.from("obra_zones").select("*").eq("obra_id", obraId).order("created_at");
+    const empOpts = `<option value="">(Selecione um Oficial)</option>` +
+      (coreState.employees || []).map((e) => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
+
+    pw.activityCards = hired.map((h, idx) => {
+      const matched = (existingZones || []).filter((z) => z.activity_name === h.activity_name && (!h.structural_element || z.area_name.includes(h.structural_element)));
+      const areas = matched.length
+        ? matched.map((z) => ({ area_name: z.area_name, qty: Number(z.planned_qty || 0), assigned_employee_id: z.assigned_employee_id || "", start: z.planned_start_date ? String(z.planned_start_date).slice(0, 10) : "", end: z.planned_end_date ? String(z.planned_end_date).slice(0, 10) : "" }))
+        : [{ area_name: h.structural_element || "Zona Única", qty: Number(h.quantity || 0), assigned_employee_id: "", start: $("pw-start-date").value || "", end: $("pw-end-date").value || "" }];
+      return { idx, activity_id: h.activity_id || null, activity_name: h.activity_name, element: h.structural_element || "", total_qty: Number(h.quantity || 0), unit: h.unit || "m2", areas };
+    });
+
+    function renderPwActivitiesPlanner() {
+      const box = $("pw-activities-planner");
+      if (!box) return;
+      box.innerHTML = pw.activityCards.map((ac, aIdx) => {
+        const allocated = ac.areas.reduce((s, x) => s + Number(x.qty || 0), 0);
+        const rem = Number((ac.total_qty - allocated).toFixed(2));
+        return `<div class="pw-act-card" data-act-idx="${aIdx}">
+          <div class="pw-act-head">
+            <div>
+              <strong style="color:#0056b3;font-size:0.92rem;">${esc(ac.activity_name)}${ac.element ? ` (${esc(ac.element)})` : ""}</strong>
+              <div class="muted" style="font-size:11px;">Total Orçamentado: <strong>${ac.total_qty} ${esc(ac.unit)}</strong></div>
+            </div>
+            <div style="text-align:right;">
+              <div class="muted" style="font-size:10px;font-weight:700;">POR DISTRIBUIR</div>
+              <strong style="font-size:1rem;color:${Math.abs(rem) < 0.01 ? "#15803d" : "#dc2626"};">${rem} ${esc(ac.unit)}</strong>
+            </div>
+          </div>
+          <div class="pw-act-body">
+            ${ac.areas.map((ar, rIdx) => `
+              <div class="pw-area-row" data-area-idx="${rIdx}">
+                <label class="field"><span>Nome da Área</span><input class="pw-ar-inp" data-k="area_name" value="${esc(ar.area_name)}"></label>
+                <label class="field"><span>Qtd</span><input class="pw-ar-inp" data-k="qty" type="number" step="0.01" value="${ar.qty}"></label>
+                <label class="field"><span>Atribuir Oficial</span><select class="pw-ar-inp" data-k="assigned_employee_id">${empOpts}</select></label>
+                <label class="field"><span>Início</span><input class="pw-ar-inp" data-k="start" type="date" value="${esc(ar.start)}"></label>
+                <label class="field"><span>Fim</span><input class="pw-ar-inp" data-k="end" type="date" value="${esc(ar.end)}"></label>
+                <button type="button" class="icon-action icon-del" data-pw-del-area="${aIdx}:${rIdx}" title="Remover área"><span class="material-symbols-outlined">delete</span></button>
+              </div>
+            `).join("")}
+            <button type="button" class="pw-add-area-btn" data-pw-add-area="${aIdx}">+ Adicionar Nova Área / Dividir Atividade</button>
+          </div>
+        </div>`;
+      }).join("") || `<p class="muted">Sem atividades contratadas para distribuir.</p>`;
+
+      box.querySelectorAll(".pw-act-card").forEach((card) => {
+        const aIdx = Number(card.dataset.actIdx);
+        card.querySelectorAll(".pw-area-row").forEach((row) => {
+          const rIdx = Number(row.dataset.areaIdx);
+          const sel = row.querySelector('select[data-k="assigned_employee_id"]');
+          if (sel) sel.value = pw.activityCards[aIdx].areas[rIdx].assigned_employee_id || "";
+        });
+      });
+    }
+    pw.renderActivities = renderPwActivitiesPlanner;
+    renderPwActivitiesPlanner();
+
+    // Step 4 BOM Material Summary
+    $("pw-bom-list").innerHTML = Array.from(mats.entries()).map(([k, q]) => {
+      const [name, unit] = k.split("|");
+      return `<div class="alloc-row"><strong>${esc(name)}</strong><span>${q.toFixed(2)} ${esc(unit)}</span></div>`;
+    }).join("") || `<p class="muted">Sem materiais BOM associados às atividades.</p>`;
   }
+
+  $("pw-activities-planner")?.addEventListener("click", (e) => {
+    const addBtn = e.target.closest("[data-pw-add-area]");
+    if (addBtn) {
+      const aIdx = Number(addBtn.dataset.pwAddArea);
+      pw.activityCards[aIdx].areas.push({ area_name: `Zona ${pw.activityCards[aIdx].areas.length + 1}`, qty: 0, assigned_employee_id: "", start: $("pw-start-date").value || "", end: $("pw-end-date").value || "" });
+      pw.renderActivities?.();
+      return;
+    }
+    const delBtn = e.target.closest("[data-pw-del-area]");
+    if (delBtn) {
+      const [aIdx, rIdx] = delBtn.dataset.pwDelArea.split(":").map(Number);
+      if (pw.activityCards[aIdx].areas.length > 1) {
+        pw.activityCards[aIdx].areas.splice(rIdx, 1);
+        pw.renderActivities?.();
+      }
+    }
+  });
+
+  $("pw-activities-planner")?.addEventListener("input", (e) => {
+    if (!e.target.classList.contains("pw-ar-inp")) return;
+    const card = e.target.closest(".pw-act-card");
+    const row = e.target.closest(".pw-area-row");
+    if (!card || !row) return;
+    const aIdx = Number(card.dataset.actIdx), rIdx = Number(row.dataset.areaIdx), k = e.target.dataset.k;
+    pw.activityCards[aIdx].areas[rIdx][k] = e.target.type === "number" ? Number(e.target.value || 0) : e.target.value;
+    if (k === "qty") pw.renderActivities?.();
+  });
+
+  $("pw-activities-planner")?.addEventListener("change", (e) => {
+    if (e.target.tagName !== "SELECT" || !e.target.classList.contains("pw-ar-inp")) return;
+    const card = e.target.closest(".pw-act-card");
+    const row = e.target.closest(".pw-area-row");
+    if (!card || !row) return;
+    pw.activityCards[Number(card.dataset.actIdx)].areas[Number(row.dataset.areaIdx)].assigned_employee_id = e.target.value;
+  });
 
   $("btn-pw-add-emp")?.addEventListener("click", async () => {
     if (!pw.obraId) return;
@@ -657,6 +786,30 @@ export function initOpsModules(supabase, coreState) {
           question_label: i.dataset.qlabel,
           answer_value: i.value.trim()
         })));
+      }
+    }
+    if (Array.isArray(pw.activityCards) && pw.activityCards.length) {
+      const zoneRows = [];
+      for (const ac of pw.activityCards) {
+        for (const ar of ac.areas) {
+          if (!ar.area_name?.trim()) continue;
+          zoneRows.push({
+            obra_id: pw.obraId,
+            activity_id: ac.activity_id || null,
+            activity_name: ac.activity_name,
+            area_name: ar.area_name.trim(),
+            unit: ac.unit || "m2",
+            planned_qty: Number(ar.qty || 0),
+            assigned_employee_id: ar.assigned_employee_id || null,
+            planned_start_date: ar.start || null,
+            planned_end_date: ar.end || null,
+            progress_pct: 0
+          });
+        }
+      }
+      if (zoneRows.length) {
+        await supabase.from("obra_zones").delete().eq("obra_id", pw.obraId);
+        await supabase.from("obra_zones").insert(zoneRows);
       }
     }
     await coreState.refreshAll?.();
