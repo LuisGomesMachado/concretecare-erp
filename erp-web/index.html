@@ -2205,6 +2205,38 @@
             </table>
           </div>
 
+          <div style="margin:18px 0 15px;border:1px solid #fde68a;border-left:4px solid #d97706;border-radius:6px;padding:14px;background:#fffdf5;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <div>
+                <h5 style="margin:0;color:#b45309;font-size:0.9rem;display:flex;align-items:center;gap:6px;">
+                  <span class="material-symbols-outlined" style="font-size:18px;color:#d97706;">construction</span>
+                  Ferramentas &amp; Equipamentos a Expedir (Inventário em Obra)
+                </h5>
+                <p style="margin:3px 0 0;font-size:11.5px;color:#78716c;">
+                  Regista as ferramentas no inventário do estaleiro e imprime-as numa <strong>secção separada</strong> na Guia de Transporte.
+                </p>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <select id="pw-gt-add-tool-sel" style="padding:5px 8px;border:1px solid #d6d3d1;border-radius:6px;font-size:12px;max-width:240px;"></select>
+                <button type="button" id="btn-pw-gt-add-tool" class="btn-secondary" style="padding:5px 10px;font-size:12px;">+ Adicionar</button>
+              </div>
+            </div>
+            <div class="table-wrapper" style="border:1px solid #fde68a;border-radius:6px;background:#fff;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Ferramenta / Equipamento</th>
+                    <th style="text-align:center;width:110px;">Já em Obra</th>
+                    <th style="text-align:center;width:140px;color:#b45309;">Qtd a Enviar Agora</th>
+                  </tr>
+                </thead>
+                <tbody id="pw-gt-tools-tbody">
+                  <tr><td colspan="3" class="muted" style="text-align:center;padding:12px;">Sem ferramentas BOM.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <div id="pw-gt-last-pdf" hidden style="background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;border-radius:6px;padding:12px 15px;margin-bottom:14px;font-size:13px;"></div>
 
           <div style="display:flex;justify-content:flex-end;gap:10px;">

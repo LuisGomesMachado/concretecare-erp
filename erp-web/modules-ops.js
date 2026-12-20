@@ -587,7 +587,7 @@ export function initOpsModules(supabase, coreState) {
 
     // 4. Step 3 & Step 4 — 4-Card Resource Dashboard (Materiais, Ferramentas, Mão de Obra, Logística) + Activity Area Splitter
     const actIds = [...new Set(hired.map((h) => h.activity_id).filter(Boolean))];
-    const mats = new Map(), matMeta = new Map(), tools = new Map(), labor = new Map();
+    const mats = new Map(), matMeta = new Map(), tools = new Map(), toolMeta = new Map(), labor = new Map();
     if (actIds.length) {
       const { data: recs } = await supabase.from("activity_recipes").select("activity_id,qty_per_unit,resources(id,name,unit,sale_unit,pack_quantity,yield_m2,yield_ml,yield_m3,category)").in("activity_id", actIds);
       for (const h of hired) {
@@ -599,7 +599,9 @@ export function initOpsModules(supabase, coreState) {
           let add = Number(h.quantity || 0) * Number(r.qty_per_unit || 0);
 
           if (cat === "tool" || cat === "equipment" || cat === "equipamento" || cat === "machine" || cat === "epi") {
-            tools.set(`${res.name || "Ferramenta"}|${u}`, (tools.get(`${res.name || "Ferramenta"}|${u}`) || 0) + add);
+            const tk = `${res.name || "Ferramenta"}|${u}`;
+            tools.set(tk, (tools.get(tk) || 0) + add);
+            if (res.id) toolMeta.set(tk, res.id);
           } else if (cat === "labor" || cat === "mao_obra") {
             const k = `${res.name || "Equipa"}|dias`;
             labor.set(k, (labor.get(k) || 0) + (add / 8));
@@ -630,6 +632,10 @@ export function initOpsModules(supabase, coreState) {
     pw.gtMaterials = Array.from(mats.entries()).map(([k, q]) => {
       const [name, unit] = k.split("|");
       return { resource_id: matMeta.get(k) || "", name, unit, budgeted: Number(q.toFixed(2)) };
+    });
+    pw.gtTools = Array.from(tools.keys()).map((k) => {
+      const [name, unit] = k.split("|");
+      return { resource_id: toolMeta.get(k) || "", name, unit: unit || "un" };
     });
 
     const fmtList = (m, emptyMsg, decimals = 2) => m.size
@@ -730,19 +736,24 @@ export function initOpsModules(supabase, coreState) {
   function printGuiaPdf({ code, origName, destName, dispatchedBy, driver, items }) {
     const w = window.open("", "_blank", "width=840,height=680");
     if (!w) return;
+    const matItems = items.filter((i) => !i.isTool);
+    const toolItems = items.filter((i) => i.isTool);
     w.document.write(`<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>${esc(code)}</title>
       <style>
         body{font-family:Inter,Arial,sans-serif;margin:36px;color:#1e293b;font-size:13px;}
         .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #0056b3;padding-bottom:12px;margin-bottom:18px;}
         .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:12px 14px;margin-bottom:18px;}
-        table{width:100%;border-collapse:collapse;margin-top:10px;}
+        h3{margin:18px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.4px;}
+        table{width:100%;border-collapse:collapse;margin-top:6px;}
         th,td{border:1px solid #cbd5e1;padding:8px 10px;text-align:left;}
         th{background:#f1f5f9;font-size:12px;text-transform:uppercase;color:#334155;}
+        .tool-hd{color:#b45309;border-bottom:2px solid #f59e0b;padding-bottom:4px;margin-top:24px;}
+        .tool-th{background:#fffbeb;color:#92400e;}
         .sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:44px;text-align:center;}
         .sig-line{border-top:1px solid #475569;padding-top:6px;font-size:11px;color:#64748b;}
       </style></head><body>
       <div class="hd">
-        <div><h2 style="margin:0;color:#0056b3;">CONCRETECARE — Guia de Transporte</h2><div style="color:#64748b;margin-top:4px;">Documento de Expedição de Materiais</div></div>
+        <div><h2 style="margin:0;color:#0056b3;">CONCRETECARE — Guia de Transporte</h2><div style="color:#64748b;margin-top:4px;">Documento de Expedição de Materiais &amp; Controlo de Estaleiro</div></div>
         <div style="text-align:right;"><strong style="font-size:15px;">${esc(code)}</strong><br><span style="color:#64748b;">${new Date().toLocaleString("pt-PT")}</span></div>
       </div>
       <div class="grid">
@@ -751,10 +762,18 @@ export function initOpsModules(supabase, coreState) {
         <div><strong>Expedido por:</strong><br>${esc(dispatchedBy)}</div>
         <div><strong>Transportado por / Matrícula:</strong><br>${esc(driver || "—")}</div>
       </div>
-      <table>
-        <thead><tr><th>Material / Artigo</th><th style="width:80px;text-align:center;">Un</th><th style="width:120px;text-align:right;">Quantidade</th></tr></thead>
-        <tbody>${items.map((i) => `<tr><td>${esc(i.name)}</td><td style="text-align:center;">${esc(i.unit || "un")}</td><td style="text-align:right;"><strong>${Number(i.qty).toFixed(2)}</strong></td></tr>`).join("")}</tbody>
-      </table>
+      ${matItems.length ? `
+        <h3 style="color:#0056b3;">1. Materiais / Produtos Transportados</h3>
+        <table>
+          <thead><tr><th>Material / Artigo</th><th style="width:80px;text-align:center;">Un</th><th style="width:120px;text-align:right;">Quantidade</th></tr></thead>
+          <tbody>${matItems.map((i) => `<tr><td>${esc(i.name)}</td><td style="text-align:center;">${esc(i.unit || "un")}</td><td style="text-align:right;"><strong>${Number(i.qty).toFixed(2)}</strong></td></tr>`).join("")}</tbody>
+        </table>` : ""}
+      ${toolItems.length ? `
+        <h3 class="tool-hd">2. Ferramentas &amp; Equipamentos — Afetação a Estaleiro (Controlo Interno)</h3>
+        <table>
+          <thead><tr><th class="tool-th">Ferramenta / Equipamento</th><th class="tool-th" style="width:80px;text-align:center;">Un</th><th class="tool-th" style="width:120px;text-align:right;">Quantidade</th></tr></thead>
+          <tbody>${toolItems.map((i) => `<tr><td>${esc(i.name)}</td><td style="text-align:center;">${esc(i.unit || "un")}</td><td style="text-align:right;"><strong>${Number(i.qty)}</strong></td></tr>`).join("")}</tbody>
+        </table>` : ""}
       <div class="sigs">
         <div class="sig-line">Expedido por (${esc(dispatchedBy)})</div>
         <div class="sig-line">Motorista / Transportador</div>
@@ -766,9 +785,10 @@ export function initOpsModules(supabase, coreState) {
 
   async function renderPwGuiaStep() {
     if (!pw.obraId || !pw.obra) return;
-    const [locRes, jobLocRes] = await Promise.all([
+    const [locRes, jobLocRes, allToolsRes] = await Promise.all([
       supabase.from("locations").select("id,name,location_type").eq("status", "active").order("name"),
-      supabase.from("locations").select("id,name").eq("obra_id", pw.obraId).maybeSingle()
+      supabase.from("locations").select("id,name").eq("obra_id", pw.obraId).maybeSingle(),
+      supabase.from("resources").select("id,name,unit,category").in("category", ["tool", "equipment"]).order("name")
     ]);
     const locs = locRes.data || [];
     const warehouses = locs.filter((l) => l.location_type === "warehouse" || l.location_type === "van");
@@ -790,11 +810,17 @@ export function initOpsModules(supabase, coreState) {
     }
     if ($("pw-gt-last-pdf")) $("pw-gt-last-pdf").hidden = true;
 
+    pw.allToolsCatalog = allToolsRes.data || [];
+    if ($("pw-gt-add-tool-sel")) {
+      $("pw-gt-add-tool-sel").innerHTML = `<option value="">-- Ferramenta extra --</option>` +
+        pw.allToolsCatalog.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
+    }
+
     // Fetch existing movements/guides for this Obra (via obra_id OR destination_location_id)
     const jobLocId = jobLocRes.data?.id || null;
     let movQuery = supabase
       .from("stock_movements")
-      .select("id,resource_id,quantity,guide_id,resources(name,unit),transport_guides(id,guide_code,dispatched_at,status,dispatched_by_name,transported_by_name,origin:origin_location_id(name))")
+      .select("id,resource_id,quantity,guide_id,resources(name,unit,category),transport_guides(id,guide_code,dispatched_at,status,dispatched_by_name,transported_by_name,origin:origin_location_id(name))")
       .eq("movement_type", "transferencia")
       .order("recorded_at", { ascending: false });
     if (jobLocId) {
@@ -812,14 +838,17 @@ export function initOpsModules(supabase, coreState) {
         if (!guidesMap.has(m.transport_guides.id)) {
           guidesMap.set(m.transport_guides.id, { ...m.transport_guides, items: [] });
         }
+        const rCat = String(m.resources?.category || "").toLowerCase();
         guidesMap.get(m.transport_guides.id).items.push({
           name: m.resources?.name || "Material",
           unit: m.resources?.unit || "un",
-          qty: Number(m.quantity || 0)
+          qty: Number(m.quantity || 0),
+          isTool: rCat === "tool" || rCat === "equipment"
         });
       }
     }
     pw.gtHistory = Array.from(guidesMap.values());
+    pw.gtSentMap = sentMap;
 
     let totalBudgeted = 0, totalSent = 0;
     const matsList = pw.gtMaterials || [];
@@ -835,13 +864,15 @@ export function initOpsModules(supabase, coreState) {
         <td style="text-align:center;font-weight:700;color:#15803d;">${sent}</td>
         <td style="text-align:center;font-weight:700;color:${rem > 0 ? "#d97706" : "#15803d"};">${rem}</td>
         <td style="text-align:center;">
-          <input type="number" step="0.01" min="0" class="pw-gt-qty"
+          <input type="number" step="0.01" min="0" class="pw-gt-qty" data-is-tool="0"
             data-res-id="${esc(it.resource_id)}" data-res-name="${esc(it.name)}" data-res-unit="${esc(it.unit)}"
             value="${rem}"
             style="width:110px;padding:6px 8px;border:2px solid #0056b3;border-radius:6px;text-align:center;font-weight:700;color:#0056b3;font-size:13px;background:#fff;">
         </td>
       </tr>`;
     }).join("") || `<tr><td colspan="6" class="muted" style="text-align:center;padding:18px;">Sem materiais BOM associados às atividades desta obra.</td></tr>`;
+
+    renderPwToolsTable();
 
     const pct = totalBudgeted > 0 ? Math.min(100, Math.round((totalSent / totalBudgeted) * 100)) : 0;
     if ($("pw-gt-progress-badge")) {
@@ -857,7 +888,7 @@ export function initOpsModules(supabase, coreState) {
               <td>${g.dispatched_at ? new Date(g.dispatched_at).toLocaleDateString("pt-PT") : "—"}</td>
               <td>${esc(g.origin?.name || "—")}</td>
               <td>${esc(g.transported_by_name || "—")}</td>
-              <td>${g.items.length} artigo(s)</td>
+              <td>${g.items.filter((x) => !x.isTool).length} mat. / ${g.items.filter((x) => x.isTool).length} ferr.</td>
               <td><span class="badge ${g.status === "recebida" ? "badge-ok" : "badge-warn"}">${esc(g.status)}</span></td>
               <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-pw-reprint-gt="${i}">🖨️ PDF</button></td>
             </tr>`).join("")}</tbody>
@@ -865,6 +896,40 @@ export function initOpsModules(supabase, coreState) {
         : "Nenhuma guia emitida até ao momento.";
     }
   }
+
+  function renderPwToolsTable() {
+    const tbody = $("pw-gt-tools-tbody");
+    if (!tbody) return;
+    const sentMap = pw.gtSentMap || new Map();
+    const list = pw.gtTools || [];
+    tbody.innerHTML = list.map((t) => {
+      const onSite = Math.round(sentMap.get(t.resource_id) || 0);
+      const defSend = onSite > 0 ? 0 : 1;
+      return `<tr>
+        <td><strong>${esc(t.name)}</strong></td>
+        <td style="text-align:center;font-weight:700;color:${onSite > 0 ? "#15803d" : "#64748b"};">${onSite}</td>
+        <td style="text-align:center;">
+          <input type="number" step="1" min="0" class="pw-gt-qty" data-is-tool="1"
+            data-res-id="${esc(t.resource_id)}" data-res-name="${esc(t.name)}" data-res-unit="un"
+            value="${defSend}"
+            style="width:110px;padding:6px 8px;border:2px solid #d97706;border-radius:6px;text-align:center;font-weight:700;color:#b45309;font-size:13px;background:#fff;">
+        </td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="3" class="muted" style="text-align:center;padding:12px;">Sem ferramentas BOM — use "+ Adicionar" acima para registar ferramentas enviadas.</td></tr>`;
+  }
+
+  $("btn-pw-gt-add-tool")?.addEventListener("click", () => {
+    const sel = $("pw-gt-add-tool-sel");
+    if (!sel?.value) return;
+    const found = (pw.allToolsCatalog || []).find((t) => t.id === sel.value);
+    if (!found) return;
+    pw.gtTools = pw.gtTools || [];
+    if (!pw.gtTools.some((x) => x.resource_id === found.id)) {
+      pw.gtTools.push({ resource_id: found.id, name: found.name, unit: found.unit || "un" });
+      renderPwToolsTable();
+    }
+    sel.value = "";
+  });
 
   $("pw-activities-planner")?.addEventListener("click", (e) => {
     const addBtn = e.target.closest("[data-pw-add-area]");
@@ -1018,10 +1083,11 @@ export function initOpsModules(supabase, coreState) {
       resource_id: inp.dataset.resId,
       name: inp.dataset.resName || "Material",
       unit: inp.dataset.resUnit || "un",
-      qty: Number(inp.value || 0)
+      qty: Number(inp.value || 0),
+      isTool: inp.dataset.isTool === "1"
     })).filter((x) => x.resource_id && x.qty > 0);
     if (!items.length) {
-      alert("Indique pelo menos um material com quantidade superior a 0.");
+      alert("Indique pelo menos um material ou ferramenta com quantidade superior a 0.");
       return;
     }
 
