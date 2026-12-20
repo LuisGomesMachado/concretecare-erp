@@ -577,10 +577,10 @@ export function initOpsModules(supabase, coreState) {
       for (const h of hired) {
         if (!h.activity_id) continue;
         for (const r of (recs || []).filter((x) => x.activity_id === h.activity_id)) {
-          const cat = String(r.resources?.category || "material").toLowerCase();
+          const cat = String(r.resources?.category || "").toLowerCase();
           const k = `${r.resources?.name || "Recurso"}|${r.resources?.unit || "un"}`;
           const add = Number(h.quantity || 0) * Number(r.qty_per_unit || 0);
-          if (cat === "equipment" || cat === "equipamento") tools.set(k, (tools.get(k) || 0) + add);
+          if (cat === "tool" || cat === "equipment" || cat === "equipamento" || cat === "machine" || cat === "epi") tools.set(k, (tools.get(k) || 0) + add);
           else if (cat === "labor" || cat === "mao_obra") labor.set(k, (labor.get(k) || 0) + add);
           else mats.set(k, (mats.get(k) || 0) + add);
         }
