@@ -420,10 +420,26 @@ export function initOpsModules(supabase, coreState) {
     document.querySelectorAll("[data-pw-step]").forEach((b) => {
       b.classList.toggle("active", Number(b.dataset.pwStep) === step);
     });
+    if ($("btn-pw-back")) {
+      $("btn-pw-back").textContent = step > 1 ? "Voltar" : "Cancelar";
+    }
     if ($("btn-pw-next")) {
-      $("btn-pw-next").textContent = step < 4 ? "Prosseguir ➔" : "✓ Concluir Planeamento";
+      if (step < 4) {
+        $("btn-pw-next").textContent = "Prosseguir ➔";
+        $("btn-pw-next").style.background = "";
+        $("btn-pw-next").style.borderColor = "";
+      } else {
+        $("btn-pw-next").textContent = "✓ Concluir e Fechar";
+        $("btn-pw-next").style.background = "#fd7e14";
+        $("btn-pw-next").style.borderColor = "#fd7e14";
+      }
     }
   }
+
+  $("btn-pw-back")?.addEventListener("click", () => {
+    if (pw.step > 1) goToPwStep(pw.step - 1);
+    else $("dlg-preparacao-wizard").close();
+  });
 
   document.querySelectorAll("[data-pw-step]").forEach((b) => {
     b.addEventListener("click", () => goToPwStep(Number(b.dataset.pwStep)));
@@ -571,9 +587,9 @@ export function initOpsModules(supabase, coreState) {
 
     // 4. Step 3 & Step 4 — 4-Card Resource Dashboard (Materiais, Ferramentas, Mão de Obra, Logística) + Activity Area Splitter
     const actIds = [...new Set(hired.map((h) => h.activity_id).filter(Boolean))];
-    const mats = new Map(), tools = new Map(), labor = new Map();
+    const mats = new Map(), matMeta = new Map(), tools = new Map(), labor = new Map();
     if (actIds.length) {
-      const { data: recs } = await supabase.from("activity_recipes").select("activity_id,qty_per_unit,resources(name,unit,sale_unit,pack_quantity,yield_m2,yield_ml,yield_m3,category)").in("activity_id", actIds);
+      const { data: recs } = await supabase.from("activity_recipes").select("activity_id,qty_per_unit,resources(id,name,unit,sale_unit,pack_quantity,yield_m2,yield_ml,yield_m3,category)").in("activity_id", actIds);
       for (const h of hired) {
         if (!h.activity_id) continue;
         for (const r of (recs || []).filter((x) => x.activity_id === h.activity_id)) {
@@ -606,10 +622,15 @@ export function initOpsModules(supabase, coreState) {
             }
             const k = `${res.name || "Material"}|${u}`;
             mats.set(k, (mats.get(k) || 0) + add);
+            if (res.id) matMeta.set(k, res.id);
           }
         }
       }
     }
+    pw.gtMaterials = Array.from(mats.entries()).map(([k, q]) => {
+      const [name, unit] = k.split("|");
+      return { resource_id: matMeta.get(k) || "", name, unit, budgeted: Number(q.toFixed(2)) };
+    });
 
     const fmtList = (m, emptyMsg, decimals = 2) => m.size
       ? `<ul>${Array.from(m.entries()).map(([k, v]) => { const [n, u] = k.split("|"); return `<li><strong>${v.toFixed(decimals)} ${esc(u)}</strong> - ${esc(n)}</li>`; }).join("")}</ul>`
@@ -702,11 +723,147 @@ export function initOpsModules(supabase, coreState) {
     pw.renderActivities = renderPwActivitiesPlanner;
     renderPwActivitiesPlanner();
 
-    // Step 4 BOM Material Summary
-    $("pw-bom-list").innerHTML = Array.from(mats.entries()).map(([k, q]) => {
-      const [name, unit] = k.split("|");
-      return `<div class="alloc-row"><strong>${esc(name)}</strong><span>${q.toFixed(2)} ${esc(unit)}</span></div>`;
-    }).join("") || `<p class="muted">Sem materiais BOM associados às atividades.</p>`;
+    // Step 4 — Full Inline GAS Guia de Transporte (Partial Shipments + History)
+    await renderPwGuiaStep();
+  }
+
+  function printGuiaPdf({ code, origName, destName, dispatchedBy, driver, items }) {
+    const w = window.open("", "_blank", "width=840,height=680");
+    if (!w) return;
+    w.document.write(`<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>${esc(code)}</title>
+      <style>
+        body{font-family:Inter,Arial,sans-serif;margin:36px;color:#1e293b;font-size:13px;}
+        .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #0056b3;padding-bottom:12px;margin-bottom:18px;}
+        .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:12px 14px;margin-bottom:18px;}
+        table{width:100%;border-collapse:collapse;margin-top:10px;}
+        th,td{border:1px solid #cbd5e1;padding:8px 10px;text-align:left;}
+        th{background:#f1f5f9;font-size:12px;text-transform:uppercase;color:#334155;}
+        .sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:44px;text-align:center;}
+        .sig-line{border-top:1px solid #475569;padding-top:6px;font-size:11px;color:#64748b;}
+      </style></head><body>
+      <div class="hd">
+        <div><h2 style="margin:0;color:#0056b3;">CONCRETECARE — Guia de Transporte</h2><div style="color:#64748b;margin-top:4px;">Documento de Expedição de Materiais</div></div>
+        <div style="text-align:right;"><strong style="font-size:15px;">${esc(code)}</strong><br><span style="color:#64748b;">${new Date().toLocaleString("pt-PT")}</span></div>
+      </div>
+      <div class="grid">
+        <div><strong>Origem (Carga):</strong><br>${esc(origName)}</div>
+        <div><strong>Destino (Obra / Descarga):</strong><br>${esc(destName)}</div>
+        <div><strong>Expedido por:</strong><br>${esc(dispatchedBy)}</div>
+        <div><strong>Transportado por / Matrícula:</strong><br>${esc(driver || "—")}</div>
+      </div>
+      <table>
+        <thead><tr><th>Material / Artigo</th><th style="width:80px;text-align:center;">Un</th><th style="width:120px;text-align:right;">Quantidade</th></tr></thead>
+        <tbody>${items.map((i) => `<tr><td>${esc(i.name)}</td><td style="text-align:center;">${esc(i.unit || "un")}</td><td style="text-align:right;"><strong>${Number(i.qty).toFixed(2)}</strong></td></tr>`).join("")}</tbody>
+      </table>
+      <div class="sigs">
+        <div class="sig-line">Expedido por (${esc(dispatchedBy)})</div>
+        <div class="sig-line">Motorista / Transportador</div>
+        <div class="sig-line">Receção em Obra (Data / Assinatura)</div>
+      </div>
+      <script>setTimeout(()=>window.print(),300);</script></body></html>`);
+    w.document.close();
+  }
+
+  async function renderPwGuiaStep() {
+    if (!pw.obraId || !pw.obra) return;
+    const [locRes, jobLocRes] = await Promise.all([
+      supabase.from("locations").select("id,name,location_type").eq("status", "active").order("name"),
+      supabase.from("locations").select("id,name").eq("obra_id", pw.obraId).maybeSingle()
+    ]);
+    const locs = locRes.data || [];
+    const warehouses = locs.filter((l) => l.location_type === "warehouse" || l.location_type === "van");
+    const originList = warehouses.length ? warehouses : locs;
+    const sel = $("pw-gt-origem");
+    if (sel) {
+      const prev = sel.value;
+      sel.innerHTML = originList.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join("");
+      if (prev && originList.some((l) => l.id === prev)) {
+        sel.value = prev;
+      } else {
+        const pref = originList.find((l) => /armazem novo|armaz[eé]m/i.test(l.name));
+        if (pref) sel.value = pref.id;
+      }
+    }
+    if ($("pw-gt-destino")) $("pw-gt-destino").value = pw.obra.project_name || "";
+    if ($("pw-gt-entregue") && !$("pw-gt-entregue").value) {
+      $("pw-gt-entregue").value = coreState.employee?.full_name || "Admin";
+    }
+    if ($("pw-gt-last-pdf")) $("pw-gt-last-pdf").hidden = true;
+
+    // Fetch existing movements/guides for this Obra (via obra_id OR destination_location_id)
+    const jobLocId = jobLocRes.data?.id || null;
+    let movQuery = supabase
+      .from("stock_movements")
+      .select("id,resource_id,quantity,guide_id,resources(name,unit),transport_guides(id,guide_code,dispatched_at,status,dispatched_by_name,transported_by_name,origin:origin_location_id(name))")
+      .eq("movement_type", "transferencia")
+      .order("recorded_at", { ascending: false });
+    if (jobLocId) {
+      movQuery = movQuery.or(`obra_id.eq.${pw.obraId},destination_location_id.eq.${jobLocId}`);
+    } else {
+      movQuery = movQuery.eq("obra_id", pw.obraId);
+    }
+    const { data: movs } = await movQuery;
+
+    const sentMap = new Map();
+    const guidesMap = new Map();
+    for (const m of movs || []) {
+      sentMap.set(m.resource_id, (sentMap.get(m.resource_id) || 0) + Number(m.quantity || 0));
+      if (m.transport_guides?.id) {
+        if (!guidesMap.has(m.transport_guides.id)) {
+          guidesMap.set(m.transport_guides.id, { ...m.transport_guides, items: [] });
+        }
+        guidesMap.get(m.transport_guides.id).items.push({
+          name: m.resources?.name || "Material",
+          unit: m.resources?.unit || "un",
+          qty: Number(m.quantity || 0)
+        });
+      }
+    }
+    pw.gtHistory = Array.from(guidesMap.values());
+
+    let totalBudgeted = 0, totalSent = 0;
+    const matsList = pw.gtMaterials || [];
+    $("pw-gt-items-tbody").innerHTML = matsList.map((it) => {
+      const sent = Number((sentMap.get(it.resource_id) || 0).toFixed(2));
+      const rem = Math.max(0, Number((it.budgeted - sent).toFixed(2)));
+      totalBudgeted += it.budgeted;
+      totalSent += Math.min(it.budgeted, sent);
+      return `<tr>
+        <td><strong>${esc(it.name)}</strong></td>
+        <td style="text-align:center;color:#64748b;">${esc(it.unit)}</td>
+        <td style="text-align:center;font-weight:700;">${it.budgeted}</td>
+        <td style="text-align:center;font-weight:700;color:#15803d;">${sent}</td>
+        <td style="text-align:center;font-weight:700;color:${rem > 0 ? "#d97706" : "#15803d"};">${rem}</td>
+        <td style="text-align:center;">
+          <input type="number" step="0.01" min="0" class="pw-gt-qty"
+            data-res-id="${esc(it.resource_id)}" data-res-name="${esc(it.name)}" data-res-unit="${esc(it.unit)}"
+            value="${rem}"
+            style="width:110px;padding:6px 8px;border:2px solid #0056b3;border-radius:6px;text-align:center;font-weight:700;color:#0056b3;font-size:13px;background:#fff;">
+        </td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="6" class="muted" style="text-align:center;padding:18px;">Sem materiais BOM associados às atividades desta obra.</td></tr>`;
+
+    const pct = totalBudgeted > 0 ? Math.min(100, Math.round((totalSent / totalBudgeted) * 100)) : 0;
+    if ($("pw-gt-progress-badge")) {
+      $("pw-gt-progress-badge").textContent = `Expedido: ${pct}% (${pw.gtHistory.length} guias)`;
+    }
+
+    if ($("pw-gt-history")) {
+      $("pw-gt-history").innerHTML = pw.gtHistory.length
+        ? `<div class="table-wrapper"><table class="data-table">
+            <thead><tr><th>Guia</th><th>Data</th><th>Origem</th><th>Motorista</th><th>Artigos</th><th>Estado</th><th>PDF</th></tr></thead>
+            <tbody>${pw.gtHistory.map((g, i) => `<tr>
+              <td><strong>${esc(g.guide_code)}</strong></td>
+              <td>${g.dispatched_at ? new Date(g.dispatched_at).toLocaleDateString("pt-PT") : "—"}</td>
+              <td>${esc(g.origin?.name || "—")}</td>
+              <td>${esc(g.transported_by_name || "—")}</td>
+              <td>${g.items.length} artigo(s)</td>
+              <td><span class="badge ${g.status === "recebida" ? "badge-ok" : "badge-warn"}">${esc(g.status)}</span></td>
+              <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-pw-reprint-gt="${i}">🖨️ PDF</button></td>
+            </tr>`).join("")}</tbody>
+          </table></div>`
+        : "Nenhuma guia emitida até ao momento.";
+    }
   }
 
   $("pw-activities-planner")?.addEventListener("click", (e) => {
@@ -855,9 +1012,97 @@ export function initOpsModules(supabase, coreState) {
     }
   });
 
-  $("btn-pw-open-guide")?.addEventListener("click", () => {
-    $("dlg-preparacao-wizard").close();
-    $("btn-new-guide")?.click();
+  $("btn-pw-emitir-guia")?.addEventListener("click", async () => {
+    if (!pw.obraId || !pw.obra) return;
+    const items = Array.from(document.querySelectorAll(".pw-gt-qty")).map((inp) => ({
+      resource_id: inp.dataset.resId,
+      name: inp.dataset.resName || "Material",
+      unit: inp.dataset.resUnit || "un",
+      qty: Number(inp.value || 0)
+    })).filter((x) => x.resource_id && x.qty > 0);
+    if (!items.length) {
+      alert("Indique pelo menos um material com quantidade superior a 0.");
+      return;
+    }
+
+    const originId = $("pw-gt-origem")?.value;
+    const origName = $("pw-gt-origem")?.selectedOptions?.[0]?.textContent || "Armazém";
+    const destName = $("pw-gt-destino")?.value?.trim() || pw.obra.project_name || "Obra";
+    const dispatchedBy = $("pw-gt-entregue")?.value?.trim() || coreState.employee?.full_name || "Admin";
+    const driver = $("pw-gt-transporte")?.value?.trim() || "";
+    if (!originId) { alert("Selecione um local de Origem."); return; }
+
+    const btn = $("btn-pw-emitir-guia");
+    btn.disabled = true;
+    try {
+      // Ensure a destination jobsite location exists for this Obra
+      let { data: jobLoc } = await supabase.from("locations").select("id,name").eq("obra_id", pw.obraId).maybeSingle();
+      if (!jobLoc?.id) {
+        const cleanCode = `JOB-${String(pw.obra.obra_code || pw.obraId).replace(/[^A-Z0-9]/gi, "").slice(-10)}`;
+        const { data: created, error: locErr } = await supabase.from("locations").insert({
+          location_code: cleanCode,
+          location_type: "jobsite",
+          name: `${destName} (${pw.obra.obra_code})`,
+          obra_id: pw.obraId,
+          status: "active",
+          discharge_address: pw.obra.city || null
+        }).select("id,name").single();
+        if (locErr) throw locErr;
+        jobLoc = created;
+      }
+
+      const code = `GT-${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)}`;
+      const { data: gRow, error: gErr } = await supabase.from("transport_guides").insert({
+        guide_code: code,
+        origin_location_id: originId,
+        destination_location_id: jobLoc.id,
+        dispatched_by_id: coreState.employee?.id || null,
+        dispatched_by_name: dispatchedBy,
+        transported_by_name: driver || null,
+        status: "em_transito"
+      }).select("id").single();
+      if (gErr) throw gErr;
+
+      const { error: mErr } = await supabase.from("stock_movements").insert(items.map((it) => ({
+        movement_type: "transferencia",
+        guide_id: gRow.id,
+        obra_id: pw.obraId,
+        origin_location_id: originId,
+        destination_location_id: jobLoc.id,
+        resource_id: it.resource_id,
+        quantity: it.qty,
+        is_confirmed: false,
+        performed_by_id: coreState.employee?.id || null
+      })));
+      if (mErr) throw mErr;
+
+      printGuiaPdf({ code, origName, destName, dispatchedBy, driver, items });
+      await renderPwGuiaStep();
+      if ($("pw-gt-last-pdf")) {
+        $("pw-gt-last-pdf").innerHTML = `✓ Guia <strong>${esc(code)}</strong> emitida com ${items.length} artigo(s) e registada em stock!`;
+        $("pw-gt-last-pdf").hidden = false;
+      }
+      await coreState.refreshAll?.();
+    } catch (err) {
+      alert("Erro ao emitir guia: " + (err.message || err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("pw-gt-history")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-pw-reprint-gt]");
+    if (!btn) return;
+    const g = (pw.gtHistory || [])[Number(btn.dataset.pwReprintGt)];
+    if (!g) return;
+    printGuiaPdf({
+      code: g.guide_code,
+      origName: g.origin?.name || "Armazém",
+      destName: pw.obra?.project_name || "Obra",
+      dispatchedBy: g.dispatched_by_name || "—",
+      driver: g.transported_by_name || "",
+      items: g.items
+    });
   });
 
   window.openPreparacaoWizard = openPreparacaoWizard;

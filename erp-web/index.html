@@ -2164,19 +2164,66 @@
         <div id="pw-activities-planner" class="stack"></div>
       </div>
 
-      <!-- STEP 4: GUIA DE TRANSPORTE -->
+      <!-- STEP 4: GUIA DE TRANSPORTE (EXACT GAS 1-TO-1) -->
       <div id="pw-step-4" class="stack" hidden>
         <div class="prep-card" style="border-left:4px solid #0056b3;">
-          <h4><span class="material-symbols-outlined" style="color:#0056b3;font-size:18px;">local_shipping</span> Guia de Transporte — Expedição de Materiais</h4>
-          <p class="muted" style="margin:0 0 12px;font-size:12px;">Materiais calculados a partir das atividades contratadas (BOM) — clique abaixo para emitir a Guia de Transporte em PDF.</p>
-          <div id="pw-bom-list" class="stack-sm" style="margin-bottom:12px;"></div>
-          <button type="button" id="btn-pw-open-guide" class="btn-dark">🚚 Abrir Emissão de Guia de Transporte</button>
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #eee;padding-bottom:10px;margin-bottom:15px;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h4 style="margin:0;color:#0056b3;border:none;padding:0;">
+                <span class="material-symbols-outlined" style="color:#0056b3;font-size:20px;">local_shipping</span>
+                Guia de Transporte — Expedição de Materiais
+              </h4>
+              <p style="margin:4px 0 0;font-size:12px;color:#64748b;">
+                Emite a Guia de Transporte oficial em PDF e regista o envio em stock. Pode ajustar as quantidades para <strong>envios parciais</strong>.
+              </p>
+            </div>
+            <span id="pw-gt-progress-badge" style="font-size:12px;font-weight:700;color:#0056b3;background:#e7f1ff;border:1px solid #b6d4fe;padding:4px 12px;border-radius:12px;">Expedido: 0% (0 guias)</span>
+          </div>
+
+          <div class="grid-2" style="margin-bottom:16px;">
+            <label class="field"><span>Origem (Local de Carga / Armazém)</span><select id="pw-gt-origem"></select></label>
+            <label class="field"><span>Destino (Obra / Local de Descarga)</span><input id="pw-gt-destino" type="text"></label>
+            <label class="field"><span>Expedido por</span><input id="pw-gt-entregue" type="text"></label>
+            <label class="field"><span>Transportado por / Matrícula</span><input id="pw-gt-transporte" type="text" placeholder="Ex: Transportadora / Nome / Matrícula"></label>
+          </div>
+
+          <div class="table-wrapper" style="border:1px solid #dee2e6;border-radius:6px;margin-bottom:15px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Material / Artigo</th>
+                  <th style="text-align:center;width:65px;">Un</th>
+                  <th style="text-align:center;width:105px;">Orçamentado</th>
+                  <th style="text-align:center;width:95px;">Já Enviado</th>
+                  <th style="text-align:center;width:95px;">Por Enviar</th>
+                  <th style="text-align:center;width:140px;color:#0056b3;">Qtd a Enviar Agora</th>
+                </tr>
+              </thead>
+              <tbody id="pw-gt-items-tbody">
+                <tr><td colspan="6" class="muted" style="text-align:center;padding:18px;">A calcular materiais da obra...</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div id="pw-gt-last-pdf" hidden style="background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;border-radius:6px;padding:12px 15px;margin-bottom:14px;font-size:13px;"></div>
+
+          <div style="display:flex;justify-content:flex-end;gap:10px;">
+            <button type="button" id="btn-pw-emitir-guia" style="background:#28a745;color:#fff;border:none;padding:10px 20px;border-radius:6px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:13.5px;box-shadow:0 2px 4px rgba(0,0,0,0.1);">
+              <span class="material-symbols-outlined" style="font-size:18px;">local_shipping</span>
+              Emitir Guia de Transporte (PDF)
+            </button>
+          </div>
+        </div>
+
+        <div class="prep-card" style="border-left:4px solid #6c757d;">
+          <h4><span class="material-symbols-outlined" style="color:#6c757d;font-size:18px;">receipt_long</span> Histórico de Guias Emitidas para esta Obra</h4>
+          <div id="pw-gt-history" style="font-size:12.5px;color:#475569;">Nenhuma guia emitida até ao momento.</div>
         </div>
       </div>
     </div>
 
     <div class="prep-wiz-foot">
-      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+      <button type="button" id="btn-pw-back" class="btn-secondary">Cancelar</button>
       <div style="display:flex;gap:10px;">
         <button type="button" id="btn-pw-save" class="btn-secondary" style="border-color:#fd7e14;color:#c2410c;">💾 Guardar</button>
         <button type="button" id="btn-pw-next" class="btn-primary">Prosseguir ➔</button>
