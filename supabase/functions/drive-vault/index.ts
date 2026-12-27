@@ -621,11 +621,23 @@ serve(async (req: Request) => {
           driveUrl: uploaded.url
         });
       } finally {
-        // Delete temporary Google Doc copy
-        await fetch(
-          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(tempDoc.id)}?supportsAllDrives=true`,
-          { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }
-        ).catch(() => {});
+        // Delete or trash temporary Google Doc copy (Shared Drives require trashed=true when SA is Content Manager)
+        try {
+          const delResp = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(tempDoc.id)}?supportsAllDrives=true`,
+            { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }
+          );
+          if (!delResp.ok) {
+            await fetch(
+              `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(tempDoc.id)}?supportsAllDrives=true`,
+              {
+                method: "PATCH",
+                headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ trashed: true })
+              }
+            );
+          }
+        } catch {}
       }
     }
 
