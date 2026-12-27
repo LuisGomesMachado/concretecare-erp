@@ -54,9 +54,44 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
   const fmtPlain = (v) => `${Number(v || 0).toFixed(2)} €`;
   const fmtNum2 = (v) => Number(v || 0).toFixed(2);
 
-  function getFilteredActivities() {
-    const wtId = $("qb-wt")?.value || "";
-    return wtId ? b.activities.filter((a) => a.work_type_id === wtId) : b.activities;
+  function buildGroupedActivityOptions() {
+    const selectedWtId = $("qb-wt")?.value || "";
+    const byWt = new Map();
+    const ungrouped = [];
+    for (const a of b.activities) {
+      if (a.work_type_id) {
+        if (!byWt.has(a.work_type_id)) byWt.set(a.work_type_id, []);
+        byWt.get(a.work_type_id).push(a);
+      } else {
+        ungrouped.push(a);
+      }
+    }
+
+    const orderedWts = [...b.workTypes].sort((x, y) => {
+      if (x.id === selectedWtId) return -1;
+      if (y.id === selectedWtId) return 1;
+      return 0;
+    });
+
+    const optHtml = (a) => `<option value="${a.id}">${esc(a.activity_code || "")} ${esc(a.name)}</option>`;
+    let html = `<option value="">-- Selecione Atividade --</option>`;
+
+    for (const wt of orderedWts) {
+      const list = byWt.get(wt.id);
+      if (!list?.length) continue;
+      const prefix = wt.id === selectedWtId ? "★ " : "";
+      html += `<optgroup label="${esc(prefix + wt.name)}">${list.map(optHtml).join("")}</optgroup>`;
+    }
+
+    // Any activities tied to inactive/unknown work_type_ids or no work_type_id
+    const knownIds = new Set(b.workTypes.map((w) => w.id));
+    for (const [wtId, list] of byWt.entries()) {
+      if (!knownIds.has(wtId)) ungrouped.push(...list);
+    }
+    if (ungrouped.length) {
+      html += `<optgroup label="Outras Atividades">${ungrouped.map(optHtml).join("")}</optgroup>`;
+    }
+    return html;
   }
 
   function isLaborCategory(cat) {
@@ -176,9 +211,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
   }
 
   function renderQbLines() {
-    const acts = getFilteredActivities();
-    const actOpts = `<option value="">-- Selecione Atividade --</option>` +
-      acts.map((a) => `<option value="${a.id}">${esc(a.activity_code || "")} ${esc(a.name)}</option>`).join("");
+    const actOpts = buildGroupedActivityOptions();
     const elNames = b.elements.map((e) => e.name);
     const teamSize = Math.max(1, Number($("qb-team")?.value || 1));
 
