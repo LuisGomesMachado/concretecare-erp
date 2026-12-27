@@ -273,7 +273,8 @@ function buildSystemInstruction(caller: ResolvedCaller, kbText: string): string 
     `3. Respeita estritamente as permissões do cargo do utilizador (${cargo}). Se o utilizador pedir dados fora das suas ferramentas disponíveis (por exemplo, faturação ou valores comerciais quando tem restrição financeira), explica educadamente que esse módulo não está disponível para o cargo dele.`,
     `4. Se o utilizador enviar uma foto ou PDF de um recibo/fatura de fornecedor, extrai fornecedor, data, categoria (Combustível, Material, Alojamento, Alimentação, Portagens, Outro) e valor total, e chama 'createExpense' (o sistema pedirá confirmação automaticamente antes de gravar e arquivar no Google Drive).`,
     `5. Quando uma ferramenta devolver status 'PENDING_CONFIRMATION', apresenta um resumo claro dos dados a gravar e pede ao utilizador para responder *Sim* para confirmar ou *Não* para cancelar.`,
-    `6. Se o utilizador enviar uma nota de voz, entende o áudio diretamente e responde de forma natural para ser ouvida em voz alta (sem formatação pesada ou tabelas).`,
+    `6. Memória permanente (Base de Conhecimento): se o utilizador for **Admin** e te corrigir um procedimento ou pedir para guardares uma regra/instrução no teu cérebro permanentemente, chama 'listKnowledgeEntries' (se precisares do slug) e depois 'saveKnowledgeEntry' (com mode='append' por defeito) — o sistema pedirá confirmação antes de gravar permanentemente para todos os colaboradores. Se o utilizador NÃO for Admin, explica educadamente que apenas um Administrador pode atualizar a Base de Conhecimento oficial.`,
+    `7. Se o utilizador enviar uma nota de voz, entende o áudio diretamente e responde de forma natural, clara e direta para ser ouvida em voz alta (sem formatação pesada, asteriscos ou tabelas; procura responder de forma concisa em 20 a 45 segundos, salvo se o utilizador pedir explicitamente um procedimento completo passo-a-passo).`,
   ].join("\n") + kbText;
 }
 
@@ -326,14 +327,21 @@ function extractFunctionCalls(steps: any[]): Array<{ id: string; name: string; a
   return calls;
 }
 
+function trimToSentence(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const slice = text.slice(0, maxChars);
+  const lastEnd = Math.max(slice.lastIndexOf("."), slice.lastIndexOf("!"), slice.lastIndexOf("?"));
+  return lastEnd > maxChars * 0.5 ? slice.slice(0, lastEnd + 1).trim() : slice.trim();
+}
+
 async function generateVoiceReply(text: string): Promise<{ base64: string; mimeType: string } | null> {
   try {
-    const clean = text
+    const stripped = text
       .replace(/[*_`#>\[\]]/g, "")
       .replace(/https?:\/\/\S+/g, "")
       .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 650);
+      .trim();
+    const clean = trimToSentence(stripped, 2200);
     if (!clean) return null;
 
     const tryFormat = async (responseFormat: Record<string, unknown>) =>

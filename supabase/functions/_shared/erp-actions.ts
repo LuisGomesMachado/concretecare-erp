@@ -43,6 +43,7 @@ export const READ_ACTIONS = new Set([
   "listEmployees",
   "listLeaveRequests",
   "queryTable",
+  "listKnowledgeEntries",
 ]);
 
 export const WRITE_ACTIONS = new Set([
@@ -65,6 +66,7 @@ export const WRITE_ACTIONS = new Set([
   "updateInvoiceStatus",
   "createExpense",
   "updateLeaveRequest",
+  "saveKnowledgeEntry",
 ]);
 
 // Actions that expose or mutate company financial data (blocked if financialCloak === true)
@@ -144,6 +146,13 @@ export const CONFIRM_REQUIRED_ACTIONS = new Set([
   "updateInvoiceStatus",
   "createExpense",
   "updateLeaveRequest",
+  "saveKnowledgeEntry",
+]);
+
+// Actions restricted strictly to Admin users (e.g. modifying Emma's Corporate Brain)
+export const ADMIN_ONLY_ACTIONS = new Set([
+  "listKnowledgeEntries",
+  "saveKnowledgeEntry",
 ]);
 
 export const ALLOWED_QUERY_TABLES = new Set([
@@ -526,6 +535,10 @@ export function checkPermission(action: string, params: any, ctx: ErpCallerConte
   }
   // Admins have full ERP access
   if (ctx.appRole === "admin") return null;
+
+  if (ADMIN_ONLY_ACTIONS.has(action)) {
+    return "Apenas Administradores podem alterar a Base de Conhecimento (cérebro) da Emma.";
+  }
 
   if (ctx.financialCloak && FINANCIAL_ACTIONS.has(action)) {
     return `A ação '${action}' contém dados financeiros e não está disponível para o teu cargo (${ctx.jobTitleName || ctx.appRole}).`;
@@ -1271,7 +1284,67 @@ export async function executeErpAction(
     return { ok: true, action, leaveRequest: rows?.[0] || null };
   }
 
-  // 8. UNIVERSAL READ-ONLY TABLE QUERY
+  // 8. CORPORATE KNOWLEDGE BASE (ADMIN-ONLY)
+  if (action === "listKnowledgeEntries") {
+    const rows = await sb(
+      "emma_knowledge_base?select=slug,title,category,is_financial_confidential,applies_to,priority,updated_at&is_active=eq.true&order=priority.asc",
+    );
+    return { ok: true, action, entries: rows };
+  }
+
+  if (action === "saveKnowledgeEntry") {
+    const rawSlug = String(p.slug || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "");
+    const title = String(p.title || "").trim();
+    const content = String(p.content || p.content_md || "").trim();
+    const category = String(p.category || "technical_sop").trim();
+    const mode = String(p.mode || "append").trim().toLowerCase(); // "append" | "replace"
+    const isConf = Boolean(p.isFinancialConfidential ?? false);
+
+    if (!rawSlug || !content) return { ok: false, error: "MISSING_KB_FIELDS", message: "slug e content são obrigatórios." };
+
+    const existingRows = await sb(`emma_knowledge_base?slug=eq.${encodeURIComponent(rawSlug)}&limit=1`);
+    const existing = existingRows?.[0] || null;
+    const stamp = new Date().toISOString().slice(0, 10);
+
+    if (existing) {
+      const updatedMd =
+        mode === "replace"
+          ? content
+          : `${existing.content_md}\n\n[Atualização ${stamp} por ${ctx.displayName}]:\n${content}`;
+      const patched = await sb(`emma_knowledge_base?id=eq.${existing.id}`, {
+        method: "PATCH",
+        prefer: "return=representation",
+        body: {
+          ...(title ? { title } : {}),
+          content_md: updatedMd,
+          ...(p.isFinancialConfidential !== undefined ? { is_financial_confidential: isConf } : {}),
+        },
+      });
+      return { ok: true, action, mode, entry: patched?.[0] || null };
+    }
+
+    const validCats = new Set(["company_profile", "technical_sop", "product_datasheet", "commercial_policy", "rfq_rules", "faq_sales"]);
+    const safeCat = validCats.has(category) ? category : "technical_sop";
+    const created = await sb("emma_knowledge_base", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          slug: rawSlug,
+          title: title || rawSlug,
+          category: safeCat,
+          content_md: `[Criado ${stamp} por ${ctx.displayName}]:\n${content}`,
+          is_financial_confidential: isConf,
+          applies_to: ["all"],
+          priority: 25,
+          is_active: true,
+        },
+      ],
+    });
+    return { ok: true, action, mode: "create", entry: created?.[0] || null };
+  }
+
+  // 9. UNIVERSAL READ-ONLY TABLE QUERY
   if (action === "queryTable") {
     const table = String(p.table || "").trim();
     if (!ALLOWED_QUERY_TABLES.has(table)) {
@@ -1689,6 +1762,42 @@ export function buildGeminiTools(ctx: ErpCallerContext) {
           status: { type: "string", enum: ["aprovado", "rejeitado"] },
         },
         required: ["leaveRequestId", "status"],
+      },
+    },
+    {
+      type: "function",
+      name: "listKnowledgeEntries",
+      description: "ADMIN ONLY: List all entries in Emma's permanent Corporate Knowledge Base (slugs, titles, categories).",
+      parameters: { type: "object", properties: {} },
+    },
+    {
+      type: "function",
+      name: "saveKnowledgeEntry",
+      description: "ADMIN ONLY: Permanently save a procedure correction, new SOP rule, or corporate instruction into Emma's Corporate Knowledge Base (public.emma_knowledge_base). Requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: {
+          slug: {
+            type: "string",
+            description: "Target KB slug to update (e.g. 'tanking-technical-sop', 'seal-technical-sop', 'restore-technical-sop', 'company-profile-and-voice', 'email-rfq-qualification-rules') or a new kebab-case slug.",
+          },
+          title: { type: "string", description: "Title for new entry (optional when appending to existing slug)." },
+          category: {
+            type: "string",
+            enum: ["company_profile", "technical_sop", "product_datasheet", "commercial_policy", "rfq_rules", "faq_sales"],
+          },
+          mode: {
+            type: "string",
+            enum: ["append", "replace"],
+            description: "Use 'append' (default) to add a dated correction/rule to an existing SOP without losing prior text, or 'replace' to overwrite.",
+          },
+          content: { type: "string", description: "The exact procedure correction, rule, or technical fact to store permanently." },
+          isFinancialConfidential: {
+            type: "boolean",
+            description: "Set true ONLY if this contains internal costs, margins, or confidential commercial pricing (hidden from field staff).",
+          },
+        },
+        required: ["slug", "content"],
       },
     },
     {
