@@ -1493,12 +1493,19 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     });
   });
 
-  // Generate Real Google Drive PDF from TEMPLATE_DOC_* via drive-vault Edge Function
+  // Generate Real Google Drive PDF from TEMPLATE_DOC_* via drive-vault Edge Function (auto-detects template from quote Work Type)
   $("btn-pb-drive-pdf")?.addEventListener("click", async () => {
-    const propId = $("pb-id").value.trim();
+    if (b.pbAutosaveTimer) {
+      clearTimeout(b.pbAutosaveTimer);
+      b.pbAutosaveTimer = null;
+      await persistProposal({ silent: true });
+    }
+    while (b.pbSaving) await new Promise((r) => setTimeout(r, 50));
+    let propId = $("pb-id").value.trim();
     if (!propId) {
-      alert("Guarde primeiro a Proposta (Rascunho ou Enviada) antes de gerar o PDF no Google Drive.");
-      return;
+      const saved = await persistProposal({ silent: false });
+      if (!saved) return;
+      propId = $("pb-id").value.trim();
     }
     const btn = $("btn-pb-drive-pdf");
     btn.disabled = true;
@@ -1508,7 +1515,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
         body: {
           action: "generate_proposal_pdf",
           proposalId: propId,
-          templateName: $("pb-tpl-sel")?.value || ""
+          templateName: ""
         }
       });
       if (error || !data?.ok) throw new Error(error?.message || data?.message || data?.error || "Falha ao gerar PDF.");
@@ -1518,7 +1525,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       alert("Erro ao gerar PDF no Drive: " + (err.message || err));
     } finally {
       btn.disabled = false;
-      btn.textContent = "📄 Gerar PDF (Drive)";
+      btn.textContent = "📄 Gerar PDF (Visualizar)";
     }
   });
 
