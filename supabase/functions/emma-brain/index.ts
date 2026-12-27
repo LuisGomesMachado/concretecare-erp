@@ -468,60 +468,74 @@ Deno.serve(async (req) => {
       const intent = parseConfirmationIntent(textInput);
       if (intent) {
         const pendingRows = await sb(
-          `emma_pending_confirmations?conversation_id=eq.${conv.id}&status=eq.pending&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&order=created_at.desc&limit=1`,
+          `emma_pending_confirmations?conversation_id=eq.${conv.id}&status=eq.pending&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&order=created_at.asc&limit=10`,
         );
-        const pending = pendingRows?.[0];
-        if (pending) {
+        if (Array.isArray(pendingRows) && pendingRows.length > 0) {
           if (intent === "cancel") {
-            await sb(`emma_pending_confirmations?id=eq.${pending.id}`, {
-              method: "PATCH",
-              body: { status: "cancelled", resolved_at: new Date().toISOString() },
-            });
-            const cancelReply = `Cancelado — não executei a ação *${pending.action_name}*.`;
+            for (const pending of pendingRows) {
+              await sb(`emma_pending_confirmations?id=eq.${pending.id}`, {
+                method: "PATCH",
+                body: { status: "cancelled", resolved_at: new Date().toISOString() },
+              });
+            }
+            const names = pendingRows.map((p: any) => `*${p.action_name}*`).join(", ");
+            const cancelReply = `Cancelado — não executei ${pendingRows.length > 1 ? `as ações ${names}` : `a ação ${names}`}.`;
             await sb("emma_messages", {
               method: "POST",
               body: [{ conversation_id: conv.id, direction: "outbound", content_text: cancelReply }],
             });
-            return json({ ok: true, replyText: cancelReply, cancelledAction: pending.action_name });
+            return json({ ok: true, replyText: cancelReply, cancelledActions: pendingRows.map((p: any) => p.action_name) });
           }
 
-          // Execute confirmed action!
-          const storedParams = { ...(pending.action_params || {}) };
-          const storedMedia = storedParams.__pendingMedia || null;
-          delete storedParams.__pendingMedia;
+          // Execute ALL pending confirmed actions queued in this turn!
+          const results: Array<{ action: string; ok: boolean; result: any }> = [];
+          for (const pending of pendingRows) {
+            const storedParams = { ...(pending.action_params || {}) };
+            const storedMedia = storedParams.__pendingMedia || null;
+            delete storedParams.__pendingMedia;
 
-          const execCtx: ErpCallerContext = { ...caller.ctx, pendingMedia: storedMedia };
-          const result = await executeErpAction(pending.action_name, storedParams, execCtx);
+            const execCtx: ErpCallerContext = { ...caller.ctx, pendingMedia: storedMedia };
+            let result: any;
+            try {
+              result = await executeErpAction(pending.action_name, storedParams, execCtx);
+            } catch (e: any) {
+              result = { ok: false, error: "EXEC_ERROR", message: e?.message || String(e) };
+            }
 
-          await sb(`emma_pending_confirmations?id=eq.${pending.id}`, {
-            method: "PATCH",
-            body: {
-              status: "executed",
-              resolved_at: new Date().toISOString(),
-              execution_result: result,
-              action_params: storedParams, // strip base64 media after execution
-            },
-          });
-
-          await sb("emma_audit_log", {
-            method: "POST",
-            body: [
-              {
-                conversation_id: conv.id,
-                employee_id: caller.ctx.employeeId || null,
-                channel: caller.ctx.channel,
-                action_name: pending.action_name,
-                is_write: true,
-                params: storedParams,
-                ok: Boolean(result?.ok),
-                error_message: result?.ok ? null : String(result?.message || result?.error || "ERROR"),
+            await sb(`emma_pending_confirmations?id=eq.${pending.id}`, {
+              method: "PATCH",
+              body: {
+                status: "executed",
+                resolved_at: new Date().toISOString(),
+                execution_result: result,
+                action_params: storedParams, // strip base64 media after execution
               },
-            ],
-          });
+            });
 
-          const confirmReply = result?.ok
-            ? `Feito! Ação *${pending.action_name}* executada com sucesso.${result.receiptArchived ? " Recibo arquivado no Google Drive." : ""}`
-            : `Não consegui concluir *${pending.action_name}*: ${result?.message || result?.error || "erro desconhecido"}.`;
+            await sb("emma_audit_log", {
+              method: "POST",
+              body: [
+                {
+                  conversation_id: conv.id,
+                  employee_id: caller.ctx.employeeId || null,
+                  channel: caller.ctx.channel,
+                  action_name: pending.action_name,
+                  is_write: true,
+                  params: storedParams,
+                  ok: Boolean(result?.ok),
+                  error_message: result?.ok ? null : String(result?.message || result?.error || "ERROR"),
+                },
+              ],
+            });
+            results.push({ action: pending.action_name, ok: Boolean(result?.ok), result });
+          }
+
+          const lines = results.map((r) =>
+            r.ok
+              ? `✅ *${r.action}* executada com sucesso.${r.result?.receiptArchived ? " Recibo arquivado no Google Drive." : ""}`
+              : `❌ *${r.action}* falhou: ${r.result?.message || r.result?.error || "erro desconhecido"}`,
+          );
+          const confirmReply = results.length === 1 ? lines[0].replace(/^✅ /, "Feito! ") : `Feito!\n${lines.join("\n")}`;
 
           await sb("emma_messages", {
             method: "POST",
@@ -530,7 +544,7 @@ Deno.serve(async (req) => {
                 conversation_id: conv.id,
                 direction: "outbound",
                 content_text: confirmReply,
-                tool_calls: [{ name: pending.action_name, ok: Boolean(result?.ok) }],
+                tool_calls: results.map((r) => ({ name: r.action, ok: r.ok })),
               },
             ],
           });
@@ -539,8 +553,9 @@ Deno.serve(async (req) => {
           return json({
             ok: true,
             replyText: confirmReply,
-            executedAction: pending.action_name,
-            result,
+            executedAction: results[0]?.action,
+            executedActions: results.map((r) => r.action),
+            results,
             voiceAudio: voice,
           });
         }
