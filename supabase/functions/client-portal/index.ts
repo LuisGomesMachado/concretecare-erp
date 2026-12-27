@@ -37,9 +37,17 @@ Deno.serve(async (req) => {
 
     if (!email || !code) return json({ ok: false, error: "Indique o seu Email e o Código do Processo (PRJ-...)." }, 400);
 
-    const procs = await sb(`processes?process_code=ilike.${encodeURIComponent(code)}&select=id,process_code,name,city,address,phase,client_id,clients(name,nif,email)&limit=1`);
-    const proc = procs?.[0];
-    if (!proc) return json({ ok: false, error: "Processo não encontrado." }, 404);
+    let procs = await sb(`processes?process_code=ilike.${encodeURIComponent(code)}&select=id,process_code,name,city,address,phase,client_id,clients(name,nif,email)&limit=1`);
+    let proc = procs?.[0];
+    if (!proc) {
+      // Also accept Proposal Codes (PC-XXXXX) from email / PDF Adjudicar Proposta links
+      const propHit = await sb(`proposals?proposal_code=ilike.${encodeURIComponent(code)}&select=process_id&limit=1`);
+      if (propHit?.[0]?.process_id) {
+        procs = await sb(`processes?id=eq.${encodeURIComponent(propHit[0].process_id)}&select=id,process_code,name,city,address,phase,client_id,clients(name,nif,email)&limit=1`);
+        proc = procs?.[0];
+      }
+    }
+    if (!proc) return json({ ok: false, error: "Processo ou Proposta não encontrado." }, 404);
 
     // Check contact match + portal_access_grants
     const contacts = await sb(`contacts?email=ilike.${encodeURIComponent(email)}&select=id,full_name,email,client_id&limit=5`);
@@ -79,7 +87,7 @@ Deno.serve(async (req) => {
 
     const [obras, proposals] = await Promise.all([
       sb(`obras?process_id=eq.${proc.id}&select=id,obra_code,project_name,status,progress_pct,planned_start_date,planned_end_date`),
-      sb(`proposals?process_id=eq.${proc.id}&select=id,proposal_code,proposal_name,status,kanban_stage,total_value,valid_until,documents(drive_web_view_url)`)
+      sb(`proposals?process_id=eq.${proc.id}&select=id,proposal_code,proposal_name,status,kanban_stage,total_value,valid_until,documents(drive_url)`)
     ]);
 
     const obraIds = (obras || []).map((o: any) => o.id);
