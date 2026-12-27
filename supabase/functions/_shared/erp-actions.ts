@@ -142,22 +142,15 @@ const ACTION_REQUIRED_MODULES: Record<string, string[]> = {
   updateLeaveRequest: ["rh"],
 };
 
-// High-impact / financial / operational writes that require explicit user confirmation
+// High-stakes actions requiring explicit user confirmation (Brain updates, deletions, & billing/proposals)
+// Everyday actions (Calendar events, Tasks, Gmail drafts, Expenses, CRM, Obras, Guides) execute immediately!
 export const CONFIRM_REQUIRED_ACTIONS = new Set([
-  "createRFQWithDraftQuote",
-  "updateDraftQuote",
-  "updateQuoteStatus",
+  "saveKnowledgeEntry",
+  "deleteCalendarEvent",
   "createProposalFromQuote",
   "updateProposalStatus",
-  "updateObra",
-  "allocateTeam",
-  "createTransportGuide",
   "createInvoice",
   "updateInvoiceStatus",
-  "createExpense",
-  "updateLeaveRequest",
-  "saveKnowledgeEntry",
-  ...WORKSPACE_WRITE_ACTIONS,
 ]);
 
 // Actions restricted strictly to Admin users (e.g. modifying Emma's Corporate Brain)
