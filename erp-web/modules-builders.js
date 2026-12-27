@@ -1702,44 +1702,93 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
 
       const emTpl = b.emailTemplates.find((t) => String(t.template_key || "").toLowerCase() === wtName.toLowerCase());
       const subject = emTpl?.subject_template && emTpl.subject_template !== "(Sem Assunto)"
-        ? `${emTpl.subject_template} — ${pc} (${proj})`
+        ? emTpl.subject_template
         : `Proposta Comercial ${pc} — ${proj}`;
 
       const rawBody = emTpl?.body_template || "Bom dia {{TITULO_DIRECTOR}},\n\nSegue em anexo a Proposta Comercial {{PC}} relativa ao projeto {{PROJECT}}.";
       const portalLink = `${location.origin}/portal.html?portal=${encodeURIComponent(pc)}`;
       const annexes = matchProposalAttachments(wtName);
-      const annexLines = annexes.length
-        ? `\n\nAnexos Técnicos & Garantia:\n` + annexes.map((a) => `• ${a.name}: ${a.url}`).join("\n")
-        : "";
 
-      const bodyText = rawBody
-        .replace(/\{\{TITULO_DIRECTOR\}\}/gi, tituloDirector)
-        .replace(/\{\{PC\}\}/gi, pc)
-        .replace(/\{\{PROJECT\}\}/gi, proj) +
-        `\n\nProposta PDF (${pc}): ${data.driveUrl || ""}` +
-        annexLines +
-        `\n\n✅ Adjudicar Proposta Online: ${portalLink}` +
-        `\n\nQualquer questão suplementar, encontro-me ao dispor.\n\nCumprimentos,\nDepartamento Comercial\nCONCRETECARE — www.concretecare.pt`;
+      const formattedBodyHtml = esc(
+        rawBody
+          .replace(/\{\{TITULO_DIRECTOR\}\}/gi, tituloDirector)
+          .replace(/\{\{PC\}\}/gi, pc)
+          .replace(/\{\{PROJECT\}\}/gi, proj)
+      ).replace(/\n/g, "<br>");
 
-      const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(toEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
+      const htmlButton = `
+        <div style="margin: 28px 0;">
+          <a href="${esc(portalLink)}" style="background-color:#16a34a;color:#ffffff;padding:14px 28px;text-decoration:none;font-size:16px;font-weight:bold;border-radius:6px;display:inline-block;">
+            ✅ Adjudicar Proposta
+          </a>
+        </div>`;
+
+      const htmlSignature = `
+        <br><div style="font-family:Arial,sans-serif;color:#333;font-size:14px;">
+          <p>Qualquer questão suplementar, encontro-me ao dispor.</p>
+          <p>Cumprimentos,</p>
+          <p><strong>Departamento Comercial</strong></p><br>
+          <img src="https://concretecare.pt/wp-content/uploads/2022/10/Logo-Concretecare.png" alt="ConcreteCare Logo" style="max-height:100px;width:auto;">
+          <p><a href="http://www.concretecare.pt" style="color:#0056b3;text-decoration:none;">www.concretecare.pt</a></p>
+        </div>`;
+
+      const finalHtmlEmail = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#333;">${formattedBodyHtml}${htmlButton}${htmlSignature}</div>`;
+
+      b.lastPdfDraftPayload = {
+        to: toEmail,
+        subject,
+        htmlBody: finalHtmlEmail,
+        attachments: [
+          ...(data.driveFileId ? [{ driveFileId: data.driveFileId, fileName: data.fileName || `${pc}.pdf` }] : []),
+          ...annexes.map((a) => ({ driveFileId: a.driveFileId, fileName: a.name }))
+        ]
+      };
 
       if ($("pdf-ready-msg")) {
         $("pdf-ready-msg").innerHTML = `<strong>${esc(pc)}</strong> criada com sucesso e guardada em <strong>01.02 - Propostas Comerciais</strong>.`;
       }
       if ($("pdf-ready-attachments")) {
-        const allDocs = [{ name: `${pc} (Proposta PDF)`, url: data.driveUrl || "#" }, ...annexes];
+        const allDocs = [{ name: data.fileName || `${pc} (Proposta PDF)`, url: data.driveUrl || "#" }, ...annexes];
         $("pdf-ready-attachments").innerHTML =
-          `<div style="font-weight:700;color:#1e293b;margin-bottom:6px;">📎 Anexos selecionados pelas regras (${allDocs.length}):</div>` +
+          `<div style="font-weight:700;color:#1e293b;margin-bottom:6px;">📎 Anexos incluídos no Rascunho (${allDocs.length}):</div>` +
           allDocs.map((d) => `<div style="padding:2px 0;">• <a href="${esc(d.url)}" target="_blank" rel="noopener" style="color:#0056b3;text-decoration:none;font-weight:600;">${esc(d.name)}</a></div>`).join("");
       }
       if ($("btn-pdf-view")) $("btn-pdf-view").href = data.driveUrl || "#";
-      if ($("btn-pdf-gmail")) $("btn-pdf-gmail").href = gmailUrl;
       $("dlg-pdf-ready")?.showModal();
     } catch (err) {
       alert("Erro ao gerar PDF no Drive: " + (err.message || err));
     } finally {
       btn.disabled = false;
       btn.textContent = "📄 Confirmar e Gerar PDF";
+    }
+  });
+
+  $("btn-pdf-gmail")?.addEventListener("click", async () => {
+    const draftPayload = b.lastPdfDraftPayload;
+    if (!draftPayload) return;
+    const btn = $("btn-pdf-gmail");
+    btn.disabled = true;
+    btn.textContent = "⏳ A criar rascunho no Gmail...";
+    try {
+      const { data, error } = await supabase.functions.invoke("drive-vault", {
+        body: { action: "create_gmail_draft", ...draftPayload }
+      });
+      if (error) {
+        let detail = error.message;
+        try {
+          const errBody = await error.context?.json?.();
+          if (errBody?.message || errBody?.error) detail = errBody.message || errBody.error;
+        } catch {}
+        throw new Error(detail);
+      }
+      if (!data?.ok) throw new Error(data?.message || data?.error || "Falha ao criar rascunho no Gmail.");
+      if (data.draftUrl) window.open(data.draftUrl, "_blank", "noopener");
+      alert(`✓ Rascunho criado no Gmail com ${data.attachedCount || 0} anexo(s) PDF e botão de adjudicação!`);
+    } catch (err) {
+      alert("Erro ao criar rascunho no Gmail: " + (err.message || err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "📝 Criar Rascunho no Gmail";
     }
   });
 

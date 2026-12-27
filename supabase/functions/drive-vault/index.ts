@@ -108,6 +108,60 @@ async function getGoogleDriveToken(): Promise<string> {
   return data.access_token;
 }
 
+async function getGoogleGmailToken(impersonateEmail: string): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const rawSa = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON") || "";
+  if (!rawSa) throw new Error("Secret GOOGLE_SERVICE_ACCOUNT_JSON não configurado.");
+  const sa = JSON.parse(rawSa);
+
+  const header = b64uStr(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claim = b64uStr(JSON.stringify({
+    iss: sa.client_email,
+    sub: impersonateEmail,
+    scope: "https://www.googleapis.com/auth/gmail.compose",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600
+  }));
+
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToArrayBuffer(sa.private_key),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${header}.${claim}`));
+  const jwt = `${header}.${claim}.${b64uBytes(new Uint8Array(sig))}`;
+
+  const resp = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: jwt
+    })
+  });
+  const data = await resp.json();
+  if (!data.access_token) {
+    throw new Error(`Gmail OAuth (Domain-Wide Delegation) falhou para ${impersonateEmail}: ${data.error_description || data.error || JSON.stringify(data)}`);
+  }
+  return data.access_token;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let out = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    out += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(out);
+}
+
+function wrapBase64(b64: string): string {
+  return b64.replace(/.{1,76}/g, "$&\r\n").trimEnd();
+}
+
 // =============================================================================
 // 2. GOOGLE DRIVE API HELPERS (ESCAPED QUERIES, ZERO PUBLIC SHARING)
 // =============================================================================
@@ -616,6 +670,7 @@ serve(async (req: Request) => {
         return jsonResp({
           ok: true,
           templateUsed: tpl.name,
+          fileName: finalPdfName,
           document: savedDoc,
           driveFileId: uploaded.id,
           driveUrl: uploaded.url
@@ -639,6 +694,102 @@ serve(async (req: Request) => {
           }
         } catch {}
       }
+    }
+
+    if (action === "create_gmail_draft") {
+      if (!caller.employee) return jsonResp({ ok: false, error: "FORBIDDEN" }, 403);
+      const to = String(body.to || "").trim();
+      const subject = String(body.subject || "Proposta Comercial CONCRETECARE").trim();
+      const htmlBody = String(body.htmlBody || "").trim();
+      const attachments: Array<{ driveFileId: string; fileName?: string }> = Array.isArray(body.attachments) ? body.attachments : [];
+      const senderEmail = String(body.senderEmail || caller.user?.email || "").trim();
+      if (!senderEmail) return jsonResp({ ok: false, error: "MISSING_SENDER_EMAIL" }, 400);
+
+      const [driveToken, gmailToken] = await Promise.all([
+        getGoogleDriveToken(),
+        getGoogleGmailToken(senderEmail)
+      ]);
+
+      const boundary = "cc_mime_" + crypto.randomUUID().replace(/-/g, "");
+      const enc = new TextEncoder();
+      const subjB64 = bytesToBase64(enc.encode(subject));
+      const parts: string[] = [
+        `To: ${to}`,
+        `Subject: =?UTF-8?B?${subjB64}?=`,
+        `MIME-Version: 1.0`,
+        `Content-Type: multipart/mixed; boundary="${boundary}"`,
+        ``,
+        `--${boundary}`,
+        `Content-Type: text/html; charset="UTF-8"`,
+        `Content-Transfer-Encoding: base64`,
+        ``,
+        wrapBase64(bytesToBase64(enc.encode(htmlBody)))
+      ];
+
+      let attachedCount = 0;
+      for (const att of attachments) {
+        if (!att?.driveFileId) continue;
+        try {
+          const metaResp = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(att.driveFileId)}?fields=name,mimeType&supportsAllDrives=true`,
+            { headers: { Authorization: `Bearer ${driveToken}` } }
+          );
+          const meta = metaResp.ok ? await metaResp.json() : {};
+          const isGdoc = String(meta.mimeType || "").startsWith("application/vnd.google-apps.");
+          const dlUrl = isGdoc
+            ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(att.driveFileId)}/export?mimeType=application/pdf`
+            : `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(att.driveFileId)}?alt=media&supportsAllDrives=true`;
+          const fResp = await fetch(dlUrl, { headers: { Authorization: `Bearer ${driveToken}` } });
+          if (!fResp.ok) continue;
+          const bytes = new Uint8Array(await fResp.arrayBuffer());
+          const rawName = att.fileName || meta.name || `anexo-${attachedCount + 1}.pdf`;
+          const safeName = rawName.toLowerCase().endsWith(".pdf") ? rawName : `${rawName}.pdf`;
+          const nameB64 = bytesToBase64(enc.encode(safeName));
+          const mime = isGdoc ? "application/pdf" : (meta.mimeType || "application/pdf");
+          parts.push(
+            `--${boundary}`,
+            `Content-Type: ${mime}; name="=?UTF-8?B?${nameB64}?="`,
+            `Content-Disposition: attachment; filename="=?UTF-8?B?${nameB64}?="`,
+            `Content-Transfer-Encoding: base64`,
+            ``,
+            wrapBase64(bytesToBase64(bytes))
+          );
+          attachedCount++;
+        } catch {}
+      }
+
+      parts.push(`--${boundary}--`, ``);
+      const rfc822 = parts.join("\r\n");
+
+      const uploadBoundary = "cc_gm_" + crypto.randomUUID().replace(/-/g, "");
+      const multiBody =
+        `--${uploadBoundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{}\r\n` +
+        `--${uploadBoundary}\r\nContent-Type: message/rfc822\r\n\r\n${rfc822}\r\n` +
+        `--${uploadBoundary}--`;
+
+      const draftResp = await fetch(
+        "https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=multipart",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${gmailToken}`,
+            "Content-Type": `multipart/related; boundary="${uploadBoundary}"`
+          },
+          body: multiBody
+        }
+      );
+      const draftData = await draftResp.json();
+      if (!draftResp.ok || !draftData.id) {
+        throw new Error(`Gmail API createDraft falhou (${draftResp.status}): ${JSON.stringify(draftData)}`);
+      }
+      const msgId = draftData.message?.id || draftData.id;
+      return jsonResp({
+        ok: true,
+        draftId: draftData.id,
+        messageId: msgId,
+        attachedCount,
+        draftUrl: `https://mail.google.com/mail/u/0/#drafts?compose=${encodeURIComponent(msgId)}`
+      });
     }
 
     return jsonResp({ ok: false, error: "UNKNOWN_ACTION", action }, 400);
