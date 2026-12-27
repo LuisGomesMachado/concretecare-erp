@@ -77,7 +77,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     const [clRes, cnRes, prRes, qRes, propRes, gdRes, zRes, ptRes, aclRes, jtRes] = await Promise.all([
       supabase.from("clients").select("id,client_code,internal_number,name,client_class,rating,categories,nif,address,postal_code,city,email,phone,linkedin_url,billing_close_day,payment_due_days,default_payment_terms").order("internal_number", { ascending: true, nullsFirst: false }).order("name"),
       supabase.from("contacts").select("id,contact_code,client_id,salutation,full_name,job_role,email,phone,linkedin_url,rating,clients(name)").order("full_name"),
-      supabase.from("processes").select("id,process_code,client_id,primary_contact_id,site_manager_contact_id,name,country,district,zone_id,city,address,phase,kanban_status,priority,source,is_urgent,is_suspended,promoter_name,promoter_contact,architecture_firm,architect_name,engineering_firm,engineer_name,supervision_firm,supervisor_name,notes,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
+      supabase.from("processes").select("id,process_code,client_id,primary_contact_id,site_manager_contact_id,name,country,district,zone_id,city,address,latitude,longitude,maps_url,phase,kanban_status,priority,source,is_urgent,is_suspended,promoter_name,promoter_contact,architecture_firm,architect_name,engineering_firm,engineer_name,supervision_firm,supervisor_name,notes,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
       supabase.from("quotes").select("id,quote_code,process_id,quote_name,status,total_pvp,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(350),
       supabase.from("proposals").select("id,proposal_code,process_id,proposal_name,status,kanban_stage,total_value,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(400),
       supabase.from("transport_guides").select("id,guide_code,status,dispatched_at,dispatched_by_name,received_by_name,origin:locations!transport_guides_origin_location_id_fkey(name),dest:locations!transport_guides_destination_location_id_fkey(name)").order("dispatched_at", { ascending: false }).limit(150),
@@ -1292,6 +1292,9 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       $("prj-name").value = p.name || "";
       $("prj-city").value = p.city || "";
       $("prj-address").value = p.address || "";
+      if ($("prj-lat")) $("prj-lat").value = p.latitude != null ? String(p.latitude) : "";
+      if ($("prj-lng")) $("prj-lng").value = p.longitude != null ? String(p.longitude) : "";
+      if ($("prj-maps-url")) $("prj-maps-url").value = p.maps_url || "";
       $("prj-phase").value = p.phase || "em_projeto";
       $("prj-priority").value = p.priority || "P2";
       $("prj-urgent").checked = Boolean(p.is_urgent);
@@ -1429,6 +1432,9 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     $("dlg-prj-title").textContent = "Criar Novo Processo";
     $("form-process").reset();
     $("prj-id").value = "";
+    if ($("prj-lat")) $("prj-lat").value = "";
+    if ($("prj-lng")) $("prj-lng").value = "";
+    if ($("prj-maps-url")) $("prj-maps-url").value = "";
     fillZoneSelect("");
     fillCountrySelect("Portugal");
     fillDistrictSelect("Portugal", "");

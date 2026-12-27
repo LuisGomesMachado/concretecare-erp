@@ -366,7 +366,73 @@ export function initInteractiveTools(supabase, coreState) {
   window.initErpMapsAutocomplete = () => {
     const input = $("prj-address");
     if (!input || !window.google?.maps?.places) return;
-    const ac = new window.google.maps.places.Autocomplete(input, { componentRestrictions: { country: ["pt", "es", "fr"] } });
+    if (input.dataset.mapsAcInit === "1") return;
+    input.dataset.mapsAcInit = "1";
+
+    const ac = new window.google.maps.places.Autocomplete(input, {
+      componentRestrictions: { country: ["pt", "es", "fr"] },
+      fields: ["formatted_address", "geometry", "name", "url"]
+    });
+
+    const dlg = $("dlg-process");
+    let repositioning = false;
+    const syncPacPosition = () => {
+      const pac = document.querySelector(".pac-container");
+      if (!pac || !dlg || repositioning) return;
+      repositioning = true;
+      try {
+        if (dlg.open && pac.parentElement !== dlg) dlg.appendChild(pac);
+        const rect = input.getBoundingClientRect();
+        if (rect.width > 0) {
+          pac.style.top = `${rect.bottom}px`;
+          pac.style.left = `${rect.left}px`;
+          pac.style.width = `${rect.width}px`;
+        }
+      } finally {
+        repositioning = false;
+      }
+    };
+
+    const watchPac = (pac) => {
+      if (!pac || pac.dataset.erpPacWatched === "1") return;
+      pac.dataset.erpPacWatched = "1";
+      new MutationObserver(() => syncPacPosition()).observe(pac, {
+        attributes: true,
+        attributeFilter: ["style"],
+        childList: true
+      });
+      syncPacPosition();
+    };
+
+    const existingPac = document.querySelector(".pac-container");
+    if (existingPac) watchPac(existingPac);
+    new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        for (const node of m.addedNodes) {
+          if (node instanceof HTMLElement && node.classList.contains("pac-container")) {
+            watchPac(node);
+          }
+        }
+      }
+    }).observe(document.body, { childList: true });
+
+    input.addEventListener("focus", syncPacPosition);
+    input.addEventListener("input", () => {
+      if ($("prj-lat")) $("prj-lat").value = "";
+      if ($("prj-lng")) $("prj-lng").value = "";
+      if ($("prj-maps-url")) $("prj-maps-url").value = "";
+      syncPacPosition();
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        const pac = document.querySelector(".pac-container");
+        if (pac && pac.style.display !== "none" && pac.children.length > 0) {
+          e.preventDefault();
+        }
+      }
+    });
+    dlg?.querySelector(".dlg-body")?.addEventListener("scroll", syncPacPosition, { passive: true });
+
     ac.addListener("place_changed", () => {
       const place = ac.getPlace();
       if (!place?.geometry?.location) return;
@@ -377,4 +443,8 @@ export function initInteractiveTools(supabase, coreState) {
       if ($("prj-maps-url")) $("prj-maps-url").value = place.url || `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
     });
   };
+
+  if (window.__erpMapsReady || window.google?.maps?.places) {
+    window.initErpMapsAutocomplete();
+  }
 }
