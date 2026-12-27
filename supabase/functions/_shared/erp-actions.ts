@@ -78,6 +78,8 @@ export const WRITE_ACTIONS = new Set([
   "createExpense",
   "updateLeaveRequest",
   "saveKnowledgeEntry",
+  "startFieldTask",
+  "finishFieldTask",
   ...WORKSPACE_WRITE_ACTIONS,
 ]);
 
@@ -129,6 +131,10 @@ const ACTION_REQUIRED_MODULES: Record<string, string[]> = {
   updateObra: ["obras"],
   allocateTeam: ["obras"],
   listDailyReports: ["obras", "terreno"],
+  getDailyForemanBriefing: ["obras", "terreno"],
+  startFieldTask: ["obras", "terreno"],
+  finishFieldTask: ["obras", "terreno"],
+  getDailyForemanSummary: ["obras", "dashboard"],
   listSiteInspections: ["projetos", "obras", "terreno"],
   listLocations: ["inventario", "inventario-obra", "armazem", "guia-transporte"],
   getJobsiteInventory: ["inventario", "inventario-obra", "armazem"],
@@ -389,6 +395,95 @@ async function archiveReceiptToDrive(opts: {
     console.error("archiveReceiptToDrive error:", err);
     return null;
   }
+}
+
+async function archiveFieldPhotoToDrive(opts: {
+  base64: string;
+  mimeType: string;
+  fileName: string;
+  workLogId: string;
+  docCategory: "photo_before" | "photo_after";
+  obraFolderId?: string | null;
+  uploadedBy?: string | null;
+}): Promise<{ documentId: string; driveUrl: string } | null> {
+  try {
+    const token = await getGoogleDriveToken();
+    const folderId = opts.obraFolderId || DRIVE_ROOTS.processes;
+    const rawB64 = opts.base64.includes("base64,") ? opts.base64.split("base64,")[1] : opts.base64;
+    const fileBytes = base64ToUint8Array(rawB64);
+
+    const boundary = `emma_${crypto.randomUUID().replace(/-/g, "")}`;
+    const meta = JSON.stringify({ name: opts.fileName, parents: [folderId] });
+    const enc = new TextEncoder();
+    const part1 = enc.encode(
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
+        `--${boundary}\r\nContent-Type: ${opts.mimeType}\r\n\r\n`,
+    );
+    const part2 = enc.encode(`\r\n--${boundary}--`);
+    const body = new Uint8Array(part1.length + fileBytes.length + part2.length);
+    body.set(part1, 0);
+    body.set(fileBytes, part1.length);
+    body.set(part2, part1.length + fileBytes.length);
+
+    const up = await fetch(
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,size,webViewLink",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": `multipart/related; boundary=${boundary}`,
+        },
+        body,
+      },
+    );
+    const uploaded = await up.json();
+    if (!up.ok || !uploaded.id) {
+      console.error("Field photo Drive upload failed:", uploaded);
+      return null;
+    }
+    const driveUrl = uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
+    const docs = await sb("documents", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          entity_type: "work_log",
+          entity_id: opts.workLogId,
+          doc_category: opts.docCategory,
+          storage_provider: "google_drive",
+          drive_file_id: uploaded.id,
+          drive_folder_id: folderId,
+          drive_url: driveUrl,
+          file_name: opts.fileName,
+          mime_type: opts.mimeType,
+          file_size_bytes: Number(uploaded.size || fileBytes.length),
+          uploaded_by: opts.uploadedBy || null,
+        },
+      ],
+    });
+    const docId = docs?.[0]?.id;
+    return docId ? { documentId: docId, driveUrl } : null;
+  } catch (err) {
+    console.error("archiveFieldPhotoToDrive error:", err);
+    return null;
+  }
+}
+
+function getLisbonDateStr(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Lisbon",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function isTeamLeaderRole(allocRole?: string | null, ctx?: ErpCallerContext): boolean {
+  const r = String(allocRole || "").toLowerCase();
+  if (r === "lider" || r === "coordenador" || r === "encarregado") return true;
+  if (ctx?.appRole === "admin" || ctx?.appRole === "coordenador") return true;
+  const cargo = String(ctx?.jobTitleName || "").toLowerCase();
+  return cargo.includes("encarregado") || cargo.includes("chefe") || cargo.includes("coordenador");
 }
 
 // =============================================================================
@@ -1074,6 +1169,462 @@ export async function executeErpAction(
       `daily_site_reports?select=id,obra_id,report_date,occurrences,stoppage_reason,weather_morning,weather_afternoon,obras(obra_code,project_name)&order=report_date.desc&limit=25${filter}`,
     );
     return { ok: true, action, reports: rows };
+  }
+
+  // 4B. EMMA FOREMAN MODE (ENCARREGADA) — DAILY BRIEFING, PHOTO BEFORE/AFTER, TASK UPDATES
+  if (action === "getDailyForemanBriefing") {
+    const workDate = String(p.date || getLisbonDateStr());
+    const targetEmpId =
+      (ctx.appRole === "admin" || ctx.appRole === "coordenador") && p.employeeId
+        ? String(p.employeeId)
+        : ctx.employeeId;
+
+    // 1. Find allocations for this employee covering workDate (or specific obraId)
+    let allocRows: any[] = [];
+    if (p.obraId) {
+      const oRows = await sb(
+        `obras?select=id,obra_code,project_name,status,site_address,city,drive_folder_id,clients(name)&id=eq.${encodeURIComponent(p.obraId)}&limit=1`,
+      );
+      if (oRows?.[0]) {
+        allocRows = [{ obra_id: oRows[0].id, role: "coordenador", obras: oRows[0] }];
+      }
+    } else if (targetEmpId) {
+      const allAllocs = await sb(
+        `obra_allocations?select=id,obra_id,role,start_date,end_date,obras(id,obra_code,project_name,status,site_address,city,drive_folder_id,clients(name))&employee_id=eq.${encodeURIComponent(targetEmpId)}`,
+      );
+      allocRows = (allAllocs || []).filter((a: any) => {
+        if (!a.obras || a.obras.status === "concluida" || a.obras.status === "cancelada") return false;
+        const afterStart = !a.start_date || a.start_date <= workDate;
+        const beforeEnd = !a.end_date || a.end_date >= workDate;
+        return afterStart && beforeEnd;
+      });
+    }
+
+    // Fallback for Admin/Coordenador testing without an explicit allocation row: return active obras
+    if (!allocRows.length && (ctx.appRole === "admin" || ctx.appRole === "coordenador")) {
+      const activeObras = await sb(
+        "obras?select=id,obra_code,project_name,status,site_address,city,drive_folder_id,clients(name)&status=in.(em_execucao,planeada,ativa)&order=updated_at.desc&limit=5",
+      );
+      allocRows = (activeObras || []).map((o: any) => ({ obra_id: o.id, role: "coordenador", obras: o }));
+    }
+
+    const briefings: any[] = [];
+    for (const alloc of allocRows) {
+      const obra = alloc.obras;
+      if (!obra?.id) continue;
+      const [zones, logs, reports] = await Promise.all([
+        sb(
+          `obra_zones?select=id,area_name,activity_name,unit,planned_qty,executed_qty,progress_pct,assigned_employee_id,planned_start_date,planned_end_date,initial_photo_doc_id,notes&obra_id=eq.${obra.id}&order=area_name`,
+        ),
+        sb(
+          `field_work_logs?select=id,obra_zone_id,employee_id,area_name,activity_name,started_at,finished_at,duration_hours,status,progress_pct,qty_produced,photo_before_doc_id,photo_after_doc_id,notes,employees(full_name)&obra_id=eq.${obra.id}&work_date=eq.${workDate}&order=created_at.desc`,
+        ),
+        sb(
+          `daily_site_reports?select=id,report_date,weather_morning,weather_afternoon,occurrences,stoppage_reason&obra_id=eq.${obra.id}&report_date=eq.${workDate}&limit=1`,
+        ),
+      ]);
+
+      const openZones = (zones || [])
+        .filter((z: any) => Number(z.progress_pct || 0) < 100)
+        .map((z: any) => ({
+          id: z.id,
+          area_name: z.area_name,
+          activity_name: z.activity_name,
+          unit: z.unit,
+          planned_qty: Number(z.planned_qty || 0),
+          executed_qty: Number(z.executed_qty || 0),
+          remaining_qty: Math.max(0, Number(z.planned_qty || 0) - Number(z.executed_qty || 0)),
+          progress_pct: Number(z.progress_pct || 0),
+          assigned_to_me: Boolean(targetEmpId && z.assigned_employee_id === targetEmpId),
+          notes: z.notes,
+        }));
+
+      const myLogs = (logs || []).filter((l: any) => !targetEmpId || l.employee_id === targetEmpId);
+      const isLeader = isTeamLeaderRole(alloc.role, ctx);
+
+      briefings.push({
+        obraId: obra.id,
+        obraCode: obra.obra_code,
+        projectName: obra.project_name,
+        clientName: obra.clients?.name || null,
+        address: [obra.site_address, obra.city].filter(Boolean).join(", ") || null,
+        allocationRole: alloc.role,
+        isTeamLeader: isLeader,
+        openZones,
+        myLogsToday: myLogs,
+        allCrewLogsTodayCount: (logs || []).length,
+        dailyReportSubmitted: Boolean(reports?.[0]?.id),
+      });
+    }
+
+    return {
+      ok: true,
+      action,
+      workDate,
+      workdaySchedule: "08:00–17:00 (almoço 12:00–13:00)",
+      employee: { id: targetEmpId, name: ctx.displayName, cargo: ctx.jobTitleName || ctx.appRole },
+      briefings,
+    };
+  }
+
+  if (action === "startFieldTask") {
+    const workDate = String(p.workDate || getLisbonDateStr());
+    let obraId = String(p.obraId || "").trim();
+    let obraZoneId = p.obraZoneId ? String(p.obraZoneId).trim() : null;
+
+    // Resolve obra by code if provided
+    if (!obraId && p.obraCode) {
+      const oRows = await sb(`obras?select=id&obra_code=eq.${encodeURIComponent(p.obraCode)}&limit=1`);
+      obraId = oRows?.[0]?.id || "";
+    }
+    // Resolve obra from obraZoneId if provided
+    let zoneRow: any = null;
+    if (obraZoneId) {
+      const zRows = await sb(`obra_zones?select=*&id=eq.${encodeURIComponent(obraZoneId)}&limit=1`);
+      zoneRow = zRows?.[0] || null;
+      if (zoneRow && !obraId) obraId = zoneRow.obra_id;
+    }
+    // Auto-resolve caller's active obra if still omitted
+    if (!obraId && ctx.employeeId) {
+      const allocs = await sb(
+        `obra_allocations?select=obra_id,role,obras(status)&employee_id=eq.${ctx.employeeId}&limit=5`,
+      );
+      const active = (allocs || []).find((a: any) => a.obras?.status !== "concluida" && a.obras?.status !== "cancelada");
+      if (active) obraId = active.obra_id;
+    }
+    if (!obraId) {
+      return { ok: false, error: "MISSING_OBRA", message: "Indica qual é a obra para eu abrir a tarefa." };
+    }
+    if (!ctx.employeeId) {
+      return { ok: false, error: "MISSING_EMPLOYEE_ID", message: "Não consegui identificar a tua ficha de colaborador." };
+    }
+
+    const [obraRows, allocRows] = await Promise.all([
+      sb(`obras?select=id,obra_code,project_name,drive_folder_id&id=eq.${obraId}&limit=1`),
+      sb(`obra_allocations?select=role&obra_id=eq.${obraId}&employee_id=eq.${ctx.employeeId}&limit=1`),
+    ]);
+    const obra = obraRows?.[0];
+    const isLeader = isTeamLeaderRole(allocRows?.[0]?.role, ctx);
+    const activityName = String(p.activityName || zoneRow?.activity_name || "Execução em Obra").trim();
+    const areaName = String(p.areaName || zoneRow?.area_name || "Zona Geral").trim();
+
+    // Create field_work_logs row
+    const createdRows = await sb("field_work_logs", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          obra_id: obraId,
+          obra_zone_id: obraZoneId,
+          employee_id: ctx.employeeId,
+          work_date: workDate,
+          area_name: areaName,
+          activity_name: activityName,
+          started_at: new Date().toISOString(),
+          status: "em_curso",
+          progress_pct: Number(zoneRow?.progress_pct || 0),
+          notes: p.notes || null,
+        },
+      ],
+    });
+    const workLog = createdRows?.[0];
+
+    let photoDoc: { documentId: string; driveUrl: string } | null = null;
+    if (workLog && ctx.pendingMedia?.base64) {
+      const ext = ctx.pendingMedia.mimeType.includes("png") ? "png" : "jpg";
+      const safeArea = areaName.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 24);
+      const safeUser = ctx.displayName.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 20);
+      photoDoc = await archiveFieldPhotoToDrive({
+        base64: ctx.pendingMedia.base64,
+        mimeType: ctx.pendingMedia.mimeType,
+        fileName: `FotoInicial_${workDate}_${obra?.obra_code || "OBRA"}_${safeArea}_${safeUser}.${ext}`,
+        workLogId: workLog.id,
+        docCategory: "photo_before",
+        obraFolderId: obra?.drive_folder_id || null,
+        uploadedBy: ctx.employeeId,
+      });
+      if (photoDoc?.documentId) {
+        await sb(`field_work_logs?id=eq.${workLog.id}`, {
+          method: "PATCH",
+          body: { photo_before_doc_id: photoDoc.documentId },
+        });
+        if (obraZoneId && !zoneRow?.initial_photo_doc_id) {
+          await sb(`obra_zones?id=eq.${obraZoneId}`, {
+            method: "PATCH",
+            body: { initial_photo_doc_id: photoDoc.documentId },
+          });
+        }
+      }
+    }
+
+    return {
+      ok: true,
+      action,
+      workLogId: workLog?.id,
+      obraCode: obra?.obra_code,
+      projectName: obra?.project_name,
+      areaName,
+      activityName,
+      isTeamLeader: isLeader,
+      photoRole: isLeader ? "team_leader_primary" : "crew_cross_reference",
+      photoArchived: Boolean(photoDoc),
+      photoDriveUrl: photoDoc?.driveUrl || null,
+    };
+  }
+
+  if (action === "finishFieldTask") {
+    const workDate = String(p.workDate || getLisbonDateStr());
+    if (!ctx.employeeId) {
+      return { ok: false, error: "MISSING_EMPLOYEE_ID", message: "Não consegui identificar a tua ficha de colaborador." };
+    }
+
+    // Locate the open field_work_logs row (by workLogId or latest open today for this employee)
+    let workLog: any = null;
+    if (p.workLogId) {
+      const rows = await sb(`field_work_logs?select=*&id=eq.${encodeURIComponent(p.workLogId)}&limit=1`);
+      workLog = rows?.[0] || null;
+    } else {
+      const filterObra = p.obraId ? `&obra_id=eq.${encodeURIComponent(p.obraId)}` : "";
+      const rows = await sb(
+        `field_work_logs?select=*&employee_id=eq.${ctx.employeeId}&work_date=eq.${workDate}&status=eq.em_curso${filterObra}&order=created_at.desc&limit=1`,
+      );
+      workLog = rows?.[0] || null;
+    }
+
+    // If employee didn't open a task in the morning, allow creating+closing in one step if obraId is known
+    let obraId = workLog?.obra_id || String(p.obraId || "").trim();
+    const obraZoneId = workLog?.obra_zone_id || (p.obraZoneId ? String(p.obraZoneId).trim() : null);
+    if (!obraId && p.obraCode) {
+      const oRows = await sb(`obras?select=id&obra_code=eq.${encodeURIComponent(p.obraCode)}&limit=1`);
+      obraId = oRows?.[0]?.id || "";
+    }
+    if (!obraId) {
+      return {
+        ok: false,
+        error: "NO_OPEN_TASK_FOUND",
+        message: "Não encontrei nenhuma tarefa em curso hoje para fechar. Indica-me qual é a obra e a zona.",
+      };
+    }
+
+    const [obraRows, allocRows, zoneRows] = await Promise.all([
+      sb(`obras?select=id,obra_code,project_name,drive_folder_id&id=eq.${obraId}&limit=1`),
+      sb(`obra_allocations?select=role&obra_id=eq.${obraId}&employee_id=eq.${ctx.employeeId}&limit=1`),
+      obraZoneId ? sb(`obra_zones?select=*&id=eq.${obraZoneId}&limit=1`) : Promise.resolve([]),
+    ]);
+    const obra = obraRows?.[0];
+    const zoneRow = zoneRows?.[0] || null;
+    const isLeader = isTeamLeaderRole(allocRows?.[0]?.role, ctx);
+
+    const now = new Date();
+    let durationHours = Number(p.durationHours || 0);
+    if (!durationHours && workLog?.started_at) {
+      const start = new Date(workLog.started_at);
+      let hrs = Math.max(0.25, (now.getTime() - start.getTime()) / 3600000);
+      // Subtract 1h lunch break (12:00-13:00) if shift spans across lunch
+      if (hrs > 4.5) hrs = Math.max(0.5, hrs - 1);
+      durationHours = Number(hrs.toFixed(2));
+    }
+
+    const qtyProduced = p.qtyProduced !== undefined && p.qtyProduced !== null ? Number(p.qtyProduced) : 0;
+    const explicitPct = p.progressPct !== undefined && p.progressPct !== null ? Number(p.progressPct) : null;
+
+    if (!workLog) {
+      const created = await sb("field_work_logs", {
+        method: "POST",
+        prefer: "return=representation",
+        body: [
+          {
+            obra_id: obraId,
+            obra_zone_id: obraZoneId,
+            employee_id: ctx.employeeId,
+            work_date: workDate,
+            area_name: p.areaName || zoneRow?.area_name || "Zona Geral",
+            activity_name: p.activityName || zoneRow?.activity_name || "Execução em Obra",
+            started_at: now.toISOString(),
+            finished_at: now.toISOString(),
+            duration_hours: durationHours || 8,
+            status: "concluido",
+            qty_produced: qtyProduced,
+            progress_pct: explicitPct ?? Number(zoneRow?.progress_pct || 0),
+            materials_notes: p.materialsNotes || null,
+            notes: p.notes || null,
+          },
+        ],
+      });
+      workLog = created?.[0];
+    } else {
+      const patched = await sb(`field_work_logs?id=eq.${workLog.id}`, {
+        method: "PATCH",
+        prefer: "return=representation",
+        body: {
+          finished_at: now.toISOString(),
+          duration_hours: durationHours || workLog.duration_hours || 0,
+          status: "concluido",
+          qty_produced: qtyProduced || workLog.qty_produced || 0,
+          progress_pct: explicitPct ?? workLog.progress_pct ?? 0,
+          materials_notes: p.materialsNotes || workLog.materials_notes || null,
+          notes: p.notes ? [workLog.notes, p.notes].filter(Boolean).join(" | ") : workLog.notes,
+        },
+      });
+      workLog = patched?.[0] || workLog;
+    }
+
+    // Archive after-photo to Google Drive Vault
+    let photoDoc: { documentId: string; driveUrl: string } | null = null;
+    if (workLog && ctx.pendingMedia?.base64) {
+      const ext = ctx.pendingMedia.mimeType.includes("png") ? "png" : "jpg";
+      const safeArea = String(workLog.area_name || "Zona").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 24);
+      const safeUser = ctx.displayName.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 20);
+      photoDoc = await archiveFieldPhotoToDrive({
+        base64: ctx.pendingMedia.base64,
+        mimeType: ctx.pendingMedia.mimeType,
+        fileName: `FotoFinal_${workDate}_${obra?.obra_code || "OBRA"}_${safeArea}_${safeUser}.${ext}`,
+        workLogId: workLog.id,
+        docCategory: "photo_after",
+        obraFolderId: obra?.drive_folder_id || null,
+        uploadedBy: ctx.employeeId,
+      });
+      if (photoDoc?.documentId) {
+        await sb(`field_work_logs?id=eq.${workLog.id}`, {
+          method: "PATCH",
+          body: { photo_after_doc_id: photoDoc.documentId },
+        });
+      }
+    }
+
+    // Only Team Leader (or explicit zone update when leader) updates obra_zones executed_qty & progress_pct
+    // so crew cross-reference photos never double-count production!
+    let updatedZone: any = null;
+    if (zoneRow && isLeader && (qtyProduced > 0 || explicitPct !== null)) {
+      const newExec = Number(zoneRow.executed_qty || 0) + qtyProduced;
+      const planned = Number(zoneRow.planned_qty || 0);
+      const computedPct =
+        explicitPct !== null
+          ? Math.min(100, Math.max(0, explicitPct))
+          : planned > 0
+            ? Math.min(100, Number(((newExec / planned) * 100).toFixed(2)))
+            : Number(zoneRow.progress_pct || 0);
+      const zPatched = await sb(`obra_zones?id=eq.${zoneRow.id}`, {
+        method: "PATCH",
+        prefer: "return=representation",
+        body: { executed_qty: newExec, progress_pct: computedPct },
+      });
+      updatedZone = zPatched?.[0] || null;
+    }
+
+    // Create/update Diário de Obra (daily_site_reports) for Team Leader or when occurrences/stoppages are reported
+    let dailyReportUpdated = false;
+    if (isLeader || p.occurrences || p.stoppageReason) {
+      const existingRep = await sb(
+        `daily_site_reports?select=*&obra_id=eq.${obraId}&report_date=eq.${workDate}&limit=1`,
+      );
+      const actEntry = {
+        area: workLog.area_name,
+        activity: workLog.activity_name,
+        qty: qtyProduced,
+        hours: durationHours,
+        by: ctx.displayName,
+      };
+      if (existingRep?.[0]?.id) {
+        const prevActs = Array.isArray(existingRep[0].activities_summary) ? existingRep[0].activities_summary : [];
+        await sb(`daily_site_reports?id=eq.${existingRep[0].id}`, {
+          method: "PATCH",
+          body: {
+            activities_summary: [...prevActs, actEntry],
+            occurrences: p.occurrences
+              ? [existingRep[0].occurrences, p.occurrences].filter(Boolean).join(" | ")
+              : existingRep[0].occurrences,
+            stoppage_reason: p.stoppageReason || existingRep[0].stoppage_reason,
+            photo_doc_id: photoDoc?.documentId || existingRep[0].photo_doc_id,
+          },
+        });
+      } else {
+        await sb("daily_site_reports", {
+          method: "POST",
+          body: [
+            {
+              obra_id: obraId,
+              report_date: workDate,
+              submitted_by_id: ctx.employeeId,
+              weather_morning: p.weatherMorning || "sol",
+              weather_afternoon: p.weatherAfternoon || "sol",
+              source: "erp",
+              activities_summary: [actEntry],
+              materials_summary: p.materialsNotes ? [{ note: p.materialsNotes }] : [],
+              occurrences: p.occurrences || null,
+              stoppage_reason: p.stoppageReason || null,
+              photo_doc_id: photoDoc?.documentId || null,
+            },
+          ],
+        });
+      }
+      dailyReportUpdated = true;
+    }
+
+    return {
+      ok: true,
+      action,
+      workLogId: workLog?.id,
+      obraCode: obra?.obra_code,
+      projectName: obra?.project_name,
+      areaName: workLog?.area_name,
+      activityName: workLog?.activity_name,
+      durationHours,
+      qtyProduced,
+      isTeamLeader: isLeader,
+      photoRole: isLeader ? "team_leader_primary" : "crew_cross_reference",
+      photoArchived: Boolean(photoDoc),
+      photoDriveUrl: photoDoc?.driveUrl || null,
+      zoneUpdated: updatedZone
+        ? { executed_qty: updatedZone.executed_qty, progress_pct: updatedZone.progress_pct }
+        : null,
+      dailyReportUpdated,
+    };
+  }
+
+  if (action === "getDailyForemanSummary") {
+    if (ctx.appRole !== "admin" && ctx.appRole !== "office" && ctx.appRole !== "coordenador") {
+      return { ok: false, error: "FORBIDDEN", message: "Apenas Administração, Escritório ou Coordenadores podem ver o resumo global das obras." };
+    }
+    const workDate = String(p.date || getLisbonDateStr());
+    const [logs, allocs, reports] = await Promise.all([
+      sb(
+        `field_work_logs?select=id,obra_id,employee_id,area_name,activity_name,status,duration_hours,qty_produced,progress_pct,photo_before_doc_id,photo_after_doc_id,notes,obras(obra_code,project_name),employees(full_name)&work_date=eq.${workDate}&order=created_at.desc&limit=100`,
+      ),
+      sb(
+        `obra_allocations?select=obra_id,employee_id,role,start_date,end_date,obras(obra_code,project_name,status),employees(full_name)&limit=100`,
+      ),
+      sb(
+        `daily_site_reports?select=obra_id,occurrences,stoppage_reason,obras(obra_code,project_name)&report_date=eq.${workDate}&limit=50`,
+      ),
+    ]);
+
+    const activeAllocs = (allocs || []).filter((a: any) => {
+      if (!a.obras || a.obras.status === "concluida" || a.obras.status === "cancelada") return false;
+      return (!a.start_date || a.start_date <= workDate) && (!a.end_date || a.end_date >= workDate);
+    });
+    const loggedEmpKeys = new Set((logs || []).map((l: any) => `${l.obra_id}:${l.employee_id}`));
+    const missingCheckins = activeAllocs
+      .filter((a: any) => !loggedEmpKeys.has(`${a.obra_id}:${a.employee_id}`))
+      .map((a: any) => ({
+        employee: a.employees?.full_name,
+        role: a.role,
+        obraCode: a.obras?.obra_code,
+        projectName: a.obras?.project_name,
+      }));
+
+    return {
+      ok: true,
+      action,
+      workDate,
+      totalLogsToday: (logs || []).length,
+      withPhotoBefore: (logs || []).filter((l: any) => Boolean(l.photo_before_doc_id)).length,
+      withPhotoAfter: (logs || []).filter((l: any) => Boolean(l.photo_after_doc_id)).length,
+      stillOpenTasks: (logs || []).filter((l: any) => l.status === "em_curso").length,
+      logs: logs || [],
+      missingCheckins,
+      dailyReports: reports || [],
+    };
   }
 
   if (action === "listSiteInspections") {
@@ -1920,6 +2471,67 @@ export function buildGeminiTools(ctx: ErpCallerContext) {
       parameters: {
         type: "object",
         properties: { obraId: { type: "string" } },
+      },
+    },
+    {
+      type: "function",
+      name: "getDailyForemanBriefing",
+      description: "Get the employee's daily Foreman briefing for today (08:00-17:00, lunch 12:00-13:00): allocated obras, open zones/tasks, remaining quantities, whether the user is the Team Leader, and today's before/after photo status.",
+      parameters: {
+        type: "object",
+        properties: {
+          date: { type: "string", description: "Optional YYYY-MM-DD (defaults to today in Europe/Lisbon)" },
+          obraId: { type: "string", description: "Optional Obra UUID to inspect" },
+          employeeId: { type: "string", description: "Admin/Coordenador only: inspect briefing for a specific employee UUID" },
+        },
+      },
+    },
+    {
+      type: "function",
+      name: "startFieldTask",
+      description: "Open/start a daily jobsite task in field_work_logs and automatically archive any attached WhatsApp initial photo (photo_before) to Google Drive Vault. Works for both Team Leaders (primary log) and crew members (cross-reference photo).",
+      parameters: {
+        type: "object",
+        properties: {
+          obraId: { type: "string", description: "Obra UUID (optional if employee has a single active allocation)" },
+          obraCode: { type: "string", description: "Optional Obra code (e.g. OB-2601)" },
+          obraZoneId: { type: "string", description: "Optional obra_zones UUID from getDailyForemanBriefing" },
+          areaName: { type: "string", description: "Zone/area name (e.g. 'Muro Norte', 'Cave Piso -2')" },
+          activityName: { type: "string", description: "Activity name (e.g. 'Aplicação Krystaline K1')" },
+          notes: { type: "string", description: "Optional start notes or visual QA observations" },
+        },
+      },
+    },
+    {
+      type: "function",
+      name: "finishFieldTask",
+      description: "Close/finish today's open jobsite task in field_work_logs, archive any attached final photo (photo_after) to Google Drive Vault, and (for Team Leaders) update obra_zones executed_qty/progress_pct and the Diário de Obra (daily_site_reports).",
+      parameters: {
+        type: "object",
+        properties: {
+          workLogId: { type: "string", description: "Optional field_work_logs UUID (auto-finds today's open task if omitted)" },
+          obraId: { type: "string", description: "Optional Obra UUID" },
+          obraCode: { type: "string", description: "Optional Obra code" },
+          obraZoneId: { type: "string", description: "Optional obra_zones UUID" },
+          qtyProduced: { type: "number", description: "Quantity executed today (e.g. m2, ml, un)" },
+          progressPct: { type: "number", description: "Optional updated total zone completion percentage (0-100)" },
+          durationHours: { type: "number", description: "Optional hours worked (auto-calculated from start time minus 1h lunch if omitted)" },
+          materialsNotes: { type: "string", description: "Materials/products consumed today" },
+          notes: { type: "string", description: "End-of-day completion notes" },
+          occurrences: { type: "string", description: "Any site occurrences or extra work notes for the Diário de Obra" },
+          stoppageReason: { type: "string", description: "Reason for any work stoppage (e.g. chuva, falta de frente)" },
+        },
+      },
+    },
+    {
+      type: "function",
+      name: "getDailyForemanSummary",
+      description: "ADMIN / OFFICE / COORDENADOR: Get today's executive Foreman digest across all active obras — all started/finished tasks, before/after photo counts (Team Leader + crew cross-reference), missing check-ins, and Diários de Obra.",
+      parameters: {
+        type: "object",
+        properties: {
+          date: { type: "string", description: "Optional YYYY-MM-DD (defaults to today in Europe/Lisbon)" },
+        },
       },
     },
     {
