@@ -436,7 +436,7 @@ Deno.serve(async (req) => {
           components: [
             {
               type: "BODY",
-              text: "Olá {{1}}, aviso da equipa ConcreteCare ({{2}}): {{3}}",
+              text: "Olá {{1}}, tem uma nova notificação operacional da equipa ConcreteCare enviada por {{2}} através do ConcreteCare ERP. Detalhes da instrução: {{3}}. Por favor responda a esta mensagem caso necessite de mais informações ou esclarecimentos.",
               example: {
                 body_text: [["João", "Luis Machado", "Segunda-feira às 8h temos betonagem na obra Belém Vista."]],
               },
