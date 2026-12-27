@@ -337,7 +337,7 @@ serve(async (req: Request) => {
       const templateOverride = String(body.templateName || "").trim();
       if (!proposalId) return jsonResp({ ok: false, error: "MISSING_PROPOSAL_ID" }, 400);
 
-      const sbHeaders = { apikey: caller.serviceKey, Authorization: `Bearer ${caller.serviceKey}` };
+      const sbHeaders = { apikey: caller.svcKey, Authorization: `Bearer ${caller.svcKey}` };
       const propResp = await fetch(
         `${caller.supaUrl}/rest/v1/proposals?id=eq.${encodeURIComponent(proposalId)}&select=*,clients(name,nif,city),processes(process_code,name,city),quotes(tee_days,teo_days,concrete_pours_cnt,work_types(name))&limit=1`,
         { headers: sbHeaders }
@@ -472,8 +472,8 @@ serve(async (req: Request) => {
             storage_provider: "google_drive",
             drive_file_id: uploaded.id,
             drive_folder_id: targetFolder.id,
-            drive_web_view_url: uploaded.url,
-            uploaded_by_id: caller.employee.id
+            drive_url: uploaded.url,
+            uploaded_by: caller.employee.id
           }])
         });
         const docs = await docResp.json();

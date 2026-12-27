@@ -1507,6 +1507,8 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       if (!saved) return;
       propId = $("pb-id").value.trim();
     }
+    const contactSel = $("pb-contact");
+    const directorName = contactSel && contactSel.value ? (contactSel.options[contactSel.selectedIndex]?.text || "") : "";
     const btn = $("btn-pb-drive-pdf");
     btn.disabled = true;
     btn.textContent = "A gerar PDF...";
@@ -1515,10 +1517,19 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
         body: {
           action: "generate_proposal_pdf",
           proposalId: propId,
-          templateName: ""
+          templateName: "",
+          directorName
         }
       });
-      if (error || !data?.ok) throw new Error(error?.message || data?.message || data?.error || "Falha ao gerar PDF.");
+      if (error) {
+        let detail = error.message;
+        try {
+          const errBody = await error.context?.json?.();
+          if (errBody?.message || errBody?.error) detail = errBody.message || errBody.error;
+        } catch {}
+        throw new Error(detail);
+      }
+      if (!data?.ok) throw new Error(data?.message || data?.error || "Falha ao gerar PDF.");
       if (data.driveUrl) window.open(data.driveUrl, "_blank", "noopener");
       alert(`✓ PDF gerado com ${data.templateUsed} e arquivado no Google Drive!`);
     } catch (err) {
