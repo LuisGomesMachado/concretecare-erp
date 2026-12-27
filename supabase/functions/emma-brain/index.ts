@@ -1,0 +1,728 @@
+// =============================================================================
+// ConcreteCare ERP — Emma Brain (Native AI Agent Edge Function)
+// =============================================================================
+// Powered by Gemini 4 Hydrogen (v1 Interactions API) + Gemini 3.8 Flash-Lite TTS
+// Supports:
+//   - WhatsApp voice notes, text, receipt photos, PDFs (via service_role)
+//   - In-ERP Copilot drawer (via authenticated Supabase user JWT)
+//   - Role-based ERP tool filtering + financial_cloak enforcement
+//   - Deterministic two-step confirmation before financial/high-impact writes
+//   - Persistent conversation memory + audit logging
+// =============================================================================
+
+import {
+  buildGeminiTools,
+  CONFIRM_REQUIRED_ACTIONS,
+  type ErpCallerContext,
+  executeErpAction,
+  sb,
+  WRITE_ACTIONS,
+} from "../_shared/erp-actions.ts";
+
+const GEMINI_MODEL = "gemini-4-hydrogen";
+const GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts";
+const GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1/interactions";
+const GEMINI_INTERACTIONS_BETA_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" },
+  });
+}
+
+// =============================================================================
+// CALLER RESOLUTION (WHATSAPP / SERVICE_ROLE vs ERP WEB USER JWT)
+// =============================================================================
+
+interface ResolvedCaller {
+  ctx: ErpCallerContext;
+  externalKey: string;
+  voiceRepliesEnabled: boolean;
+  preferredLanguage: string;
+}
+
+const ROLE_RANK: Record<string, number> = {
+  admin: 4,
+  office: 3,
+  coordenador: 2,
+  operacional: 1,
+  cliente: 0,
+};
+
+async function loadModulesForJobTitle(jobTitleId?: string | null): Promise<string[]> {
+  if (!jobTitleId) return [];
+  const rows = await sb(
+    `role_module_permissions?select=module_key&job_title_id=eq.${encodeURIComponent(jobTitleId)}&can_access=eq.true`,
+  );
+  return (rows || []).map((r: any) => String(r.module_key)).filter(Boolean);
+}
+
+function phoneMatches(storedPhone: string | null | undefined, incomingE164Digits: string): boolean {
+  const stored = String(storedPhone || "").replace(/\D/g, "");
+  if (!stored || stored.length < 9) return false;
+  if (stored === incomingE164Digits) return true;
+  if (`351${stored}` === incomingE164Digits) return true;
+  // Match last 9 digits for Portuguese mobile numbers
+  if (incomingE164Digits.startsWith("351") && stored.length === 9 && incomingE164Digits.slice(-9) === stored) {
+    return true;
+  }
+  return false;
+}
+
+async function resolveCaller(req: Request, body: any): Promise<ResolvedCaller> {
+  const authHeader = req.headers.get("Authorization") || "";
+  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+  const svcKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const supaUrl = Deno.env.get("SUPABASE_URL")!;
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
+
+  // Mode A: Internal server-to-server call (whatsapp-webhook / email-rfq)
+  if (token && svcKey && token === svcKey) {
+    const channel = (body.channel || "whatsapp") as "whatsapp" | "email";
+    const phoneDigits = String(body.phoneE164 || body.externalKey || "").replace(/\D/g, "");
+    if (!phoneDigits) {
+      throw { status: 400, message: "MISSING_PHONE_E164" };
+    }
+
+    // 1. Check explicit overrides / blocklist in emma_authorized_phones first
+    const overrideRows = await sb(
+      `emma_authorized_phones?phone_e164=eq.${encodeURIComponent(phoneDigits)}&limit=1`,
+    );
+    const override = overrideRows?.[0];
+    if (override && !override.is_active) {
+      throw { status: 403, message: "PHONE_BLOCKED" };
+    }
+
+    let emp: any = null;
+    if (override?.employee_id) {
+      const empRows = await sb(
+        `employees?select=id,full_name,app_role,job_title_id,preferred_language,job_titles(name,default_app_role,financial_cloak)&id=eq.${encodeURIComponent(override.employee_id)}&limit=1`,
+      );
+      emp = empRows?.[0] || null;
+    }
+
+    if (override) {
+      const allowedModules = await loadModulesForJobTitle(emp?.job_title_id);
+      return {
+        ctx: {
+          employeeId: override.employee_id || emp?.id || null,
+          displayName: override.display_name || emp?.full_name || "Utilizador",
+          appRole: override.app_role,
+          jobTitleName: emp?.job_titles?.name || override.app_role,
+          allowedModules: override.app_role === "admin" ? null : allowedModules,
+          financialCloak: Boolean(override.financial_cloak),
+          channel,
+          pendingMedia: body.media || null,
+        },
+        externalKey: phoneDigits,
+        voiceRepliesEnabled: Boolean(override.voice_replies_enabled),
+        preferredLanguage: override.preferred_language || emp?.preferred_language || "PT",
+      };
+    }
+
+    // 2. Auto-match ANY active ConcreteCare employee by their phone number & Cargo!
+    const activeEmps = await sb(
+      "employees?select=id,full_name,phone,app_role,job_title_id,preferred_language,job_titles(name,default_app_role,financial_cloak)&status=eq.active&phone=not.is.null&limit=300",
+    );
+    const matches = (activeEmps || []).filter((e: any) => phoneMatches(e.phone, phoneDigits));
+    if (!matches.length) {
+      throw { status: 403, message: "PHONE_NOT_AUTHORIZED" };
+    }
+    // Prefer real accounts over test accounts, then highest role rank
+    matches.sort((a: any, b: any) => {
+      const aTest = /test/i.test(a.full_name || "") ? 0 : 1;
+      const bTest = /test/i.test(b.full_name || "") ? 0 : 1;
+      if (aTest !== bTest) return bTest - aTest;
+      return (ROLE_RANK[b.app_role] || 0) - (ROLE_RANK[a.app_role] || 0);
+    });
+    const matched = matches[0];
+    const effectiveRole = matched.app_role || matched.job_titles?.default_app_role || "operacional";
+    const financialCloak =
+      effectiveRole === "admin"
+        ? false
+        : Boolean(matched.job_titles?.financial_cloak ?? (effectiveRole !== "office"));
+    const allowedModules =
+      effectiveRole === "admin" ? null : await loadModulesForJobTitle(matched.job_title_id);
+
+    return {
+      ctx: {
+        employeeId: matched.id,
+        displayName: matched.full_name,
+        appRole: effectiveRole,
+        jobTitleName: matched.job_titles?.name || effectiveRole,
+        allowedModules,
+        financialCloak,
+        channel,
+        pendingMedia: body.media || null,
+      },
+      externalKey: phoneDigits,
+      voiceRepliesEnabled: true,
+      preferredLanguage: matched.preferred_language || "PT",
+    };
+  }
+
+  // Mode B: Authenticated ERP Web user JWT
+  if (!token) throw { status: 401, message: "UNAUTHORIZED" };
+  const userResp = await fetch(`${supaUrl}/auth/v1/user`, {
+    headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+  });
+  if (!userResp.ok) throw { status: 401, message: "INVALID_SESSION" };
+  const user = await userResp.json();
+
+  const emps = await sb(
+    `employees?select=id,full_name,app_role,job_title_id,preferred_language,job_titles(name,financial_cloak)&auth_user_id=eq.${encodeURIComponent(user.id)}&status=eq.active&limit=1`,
+  );
+  const emp = emps?.[0];
+  if (!emp) throw { status: 403, message: "EMPLOYEE_NOT_FOUND" };
+
+  const financialCloak =
+    emp.app_role === "admin" || emp.app_role === "office"
+      ? false
+      : Boolean(emp.job_titles?.financial_cloak ?? true);
+  const allowedModules = emp.app_role === "admin" ? null : await loadModulesForJobTitle(emp.job_title_id);
+
+  return {
+    ctx: {
+      employeeId: emp.id,
+      displayName: emp.full_name,
+      appRole: emp.app_role,
+      jobTitleName: emp.job_titles?.name || emp.app_role,
+      allowedModules,
+      financialCloak,
+      channel: "erp_web",
+      pendingMedia: body.media || null,
+    },
+    externalKey: emp.id,
+    voiceRepliesEnabled: Boolean(body.wantVoiceReply),
+    preferredLanguage: emp.preferred_language || "PT",
+  };
+}
+
+// =============================================================================
+// CONVERSATION & CONFIRMATION HELPERS
+// =============================================================================
+
+async function getOrCreateConversation(channel: string, externalKey: string, employeeId?: string | null) {
+  const existing = await sb(
+    `emma_conversations?channel=eq.${encodeURIComponent(channel)}&external_key=eq.${encodeURIComponent(externalKey)}&limit=1`,
+  );
+  if (existing?.[0]) return existing[0];
+  const created = await sb("emma_conversations", {
+    method: "POST",
+    prefer: "return=representation",
+    body: [{ channel, external_key: externalKey, employee_id: employeeId || null }],
+  });
+  return created[0];
+}
+
+function parseConfirmationIntent(text: string): "confirm" | "cancel" | null {
+  const clean = text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[!.?,]/g, "")
+    .trim();
+  if (/^(sim|s|confirmo|confirmar|ok|okay|pode ser|avanca|forca|yes|y|confirm|go ahead|do it)$/.test(clean)) {
+    return "confirm";
+  }
+  if (/^(nao|n|cancela|cancelar|no|cancel|stop|para|esquece)$/.test(clean)) {
+    return "cancel";
+  }
+  return null;
+}
+
+async function loadKnowledgeBase(channel: string, financialCloak: boolean): Promise<string> {
+  try {
+    const rows = await sb(
+      "emma_knowledge_base?select=title,category,content_md,is_financial_confidential,applies_to&is_active=eq.true&order=priority.asc&limit=30",
+    );
+    const filtered = (rows || []).filter((r: any) => {
+      if (financialCloak && r.is_financial_confidential) return false;
+      const scopes: string[] = Array.isArray(r.applies_to) ? r.applies_to : ["all"];
+      return scopes.includes("all") || scopes.includes(channel);
+    });
+    if (!filtered.length) return "";
+    return (
+      "\n\n=== CONCRETECARE CORPORATE & TECHNICAL KNOWLEDGE BASE ===\n" +
+      filtered.map((r: any) => `### ${r.title}\n${r.content_md}`).join("\n\n---\n\n")
+    );
+  } catch (err) {
+    console.warn("loadKnowledgeBase skipped:", err);
+    return "";
+  }
+}
+
+function buildSystemInstruction(caller: ResolvedCaller, kbText: string): string {
+  const today = new Date().toISOString().slice(0, 10);
+  const cargo = caller.ctx.jobTitleName || caller.ctx.appRole;
+  return [
+    `És a **Emma**, a assistente nativa de IA do ConcreteCare ERP (especialistas em impermeabilização e reabilitação de betão em Portugal).`,
+    `Utilizador atual: ${caller.ctx.displayName} (Cargo: ${cargo}, perfil: ${caller.ctx.appRole}, canal: ${caller.ctx.channel}). Data de hoje: ${today}.`,
+    `Idioma: responde em Português de Portugal (PT-PT) de forma natural, profissional e concisa com colaboradores e clientes — ou em Inglês se o utilizador (ex.: Luís Machado) falar em Inglês.`,
+    `Estilo para WhatsApp/Voz: sê direta, usa listas curtas com valores formatados em euros (€) quando aplicável, e evita texto longo desnecessário.`,
+    `Regras de acesso, procedimentos e segurança:`,
+    `1. Usa sempre as ferramentas do ERP para dados vivos (obras, clientes, orçamentos, propostas, stocks, faturas, despesas) — nunca inventes códigos, valores, stocks ou datas.`,
+    `2. Para dúvidas técnicas, procedimentos de obra, dosagens, tempos de cura, regras de aplicação ou fichas técnicas de produtos, responde com precisão com base na Base de Conhecimento da CONCRETEcare abaixo. Se um produto ou procedimento tiver proibição crítica (ex.: nunca usar Guard Remover em betão aparente, nunca aconselhar onde colocar juntas estruturais/EPEM, não fazer Seal Poliuretano em coberturas nem piscinas elevadas), alerta logo o colaborador.`,
+    `3. Respeita estritamente as permissões do cargo do utilizador (${cargo}). Se o utilizador pedir dados fora das suas ferramentas disponíveis (por exemplo, faturação ou valores comerciais quando tem restrição financeira), explica educadamente que esse módulo não está disponível para o cargo dele.`,
+    `4. Se o utilizador enviar uma foto ou PDF de um recibo/fatura de fornecedor, extrai fornecedor, data, categoria (Combustível, Material, Alojamento, Alimentação, Portagens, Outro) e valor total, e chama 'createExpense' (o sistema pedirá confirmação automaticamente antes de gravar e arquivar no Google Drive).`,
+    `5. Quando uma ferramenta devolver status 'PENDING_CONFIRMATION', apresenta um resumo claro dos dados a gravar e pede ao utilizador para responder *Sim* para confirmar ou *Não* para cancelar.`,
+    `6. Se o utilizador enviar uma nota de voz, entende o áudio diretamente e responde de forma natural para ser ouvida em voz alta (sem formatação pesada ou tabelas).`,
+  ].join("\n") + kbText;
+}
+
+// =============================================================================
+// GEMINI INTERACTIONS API CALLERS
+// =============================================================================
+
+async function callGeminiInteraction(payload: Record<string, unknown>, useBeta = false) {
+  const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
+  if (!apiKey) throw new Error("GEMINI_API_KEY not configured");
+
+  const r = await fetch(useBeta ? GEMINI_INTERACTIONS_BETA_URL : GEMINI_INTERACTIONS_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
+    body: JSON.stringify(payload),
+  });
+  const text = await r.text();
+  if (!r.ok) {
+    throw new Error(`Gemini ${r.status}: ${text.slice(0, 400)}`);
+  }
+  return JSON.parse(text);
+}
+
+function extractTextFromSteps(steps: any[]): string {
+  const parts: string[] = [];
+  for (const step of steps || []) {
+    if (step.type === "model_output" && Array.isArray(step.content)) {
+      for (const item of step.content) {
+        if (item.type === "text" && item.text) parts.push(item.text);
+      }
+    }
+  }
+  return parts.join("\n").trim();
+}
+
+function extractFunctionCalls(steps: any[]): Array<{ id: string; name: string; arguments: any }> {
+  const calls: Array<{ id: string; name: string; arguments: any }> = [];
+  for (const step of steps || []) {
+    if (step.type === "function_call") {
+      calls.push({
+        id: step.id,
+        name: step.name,
+        arguments: step.arguments || {},
+      });
+    }
+  }
+  return calls;
+}
+
+async function generateVoiceReply(text: string): Promise<{ base64: string; mimeType: string } | null> {
+  try {
+    const clean = text
+      .replace(/[*_`#>\[\]]/g, "")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 650);
+    if (!clean) return null;
+
+    const tryFormat = async (responseFormat: Record<string, unknown>) =>
+      await callGeminiInteraction(
+        {
+          model: GEMINI_TTS_MODEL,
+          input: [
+            {
+              type: "user_input",
+              content: [
+                {
+                  type: "text",
+                  text: clean,
+                  annotations: [
+                    {
+                      type: "speech_metadata",
+                      style: "natural European Portuguese, clear, warm and professional",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          response_format: responseFormat,
+          generation_config: {
+            speech_config: [{ voice: "Kore" }],
+          },
+          store: false,
+        },
+        true,
+      );
+
+    let resp: any;
+    for (const fmt of [
+      { type: "audio", mime_type: "audio/mp3" },
+      { type: "audio", mime_type: "audio/ogg" },
+      { type: "audio" },
+    ]) {
+      try {
+        resp = await tryFormat(fmt);
+        break;
+      } catch (e) {
+        console.warn("TTS format fallback:", fmt, e);
+      }
+    }
+    if (!resp) return null;
+
+    for (const step of resp.steps || []) {
+      if (step.type === "model_output" && Array.isArray(step.content)) {
+        for (const item of step.content) {
+          if (item.type === "audio" && item.data) {
+            return { base64: item.data, mimeType: item.mime_type || "audio/mp3" };
+          }
+        }
+      }
+    }
+    return null;
+  } catch (err) {
+    console.error("TTS generation skipped due to error:", err);
+    return null;
+  }
+}
+
+// =============================================================================
+// MAIN HANDLER
+// =============================================================================
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+
+  try {
+    const body = await req.json();
+    const caller = await resolveCaller(req, body);
+    const conv = await getOrCreateConversation(caller.ctx.channel, caller.externalKey, caller.ctx.employeeId);
+
+    const textInput = String(body.text || "").trim();
+    const media = body.media as { base64: string; mimeType: string; fileName?: string } | undefined;
+    const channelMessageId = body.channelMessageId ? String(body.channelMessageId) : null;
+    const wantVoiceReply = Boolean(body.wantVoiceReply && caller.voiceRepliesEnabled);
+
+    if (!textInput && !media?.base64) {
+      return json({ ok: false, error: "EMPTY_INPUT" }, 400);
+    }
+
+    // Deduplicate WhatsApp webhook retries by channelMessageId
+    if (channelMessageId) {
+      const dup = await sb(`emma_messages?channel_message_id=eq.${encodeURIComponent(channelMessageId)}&limit=1`);
+      if (dup?.[0]) {
+        return json({ ok: true, duplicate: true, replyText: "" });
+      }
+    }
+
+    const inputType = media?.mimeType
+      ? media.mimeType.startsWith("audio/")
+        ? "audio"
+        : media.mimeType.startsWith("image/")
+          ? "image"
+          : "document"
+      : "text";
+
+    // Record inbound message
+    await sb("emma_messages", {
+      method: "POST",
+      body: [
+        {
+          conversation_id: conv.id,
+          direction: "inbound",
+          channel_message_id: channelMessageId,
+          input_type: inputType,
+          content_text: textInput || `[${inputType}]`,
+          media_mime_type: media?.mimeType || null,
+        },
+      ],
+    });
+
+    // -------------------------------------------------------------------------
+    // CHECK PENDING WRITE CONFIRMATIONS FIRST (DETERMINISTIC SERVER-SIDE GATE)
+    // -------------------------------------------------------------------------
+    if (textInput && !media?.base64) {
+      const intent = parseConfirmationIntent(textInput);
+      if (intent) {
+        const pendingRows = await sb(
+          `emma_pending_confirmations?conversation_id=eq.${conv.id}&status=eq.pending&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&order=created_at.desc&limit=1`,
+        );
+        const pending = pendingRows?.[0];
+        if (pending) {
+          if (intent === "cancel") {
+            await sb(`emma_pending_confirmations?id=eq.${pending.id}`, {
+              method: "PATCH",
+              body: { status: "cancelled", resolved_at: new Date().toISOString() },
+            });
+            const cancelReply = `Cancelado — não executei a ação *${pending.action_name}*.`;
+            await sb("emma_messages", {
+              method: "POST",
+              body: [{ conversation_id: conv.id, direction: "outbound", content_text: cancelReply }],
+            });
+            return json({ ok: true, replyText: cancelReply, cancelledAction: pending.action_name });
+          }
+
+          // Execute confirmed action!
+          const storedParams = { ...(pending.action_params || {}) };
+          const storedMedia = storedParams.__pendingMedia || null;
+          delete storedParams.__pendingMedia;
+
+          const execCtx: ErpCallerContext = { ...caller.ctx, pendingMedia: storedMedia };
+          const result = await executeErpAction(pending.action_name, storedParams, execCtx);
+
+          await sb(`emma_pending_confirmations?id=eq.${pending.id}`, {
+            method: "PATCH",
+            body: {
+              status: "executed",
+              resolved_at: new Date().toISOString(),
+              execution_result: result,
+              action_params: storedParams, // strip base64 media after execution
+            },
+          });
+
+          await sb("emma_audit_log", {
+            method: "POST",
+            body: [
+              {
+                conversation_id: conv.id,
+                employee_id: caller.ctx.employeeId || null,
+                channel: caller.ctx.channel,
+                action_name: pending.action_name,
+                is_write: true,
+                params: storedParams,
+                ok: Boolean(result?.ok),
+                error_message: result?.ok ? null : String(result?.message || result?.error || "ERROR"),
+              },
+            ],
+          });
+
+          const confirmReply = result?.ok
+            ? `Feito! Ação *${pending.action_name}* executada com sucesso.${result.receiptArchived ? " Recibo arquivado no Google Drive." : ""}`
+            : `Não consegui concluir *${pending.action_name}*: ${result?.message || result?.error || "erro desconhecido"}.`;
+
+          await sb("emma_messages", {
+            method: "POST",
+            body: [
+              {
+                conversation_id: conv.id,
+                direction: "outbound",
+                content_text: confirmReply,
+                tool_calls: [{ name: pending.action_name, ok: Boolean(result?.ok) }],
+              },
+            ],
+          });
+
+          const voice = wantVoiceReply ? await generateVoiceReply(confirmReply) : null;
+          return json({
+            ok: true,
+            replyText: confirmReply,
+            executedAction: pending.action_name,
+            result,
+            voiceAudio: voice,
+          });
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // BUILD MULTIMODAL INPUT FOR GEMINI 4 HYDROGEN
+    // -------------------------------------------------------------------------
+    const inputParts: any[] = [];
+    if (textInput) {
+      inputParts.push({ type: "text", text: textInput });
+    } else if (inputType === "audio") {
+      inputParts.push({ type: "text", text: "Ouve esta nota de voz e responde ou executa o pedido no ERP." });
+    } else if (inputType === "image") {
+      inputParts.push({
+        type: "text",
+        text: "Analisa esta imagem (por exemplo, um recibo/fatura de fornecedor ou documento de obra) e ajuda o utilizador no ERP.",
+      });
+    } else if (inputType === "document") {
+      inputParts.push({ type: "text", text: "Analisa este documento PDF e ajuda o utilizador no ERP." });
+    }
+
+    if (media?.base64 && media?.mimeType) {
+      const cleanB64 = media.base64.includes("base64,") ? media.base64.split("base64,")[1] : media.base64;
+      if (media.mimeType.startsWith("audio/")) {
+        inputParts.push({ type: "audio", data: cleanB64, mime_type: media.mimeType });
+      } else if (media.mimeType.startsWith("image/")) {
+        inputParts.push({ type: "image", data: cleanB64, mime_type: media.mimeType });
+      } else {
+        inputParts.push({ type: "document", data: cleanB64, mime_type: media.mimeType });
+      }
+    }
+
+    const kbText = await loadKnowledgeBase(caller.ctx.channel, caller.ctx.financialCloak);
+    const systemInstruction = buildSystemInstruction(caller, kbText);
+    const tools = buildGeminiTools(caller.ctx);
+
+    // Reuse previous_interaction_id if within 24 hours
+    let prevId: string | undefined = undefined;
+    if (conv.last_interaction_id && conv.last_interaction_at) {
+      const ageMs = Date.now() - new Date(conv.last_interaction_at).getTime();
+      if (ageMs < 24 * 60 * 60 * 1000) prevId = conv.last_interaction_id;
+    }
+
+    let interaction: any;
+    try {
+      interaction = await callGeminiInteraction({
+        model: GEMINI_MODEL,
+        system_instruction: systemInstruction,
+        tools,
+        input: inputParts,
+        ...(prevId ? { previous_interaction_id: prevId } : {}),
+        store: true,
+      });
+    } catch (err) {
+      // If previous_interaction_id expired or is invalid, retry cleanly as a fresh thread
+      if (prevId) {
+        console.warn("Retrying without previous_interaction_id:", err);
+        interaction = await callGeminiInteraction({
+          model: GEMINI_MODEL,
+          system_instruction: systemInstruction,
+          tools,
+          input: inputParts,
+          store: true,
+        });
+      } else {
+        throw err;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // FUNCTION CALLING LOOP (MAX 6 ROUNDS)
+    // -------------------------------------------------------------------------
+    const toolTrace: Array<{ name: string; ok: boolean; pendingConfirmation?: boolean }> = [];
+    for (let round = 0; round < 6; round++) {
+      const calls = extractFunctionCalls(interaction.steps || []);
+      if (!calls.length) break;
+
+      const resultsInput: any[] = [];
+      for (const fc of calls) {
+        let toolResult: any;
+        if (CONFIRM_REQUIRED_ACTIONS.has(fc.name)) {
+          // Queue pending confirmation instead of executing immediately
+          const paramsToStore: any = { ...(fc.arguments || {}) };
+          if (fc.name === "createExpense" && media?.base64) {
+            paramsToStore.__pendingMedia = media;
+          }
+          const summary = `${fc.name}(${JSON.stringify(fc.arguments || {}).slice(0, 240)})`;
+          const created = await sb("emma_pending_confirmations", {
+            method: "POST",
+            prefer: "return=representation",
+            body: [
+              {
+                conversation_id: conv.id,
+                employee_id: caller.ctx.employeeId || null,
+                action_name: fc.name,
+                action_params: paramsToStore,
+                summary_text: summary,
+                status: "pending",
+              },
+            ],
+          });
+          toolResult = {
+            ok: true,
+            status: "PENDING_CONFIRMATION",
+            confirmationId: created?.[0]?.id,
+            message:
+              "Esta ação de escrita aguarda confirmação explícita. Apresenta os detalhes exatos ao utilizador e pede para responder 'Sim' para confirmar ou 'Não' para cancelar.",
+          };
+          toolTrace.push({ name: fc.name, ok: true, pendingConfirmation: true });
+        } else {
+          try {
+            toolResult = await executeErpAction(fc.name, fc.arguments || {}, caller.ctx);
+          } catch (e: any) {
+            toolResult = { ok: false, error: "TOOL_ERROR", message: e?.message || String(e) };
+          }
+          toolTrace.push({ name: fc.name, ok: Boolean(toolResult?.ok) });
+          await sb("emma_audit_log", {
+            method: "POST",
+            body: [
+              {
+                conversation_id: conv.id,
+                employee_id: caller.ctx.employeeId || null,
+                channel: caller.ctx.channel,
+                action_name: fc.name,
+                is_write: WRITE_ACTIONS.has(fc.name),
+                params: fc.arguments || {},
+                ok: Boolean(toolResult?.ok),
+                error_message: toolResult?.ok ? null : String(toolResult?.message || toolResult?.error || ""),
+              },
+            ],
+          });
+        }
+
+        resultsInput.push({
+          type: "function_result",
+          call_id: fc.id,
+          name: fc.name,
+          result: JSON.stringify(toolResult),
+        });
+      }
+
+      interaction = await callGeminiInteraction({
+        model: GEMINI_MODEL,
+        system_instruction: systemInstruction,
+        tools,
+        previous_interaction_id: interaction.id,
+        input: resultsInput,
+        store: true,
+      });
+    }
+
+    const replyText =
+      extractTextFromSteps(interaction.steps || []) ||
+      "Concluído. Precisas de mais alguma coisa?";
+
+    // Persist interaction cursor & outbound message
+    await Promise.all([
+      sb(`emma_conversations?id=eq.${conv.id}`, {
+        method: "PATCH",
+        body: {
+          last_interaction_id: interaction.id,
+          last_interaction_at: new Date().toISOString(),
+        },
+      }),
+      sb("emma_messages", {
+        method: "POST",
+        body: [
+          {
+            conversation_id: conv.id,
+            direction: "outbound",
+            content_text: replyText,
+            tool_calls: toolTrace,
+            gemini_interaction_id: interaction.id,
+          },
+        ],
+      }),
+    ]);
+
+    const voiceAudio = wantVoiceReply ? await generateVoiceReply(replyText) : null;
+
+    return json({
+      ok: true,
+      conversationId: conv.id,
+      interactionId: interaction.id,
+      replyText,
+      toolCalls: toolTrace,
+      voiceAudio,
+    });
+  } catch (err: any) {
+    const status = Number(err?.status || 500);
+    console.error("emma-brain error:", err);
+    return json({ ok: false, error: err?.message || String(err) }, status);
+  }
+});

@@ -8,6 +8,7 @@ import { initInteractiveTools } from "./modules-tools.js";
 import { initQuoteAndProposalBuilders } from "./modules-builders.js";
 import { initOpsModules } from "./modules-ops.js";
 import { initSprint3Modules } from "./modules-sprint3.js";
+import { initEmmaCopilot } from "./modules-emma.js";
 
 // Redirect public Client Portal links (/?portal=PRJ-...) straight to portal.html
 if (new URLSearchParams(location.search).has("portal")) {
@@ -736,4 +737,5 @@ initInteractiveTools(supabase, state);
 initQuoteAndProposalBuilders(supabase, state);
 initOpsModules(supabase, state);
 const sprint3Modules = initSprint3Modules(supabase, state);
+initEmmaCopilot(supabase, state);
 initAuth();

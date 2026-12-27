@@ -1,0 +1,1713 @@
+// =============================================================================
+// ConcreteCare ERP — Shared Schema-Aligned ERP Actions (v1.0 for Emma & APIs)
+// =============================================================================
+// Single source of truth for all ERP read/write actions against Supabase
+// PostgreSQL (aligned with supabase/schema.sql) + Google Drive Vault archiving.
+// =============================================================================
+
+export interface ErpCallerContext {
+  employeeId?: string | null;
+  displayName: string;
+  appRole: "admin" | "office" | "coordenador" | "operacional" | "cliente";
+  jobTitleName?: string | null;
+  allowedModules?: string[] | null;
+  financialCloak: boolean;
+  channel: "whatsapp" | "erp_web" | "email" | "webhook";
+  pendingMedia?: {
+    base64: string;
+    mimeType: string;
+    fileName?: string;
+  } | null;
+}
+
+export const READ_ACTIONS = new Set([
+  "getCatalog",
+  "getDashboardSummary",
+  "findClient",
+  "findContact",
+  "findProcess",
+  "listProcesses",
+  "getQuote",
+  "listQuotes",
+  "getProposal",
+  "listProposals",
+  "listObras",
+  "getObra",
+  "listDailyReports",
+  "listSiteInspections",
+  "listLocations",
+  "getJobsiteInventory",
+  "listTransportGuides",
+  "listInvoices",
+  "listExpenses",
+  "listEmployees",
+  "listLeaveRequests",
+  "queryTable",
+]);
+
+export const WRITE_ACTIONS = new Set([
+  "createClient",
+  "updateClient",
+  "createContact",
+  "updateContact",
+  "createProcess",
+  "updateProcess",
+  "createRFQWithDraftQuote",
+  "updateDraftQuote",
+  "renameQuote",
+  "updateQuoteStatus",
+  "createProposalFromQuote",
+  "updateProposalStatus",
+  "updateObra",
+  "allocateTeam",
+  "createTransportGuide",
+  "createInvoice",
+  "updateInvoiceStatus",
+  "createExpense",
+  "updateLeaveRequest",
+]);
+
+// Actions that expose or mutate company financial data (blocked if financialCloak === true)
+// Note: createExpense is intentionally excluded so field staff with the 'despesas' module can submit receipts.
+export const FINANCIAL_ACTIONS = new Set([
+  "getQuote",
+  "listQuotes",
+  "getProposal",
+  "listProposals",
+  "listInvoices",
+  "listExpenses",
+  "createRFQWithDraftQuote",
+  "updateDraftQuote",
+  "renameQuote",
+  "updateQuoteStatus",
+  "createProposalFromQuote",
+  "updateProposalStatus",
+  "createInvoice",
+  "updateInvoiceStatus",
+]);
+
+// Maps each ERP action to the ERP module keys (from role_module_permissions) that grant access
+const ACTION_REQUIRED_MODULES: Record<string, string[]> = {
+  getDashboardSummary: ["dashboard"],
+  getCatalog: ["inventario", "inventario-obra", "armazem", "orcamentos", "obras", "engenharia"],
+  findClient: ["clientes", "projetos", "obras"],
+  createClient: ["clientes"],
+  updateClient: ["clientes"],
+  findContact: ["contactos", "clientes", "projetos"],
+  createContact: ["contactos", "clientes"],
+  updateContact: ["contactos", "clientes"],
+  findProcess: ["projetos", "pipeline", "orcamentos"],
+  listProcesses: ["projetos", "pipeline", "orcamentos"],
+  createProcess: ["projetos", "pipeline"],
+  updateProcess: ["projetos", "pipeline"],
+  listQuotes: ["orcamentos", "pipeline", "kpis-comerciais"],
+  getQuote: ["orcamentos", "pipeline", "kpis-comerciais"],
+  createRFQWithDraftQuote: ["orcamentos", "projetos"],
+  updateDraftQuote: ["orcamentos"],
+  renameQuote: ["orcamentos"],
+  updateQuoteStatus: ["orcamentos"],
+  listProposals: ["orcamentos", "pipeline", "kpis-comerciais"],
+  getProposal: ["orcamentos", "pipeline", "kpis-comerciais"],
+  createProposalFromQuote: ["orcamentos", "pipeline"],
+  updateProposalStatus: ["orcamentos", "pipeline"],
+  listObras: ["obras", "terreno", "inventario-obra"],
+  getObra: ["obras", "terreno"],
+  updateObra: ["obras"],
+  allocateTeam: ["obras"],
+  listDailyReports: ["obras", "terreno"],
+  listSiteInspections: ["projetos", "obras", "terreno"],
+  listLocations: ["inventario", "inventario-obra", "armazem", "guia-transporte"],
+  getJobsiteInventory: ["inventario", "inventario-obra", "armazem"],
+  listTransportGuides: ["guia-transporte", "armazem"],
+  createTransportGuide: ["guia-transporte", "armazem"],
+  listInvoices: ["centro-custos", "admin-pipeline"],
+  createInvoice: ["centro-custos", "admin-pipeline"],
+  updateInvoiceStatus: ["centro-custos", "admin-pipeline"],
+  listExpenses: ["despesas", "centro-custos"],
+  createExpense: ["despesas"],
+  listEmployees: ["rh", "assiduidade", "obras"],
+  listLeaveRequests: ["rh", "assiduidade"],
+  updateLeaveRequest: ["rh"],
+};
+
+// High-impact / financial / operational writes that require explicit user confirmation
+export const CONFIRM_REQUIRED_ACTIONS = new Set([
+  "createRFQWithDraftQuote",
+  "updateDraftQuote",
+  "updateQuoteStatus",
+  "createProposalFromQuote",
+  "updateProposalStatus",
+  "updateObra",
+  "allocateTeam",
+  "createTransportGuide",
+  "createInvoice",
+  "updateInvoiceStatus",
+  "createExpense",
+  "updateLeaveRequest",
+]);
+
+export const ALLOWED_QUERY_TABLES = new Set([
+  "clients",
+  "contacts",
+  "processes",
+  "quotes",
+  "quote_lines",
+  "proposals",
+  "proposal_lines",
+  "obras",
+  "obra_allocations",
+  "obra_zones",
+  "daily_site_reports",
+  "checklist_submissions",
+  "locations",
+  "resources",
+  "transport_guides",
+  "stock_movements",
+  "invoices",
+  "expenses",
+  "expense_obra_allocations",
+  "employees",
+  "leave_requests",
+  "activities",
+  "work_types",
+  "zones",
+  "suppliers",
+  "v_stock_balances",
+  "v_kanban_pipeline",
+  "v_obra_financial_summary",
+]);
+
+const FINANCIAL_TABLES = new Set([
+  "quotes",
+  "quote_lines",
+  "proposals",
+  "proposal_lines",
+  "invoices",
+  "expenses",
+  "expense_obra_allocations",
+  "v_obra_financial_summary",
+]);
+
+// =============================================================================
+// SUPABASE REST HELPER
+// =============================================================================
+
+export async function sb(
+  path: string,
+  opts: { method?: string; body?: unknown; prefer?: string } = {},
+) {
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const r = await fetch(`${url}/rest/v1/${path}`, {
+    method: opts.method || "GET",
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      ...(opts.prefer ? { Prefer: opts.prefer } : {}),
+    },
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`DB ${r.status}: ${text.slice(0, 300)}`);
+  return text ? JSON.parse(text) : null;
+}
+
+// =============================================================================
+// GOOGLE DRIVE VAULT HELPER (FOR RECEIPT ARCHIVING)
+// =============================================================================
+
+const DRIVE_ROOTS: Record<string, string> = {
+  clients: "10oRNGSAxFDuKbLZT49opFCOj086TAPgT",
+  processes: "1DXrLQsa3S_HowyIoGZddcjGTMqEDzScU",
+  proposals: "1rGmpZH53wxuL8ot81qdhnsBFuN22uJa5",
+  guias: "1NNf_HJ_AoV41sa2kZGfMwmDIkRiZmTEq",
+  expenses_internal: "1wpi_0PZ2gt_QhaSfrQE8RSCqOX8_887c",
+  accounting: "1OFHN-pU-JSghvzQhXdxdxs3RgOk5MOxW",
+  hr: "1xffmpyG6sfl5lxJYDdaYGxWH4zumUsYp",
+};
+
+function b64uBytes(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function b64uStr(str: string): string {
+  return b64uBytes(new TextEncoder().encode(str));
+}
+
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const b64 = pem
+    .replace(/-----BEGIN [^-]+-----/g, "")
+    .replace(/-----END [^-]+-----/g, "")
+    .replace(/\s+/g, "");
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+let cachedDriveToken: { token: string; exp: number } | null = null;
+
+async function getGoogleDriveToken(): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  if (cachedDriveToken && cachedDriveToken.exp > now + 60) {
+    return cachedDriveToken.token;
+  }
+  const rawSa = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON") || "";
+  if (!rawSa) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON not configured");
+  const sa = JSON.parse(rawSa);
+  const header = b64uStr(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claim = b64uStr(
+    JSON.stringify({
+      iss: sa.client_email,
+      scope: "https://www.googleapis.com/auth/drive",
+      aud: "https://oauth2.googleapis.com/token",
+      exp: now + 3600,
+      iat: now,
+    }),
+  );
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToArrayBuffer(sa.private_key),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = new Uint8Array(
+    await crypto.subtle.sign(
+      "RSASSA-PKCS1-v1_5",
+      key,
+      new TextEncoder().encode(`${header}.${claim}`),
+    ),
+  );
+  const assertion = `${header}.${claim}.${b64uBytes(sig)}`;
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${assertion}`,
+  });
+  const data = await r.json();
+  if (!r.ok || !data.access_token) {
+    throw new Error(`Drive OAuth failed: ${JSON.stringify(data).slice(0, 200)}`);
+  }
+  cachedDriveToken = { token: data.access_token, exp: now + Number(data.expires_in || 3600) };
+  return data.access_token;
+}
+
+async function archiveReceiptToDrive(opts: {
+  base64: string;
+  mimeType: string;
+  fileName: string;
+  expenseId: string;
+  uploadedBy?: string | null;
+}): Promise<{ documentId: string; driveUrl: string } | null> {
+  try {
+    const token = await getGoogleDriveToken();
+    const folderId = DRIVE_ROOTS.expenses_internal;
+    const rawB64 = opts.base64.includes("base64,") ? opts.base64.split("base64,")[1] : opts.base64;
+    const bin = atob(rawB64);
+    const fileBytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) fileBytes[i] = bin.charCodeAt(i);
+
+    const boundary = `emma_${crypto.randomUUID().replace(/-/g, "")}`;
+    const meta = JSON.stringify({ name: opts.fileName, parents: [folderId] });
+    const enc = new TextEncoder();
+    const part1 = enc.encode(
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
+        `--${boundary}\r\nContent-Type: ${opts.mimeType}\r\n\r\n`,
+    );
+    const part2 = enc.encode(`\r\n--${boundary}--`);
+    const body = new Uint8Array(part1.length + fileBytes.length + part2.length);
+    body.set(part1, 0);
+    body.set(fileBytes, part1.length);
+    body.set(part2, part1.length + fileBytes.length);
+
+    const up = await fetch(
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,size,webViewLink",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": `multipart/related; boundary=${boundary}`,
+        },
+        body,
+      },
+    );
+    const uploaded = await up.json();
+    if (!up.ok || !uploaded.id) {
+      console.error("Drive upload failed:", uploaded);
+      return null;
+    }
+    const driveUrl = uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
+    const docs = await sb("documents", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          entity_type: "expense",
+          entity_id: opts.expenseId,
+          doc_category: "expense_receipt",
+          storage_provider: "google_drive",
+          drive_file_id: uploaded.id,
+          drive_folder_id: folderId,
+          drive_url: driveUrl,
+          file_name: opts.fileName,
+          mime_type: opts.mimeType,
+          file_size_bytes: Number(uploaded.size || fileBytes.length),
+          uploaded_by: opts.uploadedBy || null,
+        },
+      ],
+    });
+    const docId = docs?.[0]?.id;
+    if (docId) {
+      await sb(`expenses?id=eq.${opts.expenseId}`, {
+        method: "PATCH",
+        body: { receipt_doc_id: docId },
+      });
+      return { documentId: docId, driveUrl };
+    }
+    return null;
+  } catch (err) {
+    console.error("archiveReceiptToDrive error:", err);
+    return null;
+  }
+}
+
+// =============================================================================
+// NORMALIZERS & RESOLVERS
+// =============================================================================
+
+function normText(v: unknown) {
+  return String(v || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normNif(v: unknown) {
+  const s = String(v || "").trim().toUpperCase().replace(/[\s.\-]/g, "");
+  return s.startsWith("PT") && /^\d+$/.test(s.slice(2)) ? s.slice(2) : s;
+}
+
+function countBy(arr: any[], key: string) {
+  const out: Record<string, number> = {};
+  for (const r of arr || []) {
+    const k = String(r[key] || "other");
+    out[k] = (out[k] || 0) + 1;
+  }
+  return out;
+}
+
+function sumBy(arr: any[], key: string) {
+  return Number((arr || []).reduce((s, r) => s + Number(r[key] || 0), 0).toFixed(2));
+}
+
+async function resolveOrCreateClient(clientData: any) {
+  const id = clientData?.id || clientData?.clientId;
+  if (id) {
+    const rows = await sb(`clients?id=eq.${encodeURIComponent(id)}&limit=1`);
+    if (rows?.[0]) return rows[0];
+  }
+  const nif = normNif(clientData?.nif);
+  if (nif) {
+    const rows = await sb(`clients?nif=eq.${encodeURIComponent(nif)}&limit=1`);
+    if (rows?.[0]) return rows[0];
+  }
+  const name = String(clientData?.name || clientData?.nome || "").trim();
+  if (!name) return null;
+  const byName = await sb(`clients?name=ilike.${encodeURIComponent(name)}&limit=1`);
+  if (byName?.[0]) return byName[0];
+
+  const code = `CLI-${Date.now().toString().slice(-5)}`;
+  const created = await sb("clients", {
+    method: "POST",
+    prefer: "return=representation",
+    body: [
+      {
+        client_code: code,
+        name,
+        nif: nif || null,
+        email: clientData?.email || null,
+        phone: clientData?.phone || clientData?.telefone || null,
+        city: clientData?.city || clientData?.localidade || null,
+        address: clientData?.address || clientData?.morada || null,
+        postal_code: clientData?.postalCode || clientData?.postal_code || null,
+      },
+    ],
+  });
+  return created?.[0] || null;
+}
+
+async function resolveOrCreateContact(contactData: any, clientId: string | null) {
+  const id = contactData?.id || contactData?.contactId;
+  if (id) {
+    const rows = await sb(`contacts?id=eq.${encodeURIComponent(id)}&limit=1`);
+    if (rows?.[0]) return rows[0];
+  }
+  const email = String(contactData?.email || "").trim().toLowerCase();
+  if (email) {
+    const rows = await sb(`contacts?email=ilike.${encodeURIComponent(email)}&limit=1`);
+    if (rows?.[0]) return rows[0];
+  }
+  const fullName = String(
+    contactData?.full_name || contactData?.fullName || contactData?.name || contactData?.nome || "",
+  ).trim();
+  if (!fullName && !email) return null;
+
+  const code = `CNT-${Date.now().toString().slice(-5)}`;
+  const created = await sb("contacts", {
+    method: "POST",
+    prefer: "return=representation",
+    body: [
+      {
+        contact_code: code,
+        full_name: fullName || email,
+        email: email || null,
+        phone: contactData?.phone || contactData?.telemovel || contactData?.telefone || null,
+        job_role: contactData?.job_role || contactData?.role || contactData?.cargo || null,
+        salutation: contactData?.salutation || null,
+        client_id: clientId || null,
+      },
+    ],
+  });
+  return created?.[0] || null;
+}
+
+async function lookupWorkTypeId(workTypeName: string | undefined): Promise<string | null> {
+  if (!workTypeName) return null;
+  const rows = await sb(`work_types?name=ilike.${encodeURIComponent(workTypeName.trim())}&limit=1`);
+  return rows?.[0]?.id || null;
+}
+
+async function enrichQuoteLines(rawLines: any[]) {
+  if (!Array.isArray(rawLines) || !rawLines.length) return [];
+  const acts = await sb(
+    "activities?select=id,activity_code,name,unit,cost_direct_total,pvp_base&is_active=eq.true&limit=1000",
+  );
+  const byId = new Map<string, any>();
+  const byCode = new Map<string, any>();
+  const byName = new Map<string, any>();
+  for (const a of acts || []) {
+    byId.set(a.id, a);
+    if (a.activity_code) byCode.set(normText(a.activity_code), a);
+    if (a.name) byName.set(normText(a.name), a);
+  }
+  return rawLines.map((l: any, i: number) => {
+    const rawName = String(l.activityName || l.atividade || l.name || "Atividade").trim();
+    const matched =
+      (l.activityId && byId.get(l.activityId)) ||
+      (l.activityCode && byCode.get(normText(l.activityCode))) ||
+      byCode.get(normText(rawName.split(" - ")[0])) ||
+      byName.get(normText(rawName));
+    return {
+      sort_order: i + 1,
+      activity_id: matched?.id || l.activityId || null,
+      activity_name: matched?.name || rawName,
+      structural_element: l.structuralElement || l.elemento || null,
+      unit: l.unit || l.unidade || matched?.unit || "m2",
+      quantity: Number(l.quantity ?? l.qtd ?? 0),
+      unit_cost: Number(l.unitCost ?? matched?.cost_direct_total ?? 0),
+      unit_pvp: Number(l.unitPvp ?? matched?.pvp_base ?? 0),
+    };
+  });
+}
+
+// =============================================================================
+// PERMISSION CHECK
+// =============================================================================
+
+export function checkPermission(action: string, params: any, ctx: ErpCallerContext): string | null {
+  if (ctx.appRole === "cliente") {
+    return "Acesso não autorizado para utilizadores externos.";
+  }
+  // Admins have full ERP access
+  if (ctx.appRole === "admin") return null;
+
+  if (ctx.financialCloak && FINANCIAL_ACTIONS.has(action)) {
+    return `A ação '${action}' contém dados financeiros e não está disponível para o teu cargo (${ctx.jobTitleName || ctx.appRole}).`;
+  }
+  if (action === "queryTable") {
+    if (ctx.financialCloak && FINANCIAL_TABLES.has(String(params?.table || ""))) {
+      return `A tabela '${params?.table}' contém dados financeiros e não está disponível para o teu cargo.`;
+    }
+    if (ctx.appRole === "operacional") {
+      return "Consultas genéricas diretas não estão disponíveis para o teu cargo.";
+    }
+  }
+
+  // Enforce Cargo module permissions from role_module_permissions (when loaded)
+  if (Array.isArray(ctx.allowedModules) && ctx.allowedModules.length > 0) {
+    const normAllowed = new Set(ctx.allowedModules.map((m) => normText(m)));
+    const reqMods = ACTION_REQUIRED_MODULES[action];
+    if (reqMods && !reqMods.some((m) => normAllowed.has(normText(m)))) {
+      return `A ação '${action}' não faz parte dos módulos autorizados para o teu cargo (${ctx.jobTitleName || ctx.appRole}).`;
+    }
+  }
+
+  if (WRITE_ACTIONS.has(action) && ctx.appRole === "operacional") {
+    const allowedOpWrites = new Set(["createExpense", "createTransportGuide"]);
+    if (!allowedOpWrites.has(action)) {
+      return `A ação de escrita '${action}' não está autorizada para o teu cargo (${ctx.jobTitleName || ctx.appRole}).`;
+    }
+  }
+  return null;
+}
+
+// =============================================================================
+// ACTION EXECUTOR (43 SCHEMA-ALIGNED ACTIONS)
+// =============================================================================
+
+export async function executeErpAction(
+  action: string,
+  p: any = {},
+  ctx: ErpCallerContext,
+): Promise<any> {
+  const permErr = checkPermission(action, p, ctx);
+  if (permErr) return { ok: false, error: "FORBIDDEN", message: permErr };
+
+  // 1. SYSTEM & CATALOG
+  if (action === "getCatalog") {
+    const [workTypes, activities, zones, locations] = await Promise.all([
+      sb("work_types?select=id,code,name&is_active=eq.true&order=sort_order"),
+      sb("activities?select=id,activity_code,work_type_id,name,unit,cost_direct_total,pvp_base&is_active=eq.true&order=activity_code&limit=500"),
+      sb("zones?select=id,name&is_active=eq.true&order=name"),
+      sb("locations?select=id,location_code,name,location_type,obra_id&status=eq.active&order=name"),
+    ]);
+    return {
+      ok: true,
+      action,
+      canonicalElements: ["Fundações", "Muros", "Lajes", "Piscinas", "Fossos", "Tetos", "Colunas"],
+      workTypes,
+      activities: ctx.financialCloak
+        ? (activities || []).map((a: any) => ({ id: a.id, activity_code: a.activity_code, name: a.name, unit: a.unit }))
+        : activities,
+      zones,
+      locations,
+    };
+  }
+
+  if (action === "getDashboardSummary") {
+    const [procs, quotes, props, obras, invs, guides] = await Promise.all([
+      sb("processes?select=id,phase,priority"),
+      ctx.financialCloak ? Promise.resolve([]) : sb("quotes?select=id,status,total_pvp"),
+      ctx.financialCloak ? Promise.resolve([]) : sb("proposals?select=id,status,total_value"),
+      sb("obras?select=id,status,progress_pct"),
+      ctx.financialCloak ? Promise.resolve([]) : sb("invoices?select=id,status,amount,due_at"),
+      sb("transport_guides?select=id,status"),
+    ]);
+    return {
+      ok: true,
+      action,
+      summary: {
+        processes: { total: procs.length, byPhase: countBy(procs, "phase") },
+        obras: { total: obras.length, byStatus: countBy(obras, "status") },
+        transportGuides: {
+          total: guides.length,
+          inTransit: guides.filter((g: any) => g.status === "em_transito").length,
+        },
+        ...(ctx.financialCloak
+          ? {}
+          : {
+              quotes: { total: quotes.length, byStatus: countBy(quotes, "status"), totalPvp: sumBy(quotes, "total_pvp") },
+              proposals: { total: props.length, byStatus: countBy(props, "status"), totalValue: sumBy(props, "total_value") },
+              invoices: {
+                total: invs.length,
+                byStatus: countBy(invs, "status"),
+                totalBilled: sumBy(invs, "amount"),
+                overdueTotal: sumBy(
+                  invs.filter((i: any) => i.status === "vencido"),
+                  "amount",
+                ),
+              },
+            }),
+      },
+    };
+  }
+
+  // 2. CRM — CLIENTS, CONTACTS, PROCESSES
+  if (action === "findClient") {
+    const q = encodeURIComponent(`%${String(p.query || p.name || p.nif || "").trim()}%`);
+    const rows = await sb(
+      `clients?select=id,client_code,name,nif,email,phone,city,address,client_class&or=(name.ilike.${q},nif.ilike.${q},email.ilike.${q})&limit=25`,
+    );
+    return { ok: true, action, clients: rows };
+  }
+
+  if (action === "createClient") {
+    const row = await resolveOrCreateClient(p);
+    if (!row) return { ok: false, error: "MISSING_CLIENT_NAME" };
+    return { ok: true, action, client: row };
+  }
+
+  if (action === "updateClient") {
+    const id = String(p.id || p.clientId || "").trim();
+    if (!id) return { ok: false, error: "MISSING_CLIENT_ID" };
+    const patch: any = {};
+    for (const k of ["name", "nif", "email", "phone", "city", "address", "postal_code", "client_class"]) {
+      if (p[k] !== undefined) patch[k] = p[k];
+    }
+    const rows = await sb(`clients?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: patch,
+    });
+    return { ok: true, action, client: rows?.[0] || null };
+  }
+
+  if (action === "findContact") {
+    const q = encodeURIComponent(`%${String(p.query || p.email || p.name || "").trim()}%`);
+    const rows = await sb(
+      `contacts?select=id,contact_code,full_name,email,phone,job_role,client_id,clients(name)&or=(full_name.ilike.${q},email.ilike.${q},phone.ilike.${q})&limit=25`,
+    );
+    return { ok: true, action, contacts: rows };
+  }
+
+  if (action === "createContact") {
+    const row = await resolveOrCreateContact(p, p.clientId || p.client_id || null);
+    if (!row) return { ok: false, error: "MISSING_CONTACT_INFO" };
+    return { ok: true, action, contact: row };
+  }
+
+  if (action === "updateContact") {
+    const id = String(p.id || p.contactId || "").trim();
+    if (!id) return { ok: false, error: "MISSING_CONTACT_ID" };
+    const patch: any = {};
+    for (const k of ["full_name", "email", "phone", "job_role", "client_id", "salutation"]) {
+      if (p[k] !== undefined) patch[k] = p[k];
+    }
+    const rows = await sb(`contacts?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: patch,
+    });
+    return { ok: true, action, contact: rows?.[0] || null };
+  }
+
+  if (action === "findProcess") {
+    const q = encodeURIComponent(`%${String(p.query || p.name || p.processCode || "").trim()}%`);
+    const rows = await sb(
+      `processes?select=id,process_code,name,city,address,phase,priority,is_urgent,client_id,clients(name)&or=(name.ilike.${q},process_code.ilike.${q},city.ilike.${q})&limit=25`,
+    );
+    return { ok: true, action, processes: rows };
+  }
+
+  if (action === "listProcesses") {
+    const limit = Math.min(50, Number(p.limit || 25));
+    const phaseFilter = p.phase ? `&phase=eq.${encodeURIComponent(p.phase)}` : "";
+    const rows = await sb(
+      `processes?select=id,process_code,name,city,phase,priority,is_urgent,created_at,clients(name)&order=created_at.desc&limit=${limit}${phaseFilter}`,
+    );
+    return { ok: true, action, processes: rows };
+  }
+
+  if (action === "createProcess") {
+    const name = String(p.name || p.projectName || "").trim();
+    if (!name) return { ok: false, error: "MISSING_PROCESS_NAME" };
+    const client = p.client ? await resolveOrCreateClient(p.client) : null;
+    const clientId = p.clientId || p.client_id || client?.id || null;
+    const contact = p.contact ? await resolveOrCreateContact(p.contact, clientId) : null;
+    const prjCode = `PRJ-${Date.now().toString().slice(-5)}`;
+    const rows = await sb("processes", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          process_code: prjCode,
+          name,
+          client_id: clientId,
+          primary_contact_id: p.contactId || contact?.id || null,
+          city: p.city || null,
+          address: p.address || null,
+          priority: p.priority || "P2",
+          source: p.source || `Emma (${ctx.channel})`,
+          notes: p.notes || null,
+          created_by: ctx.employeeId || null,
+        },
+      ],
+    });
+    return { ok: true, action, process: rows?.[0], client, contact };
+  }
+
+  if (action === "updateProcess") {
+    const id = String(p.id || p.processId || "").trim();
+    if (!id) return { ok: false, error: "MISSING_PROCESS_ID" };
+    const patch: any = {};
+    for (const k of ["name", "city", "address", "phase", "priority", "is_urgent", "is_suspended", "notes", "client_id", "primary_contact_id"]) {
+      if (p[k] !== undefined) patch[k] = p[k];
+    }
+    const rows = await sb(`processes?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: patch,
+    });
+    return { ok: true, action, process: rows?.[0] || null };
+  }
+
+  // 3. COMMERCIAL — QUOTES & PROPOSALS
+  if (action === "listQuotes") {
+    const filter = p.processId
+      ? `&process_id=eq.${encodeURIComponent(p.processId)}`
+      : p.status
+        ? `&status=eq.${encodeURIComponent(p.status)}`
+        : "";
+    const rows = await sb(
+      `quotes?select=id,quote_code,quote_name,status,total_pvp,total_cost,process_id,created_at,processes(process_code,name,city,clients(name))&order=created_at.desc&limit=40${filter}`,
+    );
+    return { ok: true, action, quotes: rows };
+  }
+
+  if (action === "getQuote") {
+    const qKey = String(p.quoteId || p.quoteNumber || p.id || "").trim();
+    const isUuid = /^[0-9a-f-]{36}$/i.test(qKey);
+    const qRows = await sb(
+      `quotes?select=*,processes(process_code,name,city,clients(name))&${isUuid ? "id" : "quote_code"}=eq.${encodeURIComponent(qKey)}&limit=1`,
+    );
+    const q = qRows?.[0] || null;
+    const lines = q ? await sb(`quote_lines?quote_id=eq.${q.id}&order=sort_order`) : [];
+    return { ok: true, action, quote: q, lines };
+  }
+
+  if (action === "createRFQWithDraftQuote") {
+    const clientObj = p.client ? await resolveOrCreateClient(p.client) : null;
+    const clientId = p.clientId || clientObj?.id || null;
+    const contactObj = p.contact ? await resolveOrCreateContact(p.contact, clientId) : null;
+    const projBlock = p.project || {};
+    const projName = String(projBlock.name || p.projectName || p.name || "").trim();
+    const existingProcId = projBlock.id || p.processId || null;
+    if (!projName && !existingProcId) return { ok: false, error: "MISSING_PROJECT_NAME" };
+
+    let proc: any = null;
+    if (existingProcId) {
+      const pr = await sb(`processes?id=eq.${encodeURIComponent(existingProcId)}&limit=1`);
+      proc = pr?.[0] || null;
+    }
+    if (!proc) {
+      const prjCode = `PRJ-${Date.now().toString().slice(-5)}`;
+      const procRows = await sb("processes", {
+        method: "POST",
+        prefer: "return=representation",
+        body: [
+          {
+            process_code: prjCode,
+            name: projName,
+            client_id: clientId,
+            primary_contact_id: contactObj?.id || null,
+            city: projBlock.city || p.city || null,
+            address: projBlock.address || p.address || null,
+            priority: projBlock.priority || p.priority || "P2",
+            source: p.source || `Emma (${ctx.channel})`,
+            email_thread_id: p.emailThreadId || null,
+            notes: projBlock.notes || p.notes || null,
+            created_by: ctx.employeeId || null,
+          },
+        ],
+      });
+      proc = procRows[0];
+    }
+
+    const dq = p.draftQuote || p;
+    const workTypeId = await lookupWorkTypeId(dq.workType);
+    const yr = new Date().getFullYear().toString().slice(-2);
+    const quoteCode = `O-${yr}${Date.now().toString().slice(-4)}.A.1`;
+    const enrichedLines = await enrichQuoteLines(dq.lines || dq.linhas || []);
+    const totalPvp = enrichedLines.reduce((s, l) => s + l.quantity * l.unit_pvp, 0);
+    const totalCost = enrichedLines.reduce((s, l) => s + l.quantity * l.unit_cost, 0);
+
+    const qRows = await sb("quotes", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          quote_code: quoteCode,
+          process_id: proc.id,
+          work_type_id: workTypeId,
+          quote_name: dq.quoteName || `Orçamento ${proc.name}`,
+          status: "em_estudo",
+          total_cost: Number(totalCost.toFixed(2)),
+          total_pvp: Number(totalPvp.toFixed(2)),
+          author_id: ctx.employeeId || null,
+        },
+      ],
+    });
+    const quote = qRows[0];
+
+    if (enrichedLines.length) {
+      await sb("quote_lines", {
+        method: "POST",
+        body: enrichedLines.map((l) => ({ ...l, quote_id: quote.id })),
+      });
+    }
+    return { ok: true, action, client: clientObj, contact: contactObj, process: proc, quote, linesCount: enrichedLines.length };
+  }
+
+  if (action === "updateDraftQuote") {
+    const qKey = String(p.quoteId || p.quoteNumber || "").trim();
+    if (!qKey) return { ok: false, error: "MISSING_QUOTE_ID" };
+    const isUuid = /^[0-9a-f-]{36}$/i.test(qKey);
+    const qRows = await sb(`quotes?${isUuid ? "id" : "quote_code"}=eq.${encodeURIComponent(qKey)}&limit=1`);
+    const q = qRows?.[0];
+    if (!q) return { ok: false, error: "QUOTE_NOT_FOUND" };
+
+    const rawLines = p.lines || p.linhas;
+    if (Array.isArray(rawLines)) {
+      const enriched = await enrichQuoteLines(rawLines);
+      await sb(`quote_lines?quote_id=eq.${q.id}`, { method: "DELETE" });
+      if (enriched.length) {
+        await sb("quote_lines", { method: "POST", body: enriched.map((l) => ({ ...l, quote_id: q.id })) });
+      }
+      const totalPvp = enriched.reduce((s, l) => s + l.quantity * l.unit_pvp, 0);
+      const totalCost = enriched.reduce((s, l) => s + l.quantity * l.unit_cost, 0);
+      await sb(`quotes?id=eq.${q.id}`, {
+        method: "PATCH",
+        body: { total_pvp: Number(totalPvp.toFixed(2)), total_cost: Number(totalCost.toFixed(2)) },
+      });
+    }
+    return { ok: true, action, quoteId: q.id, quoteCode: q.quote_code };
+  }
+
+  if (action === "renameQuote") {
+    const qKey = String(p.quoteId || p.quoteNumber || "").trim();
+    const name = String(p.quoteName || p.name || "").trim();
+    if (!qKey || !name) return { ok: false, error: "MISSING_FIELDS" };
+    const isUuid = /^[0-9a-f-]{36}$/i.test(qKey);
+    await sb(`quotes?${isUuid ? "id" : "quote_code"}=eq.${encodeURIComponent(qKey)}`, {
+      method: "PATCH",
+      body: { quote_name: name },
+    });
+    return { ok: true, action, quoteKey: qKey, quoteName: name };
+  }
+
+  if (action === "updateQuoteStatus") {
+    const id = String(p.quoteId || p.id || "").trim();
+    const status = String(p.status || "").trim();
+    if (!id || !status) return { ok: false, error: "MISSING_FIELDS" };
+    const rows = await sb(`quotes?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: { status },
+    });
+    return { ok: true, action, quote: rows?.[0] || null };
+  }
+
+  if (action === "listProposals") {
+    const filter = p.status
+      ? `&status=eq.${encodeURIComponent(p.status)}`
+      : p.processId
+        ? `&process_id=eq.${encodeURIComponent(p.processId)}`
+        : "";
+    const rows = await sb(
+      `proposals?select=id,proposal_code,proposal_name,status,total_value,process_id,quote_id,created_at,processes(process_code,name,clients(name))&order=created_at.desc&limit=40${filter}`,
+    );
+    return { ok: true, action, proposals: rows };
+  }
+
+  if (action === "getProposal") {
+    const pKey = String(p.proposalId || p.proposalCode || p.id || "").trim();
+    const isUuid = /^[0-9a-f-]{36}$/i.test(pKey);
+    const pRows = await sb(
+      `proposals?select=*,processes(process_code,name,city,clients(name,nif))&${isUuid ? "id" : "proposal_code"}=eq.${encodeURIComponent(pKey)}&limit=1`,
+    );
+    const prop = pRows?.[0] || null;
+    const lines = prop ? await sb(`proposal_lines?proposal_id=eq.${prop.id}&order=sort_order`) : [];
+    return { ok: true, action, proposal: prop, lines };
+  }
+
+  if (action === "createProposalFromQuote") {
+    const quoteId = String(p.quoteId || "").trim();
+    if (!quoteId) return { ok: false, error: "MISSING_QUOTE_ID" };
+    const [qRows, qLines] = await Promise.all([
+      sb(`quotes?select=*,processes(name)&id=eq.${encodeURIComponent(quoteId)}&limit=1`),
+      sb(`quote_lines?quote_id=eq.${encodeURIComponent(quoteId)}&order=sort_order`),
+    ]);
+    const q = qRows?.[0];
+    if (!q) return { ok: false, error: "QUOTE_NOT_FOUND" };
+    const code = `PC-${new Date().getFullYear().toString().slice(-2)}${Date.now().toString().slice(-4)}`;
+    const totalVal = Math.max(1800, Number(q.total_pvp || 0));
+    const pRows = await sb("proposals", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          proposal_code: code,
+          process_id: q.process_id,
+          quote_id: q.id,
+          proposal_name: p.proposalName || q.quote_name || q.processes?.name || code,
+          status: "rascunho",
+          subtotal_value: Number(q.total_pvp || 0),
+          total_value: totalVal,
+          payment_terms_text: p.paymentTerms || "40% Adjudicação / 40% Curso / 20% Conclusão",
+          commercial_owner_id: ctx.employeeId || null,
+        },
+      ],
+    });
+    const prop = pRows[0];
+    if (qLines?.length) {
+      await sb("proposal_lines", {
+        method: "POST",
+        body: qLines.map((l: any, i: number) => ({
+          proposal_id: prop.id,
+          quote_line_id: l.id,
+          sort_order: i + 1,
+          activity_id: l.activity_id,
+          activity_name: l.activity_name,
+          structural_element: l.structural_element,
+          unit: l.unit,
+          quantity: l.quantity,
+          unit_pvp: l.unit_pvp,
+        })),
+      });
+    }
+    return { ok: true, action, proposal: prop };
+  }
+
+  if (action === "updateProposalStatus") {
+    const id = String(p.proposalId || p.id || "").trim();
+    const status = String(p.status || "").trim();
+    if (!id || !status) return { ok: false, error: "MISSING_FIELDS" };
+    const rows = await sb(`proposals?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: { status },
+    });
+    return { ok: true, action, proposal: rows?.[0] || null };
+  }
+
+  // 4. PRODUCTION — OBRAS, TEAM, DAILY REPORTS, INSPECTIONS
+  if (action === "listObras") {
+    const filter = p.status ? `&status=eq.${encodeURIComponent(p.status)}` : "";
+    const rows = await sb(
+      `obras?select=id,obra_code,project_name,city,status,logistics_status,planning_status,progress_pct,planned_start_date,planned_end_date,clients(name)&order=created_at.desc&limit=40${filter}`,
+    );
+    return { ok: true, action, obras: rows };
+  }
+
+  if (action === "getObra") {
+    const key = String(p.obraId || p.obraCode || p.id || "").trim();
+    const isUuid = /^[0-9a-f-]{36}$/i.test(key);
+    const oRows = await sb(
+      `obras?select=*,clients(name,nif,email,phone)&${isUuid ? "id" : "obra_code"}=eq.${encodeURIComponent(key)}&limit=1`,
+    );
+    const obra = oRows?.[0] || null;
+    if (!obra) return { ok: false, error: "OBRA_NOT_FOUND" };
+    const [team, zones, reports, fin] = await Promise.all([
+      sb(`obra_allocations?select=id,role,start_date,end_date,employees(id,full_name,app_role)&obra_id=eq.${obra.id}`),
+      sb(`obra_zones?select=id,activity_name,area_name,unit,planned_qty,executed_qty,progress_pct&obra_id=eq.${obra.id}&order=created_at`),
+      sb(`daily_site_reports?select=id,report_date,occurrences,weather_morning,weather_afternoon,stoppage_reason&obra_id=eq.${obra.id}&order=report_date.desc&limit=8`),
+      ctx.financialCloak ? Promise.resolve([]) : sb(`v_obra_financial_summary?obra_id=eq.${obra.id}&limit=1`),
+    ]);
+    return {
+      ok: true,
+      action,
+      obra,
+      team,
+      zones,
+      recentDailyReports: reports,
+      ...(ctx.financialCloak ? {} : { financialSummary: fin?.[0] || null }),
+    };
+  }
+
+  if (action === "updateObra") {
+    const id = String(p.obraId || p.id || "").trim();
+    if (!id) return { ok: false, error: "MISSING_OBRA_ID" };
+    const patch: any = {};
+    for (const k of ["status", "logistics_status", "planning_status", "planned_start_date", "planned_end_date", "progress_pct", "notes"]) {
+      if (p[k] !== undefined) patch[k] = p[k];
+    }
+    const rows = await sb(`obras?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: patch,
+    });
+    return { ok: true, action, obra: rows?.[0] || null };
+  }
+
+  if (action === "allocateTeam") {
+    const obraId = String(p.obraId || "").trim();
+    const employeeId = String(p.employeeId || "").trim();
+    if (!obraId || !employeeId) return { ok: false, error: "MISSING_FIELDS" };
+    const rows = await sb("obra_allocations", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          obra_id: obraId,
+          employee_id: employeeId,
+          role: p.role || "operacional",
+          start_date: p.startDate || null,
+          end_date: p.endDate || null,
+        },
+      ],
+    });
+    return { ok: true, action, allocation: rows?.[0] };
+  }
+
+  if (action === "listDailyReports") {
+    const filter = p.obraId ? `&obra_id=eq.${encodeURIComponent(p.obraId)}` : "";
+    const rows = await sb(
+      `daily_site_reports?select=id,obra_id,report_date,occurrences,stoppage_reason,weather_morning,weather_afternoon,obras(obra_code,project_name)&order=report_date.desc&limit=25${filter}`,
+    );
+    return { ok: true, action, reports: rows };
+  }
+
+  if (action === "listSiteInspections") {
+    const filter = p.processId ? `&process_id=eq.${encodeURIComponent(p.processId)}` : "";
+    const rows = await sb(
+      `checklist_submissions?select=id,process_id,obra_id,phase,notes,created_at,processes(process_code,name)&phase=eq.vistoria&order=created_at.desc&limit=25${filter}`,
+    );
+    return { ok: true, action, inspections: rows };
+  }
+
+  // 5. WAREHOUSE, TOOLS INVENTORY & TRANSPORT GUIDES
+  if (action === "listLocations") {
+    const rows = await sb(
+      "locations?select=id,location_code,location_type,name,status,obra_id,discharge_address&status=eq.active&order=name",
+    );
+    return { ok: true, action, locations: rows };
+  }
+
+  if (action === "getJobsiteInventory") {
+    let targetLocId = p.locationId || null;
+    if (!targetLocId && p.obraId) {
+      const loc = await sb(`locations?obra_id=eq.${encodeURIComponent(p.obraId)}&limit=1`);
+      targetLocId = loc?.[0]?.id || null;
+    }
+    const locFilter = targetLocId ? `&location_id=eq.${encodeURIComponent(targetLocId)}` : "";
+    const catFilter = p.onlyTools ? "&resource_category=in.(tool,equipment)" : "";
+    const rows = await sb(
+      `v_stock_balances?select=location_id,location_name,location_type,resource_id,resource_code,resource_name,resource_category,unit,qty_on_hand&order=location_name,resource_name&limit=200${locFilter}${catFilter}`,
+    );
+    return {
+      ok: true,
+      action,
+      tools: (rows || []).filter((x: any) => x.resource_category === "tool" || x.resource_category === "equipment"),
+      materials: (rows || []).filter((x: any) => x.resource_category !== "tool" && x.resource_category !== "equipment"),
+    };
+  }
+
+  if (action === "listTransportGuides") {
+    const rows = await sb(
+      "transport_guides?select=id,guide_code,status,dispatched_at,dispatched_by_name,transported_by_name,origin:origin_location_id(name),destination:destination_location_id(name)&order=dispatched_at.desc&limit=30",
+    );
+    return { ok: true, action, guides: rows };
+  }
+
+  if (action === "createTransportGuide") {
+    const originId = String(p.originLocationId || "").trim();
+    const destId = String(p.destinationLocationId || "").trim();
+    const items = Array.isArray(p.items) ? p.items : [];
+    if (!originId || !destId || !items.length) return { ok: false, error: "MISSING_GUIDE_FIELDS" };
+    const code = `GT-${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)}`;
+    const gRows = await sb("transport_guides", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          guide_code: code,
+          origin_location_id: originId,
+          destination_location_id: destId,
+          dispatched_by_id: ctx.employeeId || null,
+          dispatched_by_name: p.dispatchedBy || ctx.displayName || "Emma AI",
+          transported_by_name: p.driver || null,
+          status: "em_transito",
+          notes: p.notes || null,
+        },
+      ],
+    });
+    const guide = gRows[0];
+    await sb("stock_movements", {
+      method: "POST",
+      body: items.map((it: any) => ({
+        movement_type: "transfer",
+        guide_id: guide.id,
+        obra_id: p.obraId || null,
+        origin_location_id: originId,
+        destination_location_id: destId,
+        resource_id: it.resourceId,
+        quantity: Number(it.quantity || 1),
+        is_confirmed: false,
+        performed_by_id: ctx.employeeId || null,
+      })),
+    });
+    return { ok: true, action, guide };
+  }
+
+  // 6. FINANCE — INVOICES & EXPENSES
+  if (action === "listInvoices") {
+    const filter = p.status
+      ? `&status=eq.${encodeURIComponent(p.status)}`
+      : p.obraId
+        ? `&obra_id=eq.${encodeURIComponent(p.obraId)}`
+        : "";
+    const rows = await sb(
+      `invoices?select=id,invoice_code,obra_id,description,amount,issued_at,due_at,paid_at,status,obras(obra_code,project_name)&order=issued_at.desc&limit=40${filter}`,
+    );
+    return { ok: true, action, invoices: rows };
+  }
+
+  if (action === "createInvoice") {
+    const amount = Number(p.amount ?? p.amountTotal ?? 0);
+    if (!p.obraId || !amount) return { ok: false, error: "MISSING_INVOICE_FIELDS" };
+    const rows = await sb("invoices", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          obra_id: p.obraId,
+          invoice_code: p.invoiceCode || p.invoiceNumber || `FAT-${Date.now().toString().slice(-5)}`,
+          description: p.description || "Faturação de obra",
+          amount,
+          issued_at: p.issuedAt || p.issueDate || new Date().toISOString().slice(0, 10),
+          due_at: p.dueAt || p.dueDate || null,
+          status: p.status || "pendente_toconline",
+          created_by_id: ctx.employeeId || null,
+        },
+      ],
+    });
+    return { ok: true, action, invoice: rows?.[0] };
+  }
+
+  if (action === "updateInvoiceStatus") {
+    const id = String(p.invoiceId || p.id || "").trim();
+    const status = String(p.status || "").trim();
+    if (!id || !status) return { ok: false, error: "MISSING_FIELDS" };
+    const patch: any = { status };
+    if (status === "pago") patch.paid_at = new Date().toISOString().slice(0, 10);
+    const rows = await sb(`invoices?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: patch,
+    });
+    return { ok: true, action, invoice: rows?.[0] || null };
+  }
+
+  if (action === "listExpenses") {
+    const rows = await sb(
+      "expenses?select=id,invoice_date,supplier_name,expense_type,total_amount,notes,receipt_doc_id,expense_obra_allocations(obra_id,allocated_amount,obras(obra_code,project_name))&order=invoice_date.desc&limit=40",
+    );
+    return { ok: true, action, expenses: rows };
+  }
+
+  if (action === "createExpense") {
+    const totalAmount = Number(p.totalAmount ?? p.amount ?? 0);
+    const supplierName = String(p.supplierName || p.supplier || "Fornecedor").trim();
+    const expenseType = String(p.expenseType || p.category || "Outro").trim();
+    const invoiceDate = String(p.invoiceDate || p.expenseDate || new Date().toISOString().slice(0, 10));
+    if (!totalAmount) return { ok: false, error: "MISSING_EXPENSE_AMOUNT" };
+
+    const rows = await sb("expenses", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          submitted_by_id: ctx.employeeId || null,
+          invoice_date: invoiceDate,
+          supplier_name: supplierName,
+          expense_type: expenseType,
+          total_amount: totalAmount,
+          notes: p.notes || p.description || null,
+        },
+      ],
+    });
+    const expense = rows?.[0];
+
+    if (expense && p.obraId) {
+      await sb("expense_obra_allocations", {
+        method: "POST",
+        body: [{ expense_id: expense.id, obra_id: p.obraId, allocated_amount: totalAmount }],
+      });
+    }
+
+    let archivedDoc: { documentId: string; driveUrl: string } | null = null;
+    if (expense && ctx.pendingMedia?.base64) {
+      const ext = ctx.pendingMedia.mimeType.includes("pdf")
+        ? "pdf"
+        : ctx.pendingMedia.mimeType.includes("png")
+          ? "png"
+          : "jpg";
+      const safeSupplier = supplierName.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 30);
+      archivedDoc = await archiveReceiptToDrive({
+        base64: ctx.pendingMedia.base64,
+        mimeType: ctx.pendingMedia.mimeType,
+        fileName: ctx.pendingMedia.fileName || `Recibo_${invoiceDate}_${safeSupplier}.${ext}`,
+        expenseId: expense.id,
+        uploadedBy: ctx.employeeId,
+      });
+    }
+
+    return { ok: true, action, expense, receiptArchived: Boolean(archivedDoc), receiptDriveUrl: archivedDoc?.driveUrl || null };
+  }
+
+  // 7. HR — EMPLOYEES & LEAVE REQUESTS
+  if (action === "listEmployees") {
+    const rows = await sb(
+      "employees?select=id,full_name,email,phone,app_role,status,kpi_atp_score&status=eq.active&order=full_name",
+    );
+    return { ok: true, action, employees: rows };
+  }
+
+  if (action === "listLeaveRequests") {
+    const filter = p.status ? `&coord_status=eq.${encodeURIComponent(p.status)}` : "";
+    const rows = await sb(
+      `leave_requests?select=id,request_code,employee_id,absence_date,end_date,reason,notes,coord_status,hr_status,payroll_decision,employees(full_name)&order=created_at.desc&limit=30${filter}`,
+    );
+    return { ok: true, action, leaveRequests: rows };
+  }
+
+  if (action === "updateLeaveRequest") {
+    const id = String(p.leaveRequestId || p.id || "").trim();
+    const status = String(p.status || "").trim();
+    if (!id || !status) return { ok: false, error: "MISSING_FIELDS" };
+    const patch: any = { coord_status: status, hr_status: status, reviewed_by_id: ctx.employeeId || null };
+    if (p.payrollDecision) patch.payroll_decision = p.payrollDecision;
+    const rows = await sb(`leave_requests?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: patch,
+    });
+    return { ok: true, action, leaveRequest: rows?.[0] || null };
+  }
+
+  // 8. UNIVERSAL READ-ONLY TABLE QUERY
+  if (action === "queryTable") {
+    const table = String(p.table || "").trim();
+    if (!ALLOWED_QUERY_TABLES.has(table)) {
+      return { ok: false, error: "TABLE_NOT_ALLOWED", allowed: [...ALLOWED_QUERY_TABLES] };
+    }
+    const select = encodeURIComponent(String(p.select || "*"));
+    const limit = Math.min(50, Math.max(1, Number(p.limit || 20)));
+    const order = p.order ? `&order=${encodeURIComponent(String(p.order))}` : "";
+    let filters = "";
+    if (p.filters && typeof p.filters === "object") {
+      for (const [col, val] of Object.entries(p.filters)) {
+        if (/^[a-z0-9_]+$/i.test(col)) {
+          filters += `&${col}=${encodeURIComponent(String(val))}`;
+        }
+      }
+    }
+    const rows = await sb(`${table}?select=${select}&limit=${limit}${order}${filters}`);
+    return { ok: true, action, table, count: rows?.length || 0, rows };
+  }
+
+  return { ok: false, error: "UNKNOWN_ACTION", action };
+}
+
+// =============================================================================
+// GEMINI INTERACTIONS API TOOL DECLARATIONS (ROLE-FILTERED)
+// =============================================================================
+
+export function buildGeminiTools(ctx: ErpCallerContext) {
+  const allTools: Array<{
+    type: "function";
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  }> = [
+    {
+      type: "function",
+      name: "getDashboardSummary",
+      description: "Get a high-level summary of ConcreteCare ERP: processes, obras, transport guides, quotes, proposals, and invoices.",
+      parameters: { type: "object", properties: {} },
+    },
+    {
+      type: "function",
+      name: "getCatalog",
+      description: "Get master catalog of work types, activities, zones, and active warehouse/jobsite locations.",
+      parameters: { type: "object", properties: {} },
+    },
+    {
+      type: "function",
+      name: "findClient",
+      description: "Search clients by name, NIF, or email.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string", description: "Search string (name, NIF, or email)" } },
+        required: ["query"],
+      },
+    },
+    {
+      type: "function",
+      name: "createClient",
+      description: "Create a new client (or return existing match by NIF/name).",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          nif: { type: "string" },
+          email: { type: "string" },
+          phone: { type: "string" },
+          city: { type: "string" },
+          address: { type: "string" },
+        },
+        required: ["name"],
+      },
+    },
+    {
+      type: "function",
+      name: "findContact",
+      description: "Search client contacts by name, email, or phone.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+    },
+    {
+      type: "function",
+      name: "createContact",
+      description: "Create a new contact linked to a client.",
+      parameters: {
+        type: "object",
+        properties: {
+          fullName: { type: "string" },
+          email: { type: "string" },
+          phone: { type: "string" },
+          job_role: { type: "string" },
+          clientId: { type: "string" },
+        },
+        required: ["fullName"],
+      },
+    },
+    {
+      type: "function",
+      name: "findProcess",
+      description: "Search CRM processes/projects by name, process code (PRJ-*), or city.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+    },
+    {
+      type: "function",
+      name: "listProcesses",
+      description: "List recent CRM processes, optionally filtered by phase (em_projeto, em_obra, concluido, cancelado).",
+      parameters: {
+        type: "object",
+        properties: {
+          phase: { type: "string", enum: ["em_projeto", "em_obra", "concluido", "cancelado"] },
+          limit: { type: "number" },
+        },
+      },
+    },
+    {
+      type: "function",
+      name: "createProcess",
+      description: "Create a new CRM process/project.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          clientId: { type: "string" },
+          city: { type: "string" },
+          address: { type: "string" },
+          priority: { type: "string", enum: ["P0", "P1", "P2", "P3"] },
+          notes: { type: "string" },
+        },
+        required: ["name"],
+      },
+    },
+    {
+      type: "function",
+      name: "listQuotes",
+      description: "List technical quotes, optionally filtered by processId or status.",
+      parameters: {
+        type: "object",
+        properties: { processId: { type: "string" }, status: { type: "string" } },
+      },
+    },
+    {
+      type: "function",
+      name: "getQuote",
+      description: "Get full details and line items of a quote by UUID or quote_code (e.g. O-26519.02.A.1).",
+      parameters: {
+        type: "object",
+        properties: { quoteId: { type: "string" } },
+        required: ["quoteId"],
+      },
+    },
+    {
+      type: "function",
+      name: "createRFQWithDraftQuote",
+      description: "Create a new RFQ (client + contact + process + draft quote with lines). Requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: {
+          projectName: { type: "string" },
+          city: { type: "string" },
+          client: { type: "object", properties: { name: { type: "string" }, nif: { type: "string" }, email: { type: "string" }, phone: { type: "string" } } },
+          contact: { type: "object", properties: { fullName: { type: "string" }, email: { type: "string" }, phone: { type: "string" } } },
+          workType: { type: "string" },
+          lines: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                activityName: { type: "string" },
+                structuralElement: { type: "string" },
+                unit: { type: "string" },
+                quantity: { type: "number" },
+              },
+            },
+          },
+        },
+        required: ["projectName"],
+      },
+    },
+    {
+      type: "function",
+      name: "listProposals",
+      description: "List commercial proposals, optionally filtered by status or processId.",
+      parameters: {
+        type: "object",
+        properties: { status: { type: "string" }, processId: { type: "string" } },
+      },
+    },
+    {
+      type: "function",
+      name: "getProposal",
+      description: "Get full details and lines of a commercial proposal by UUID or proposal_code (PC-*).",
+      parameters: {
+        type: "object",
+        properties: { proposalId: { type: "string" } },
+        required: ["proposalId"],
+      },
+    },
+    {
+      type: "function",
+      name: "createProposalFromQuote",
+      description: "Create a commercial proposal from an existing quote. Requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: { quoteId: { type: "string" }, paymentTerms: { type: "string" } },
+        required: ["quoteId"],
+      },
+    },
+    {
+      type: "function",
+      name: "updateProposalStatus",
+      description: "Update a commercial proposal's status. Requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: { proposalId: { type: "string" }, status: { type: "string" } },
+        required: ["proposalId", "status"],
+      },
+    },
+    {
+      type: "function",
+      name: "listObras",
+      description: "List construction jobs (obras), optionally filtered by status (e.g. em_execucao, planeada, adjudicada).",
+      parameters: {
+        type: "object",
+        properties: { status: { type: "string" } },
+      },
+    },
+    {
+      type: "function",
+      name: "getObra",
+      description: "Get full details of an obra (team, zones, recent daily reports, and financial summary if permitted) by UUID or obra_code (OBRA-*).",
+      parameters: {
+        type: "object",
+        properties: { obraId: { type: "string" } },
+        required: ["obraId"],
+      },
+    },
+    {
+      type: "function",
+      name: "updateObra",
+      description: "Update obra status, dates, progress_pct, or notes. Requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: {
+          obraId: { type: "string" },
+          status: { type: "string" },
+          progress_pct: { type: "number" },
+          planned_start_date: { type: "string" },
+          planned_end_date: { type: "string" },
+          notes: { type: "string" },
+        },
+        required: ["obraId"],
+      },
+    },
+    {
+      type: "function",
+      name: "allocateTeam",
+      description: "Allocate an employee to an obra. Requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: {
+          obraId: { type: "string" },
+          employeeId: { type: "string" },
+          role: { type: "string", enum: ["lider_equipa", "encarregado", "operacional"] },
+          startDate: { type: "string" },
+          endDate: { type: "string" },
+        },
+        required: ["obraId", "employeeId"],
+      },
+    },
+    {
+      type: "function",
+      name: "listDailyReports",
+      description: "List recent daily site reports (Diário de Obra), optionally filtered by obraId.",
+      parameters: {
+        type: "object",
+        properties: { obraId: { type: "string" } },
+      },
+    },
+    {
+      type: "function",
+      name: "listLocations",
+      description: "List active warehouses, vans, and jobsite locations.",
+      parameters: { type: "object", properties: {} },
+    },
+    {
+      type: "function",
+      name: "getJobsiteInventory",
+      description: "Get live stock balances of tools, equipment, and materials at a specific obra/location or across all locations.",
+      parameters: {
+        type: "object",
+        properties: {
+          obraId: { type: "string" },
+          locationId: { type: "string" },
+          onlyTools: { type: "boolean" },
+        },
+      },
+    },
+    {
+      type: "function",
+      name: "listTransportGuides",
+      description: "List recent transport guides (Guias de Transporte).",
+      parameters: { type: "object", properties: {} },
+    },
+    {
+      type: "function",
+      name: "createTransportGuide",
+      description: "Create a new transport guide (Guia de Transporte) moving tools/materials between locations. Requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: {
+          originLocationId: { type: "string" },
+          destinationLocationId: { type: "string" },
+          driver: { type: "string" },
+          obraId: { type: "string" },
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { resourceId: { type: "string" }, quantity: { type: "number" } },
+              required: ["resourceId", "quantity"],
+            },
+          },
+        },
+        required: ["originLocationId", "destinationLocationId", "items"],
+      },
+    },
+    {
+      type: "function",
+      name: "listInvoices",
+      description: "List invoices, optionally filtered by status (pendente_toconline, aguardando_pagamento, vencido, pago) or obraId.",
+      parameters: {
+        type: "object",
+        properties: { status: { type: "string" }, obraId: { type: "string" } },
+      },
+    },
+    {
+      type: "function",
+      name: "createInvoice",
+      description: "Create a new invoice for an obra. Requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: {
+          obraId: { type: "string" },
+          invoiceCode: { type: "string" },
+          description: { type: "string" },
+          amount: { type: "number" },
+          dueAt: { type: "string" },
+        },
+        required: ["obraId", "amount"],
+      },
+    },
+    {
+      type: "function",
+      name: "updateInvoiceStatus",
+      description: "Update an invoice's status (e.g. pago, vencido, aguardando_pagamento). Requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: { invoiceId: { type: "string" }, status: { type: "string" } },
+        required: ["invoiceId", "status"],
+      },
+    },
+    {
+      type: "function",
+      name: "listExpenses",
+      description: "List recent expenses and their obra allocations.",
+      parameters: { type: "object", properties: {} },
+    },
+    {
+      type: "function",
+      name: "createExpense",
+      description: "Log a new supplier expense (and automatically archive any attached receipt photo/PDF to Google Drive). Requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: {
+          supplierName: { type: "string", description: "Supplier / vendor name" },
+          totalAmount: { type: "number", description: "Total amount in EUR" },
+          expenseType: { type: "string", description: "Combustível, Material, Alojamento, Alimentação, Portagens, Outro" },
+          invoiceDate: { type: "string", description: "YYYY-MM-DD" },
+          obraId: { type: "string", description: "Optional Obra UUID to allocate the expense to" },
+          notes: { type: "string" },
+        },
+        required: ["supplierName", "totalAmount", "expenseType"],
+      },
+    },
+    {
+      type: "function",
+      name: "listEmployees",
+      description: "List active ConcreteCare employees.",
+      parameters: { type: "object", properties: {} },
+    },
+    {
+      type: "function",
+      name: "listLeaveRequests",
+      description: "List employee leave/absence requests, optionally filtered by status (pendente, aprovado, rejeitado).",
+      parameters: {
+        type: "object",
+        properties: { status: { type: "string" } },
+      },
+    },
+    {
+      type: "function",
+      name: "updateLeaveRequest",
+      description: "Approve or reject a leave request. Requires user confirmation.",
+      parameters: {
+        type: "object",
+        properties: {
+          leaveRequestId: { type: "string" },
+          status: { type: "string", enum: ["aprovado", "rejeitado"] },
+        },
+        required: ["leaveRequestId", "status"],
+      },
+    },
+    {
+      type: "function",
+      name: "queryTable",
+      description: "Flexible read-only query on any allowed ERP table or view (e.g. v_kanban_pipeline, v_stock_balances, v_obra_financial_summary, resources, suppliers).",
+      parameters: {
+        type: "object",
+        properties: {
+          table: { type: "string" },
+          select: { type: "string" },
+          filters: { type: "object", description: "PostgREST filter map, e.g. { status: 'eq.active' }" },
+          order: { type: "string" },
+          limit: { type: "number" },
+        },
+        required: ["table"],
+      },
+    },
+  ];
+
+  return allTools.filter((t) => checkPermission(t.name, {}, ctx) === null);
+}
