@@ -478,6 +478,39 @@ function getLisbonDateStr(): string {
   }).format(new Date());
 }
 
+function resolveObraLocation(obra: any): {
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  googleMapsUrl: string | null;
+} {
+  const rawAddr = obra?.address || obra?.processes?.address || null;
+  const rawCity = obra?.city || obra?.processes?.city || null;
+  const fullAddr = rawAddr
+    ? rawCity && !String(rawAddr).toLowerCase().includes(String(rawCity).toLowerCase())
+      ? `${rawAddr}, ${rawCity}`
+      : String(rawAddr)
+    : rawCity
+      ? String(rawCity)
+      : null;
+  const latRaw = obra?.latitude ?? obra?.processes?.latitude ?? null;
+  const lngRaw = obra?.longitude ?? obra?.processes?.longitude ?? null;
+  const lat = latRaw !== null && latRaw !== undefined ? Number(latRaw) : null;
+  const lng = lngRaw !== null && lngRaw !== undefined ? Number(lngRaw) : null;
+  const hasGps = lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng);
+  const googleMapsUrl = hasGps
+    ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+    : fullAddr
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr)}`
+      : null;
+  return {
+    address: fullAddr,
+    latitude: hasGps ? lat : null,
+    longitude: hasGps ? lng : null,
+    googleMapsUrl,
+  };
+}
+
 function isTeamLeaderRole(allocRole?: string | null, ctx?: ErpCallerContext): boolean {
   const r = String(allocRole || "").toLowerCase();
   if (r === "lider_equipa" || r === "lider" || r === "coordenador" || r === "encarregado") return true;
@@ -1267,14 +1300,14 @@ export async function executeErpAction(
     let allocRows: any[] = [];
     if (p.obraId) {
       const oRows = await sb(
-        `obras?select=id,obra_code,project_name,status,address,city,clients(name),processes(drive_folder_id)&id=eq.${encodeURIComponent(p.obraId)}&limit=1`,
+        `obras?select=id,obra_code,project_name,status,address,city,latitude,longitude,clients(name),processes(drive_folder_id,address,city,latitude,longitude)&id=eq.${encodeURIComponent(p.obraId)}&limit=1`,
       );
       if (oRows?.[0]) {
         allocRows = [{ obra_id: oRows[0].id, role: "coordenador", obras: oRows[0] }];
       }
     } else if (targetEmpId) {
       const allAllocs = await sb(
-        `obra_allocations?select=id,obra_id,role,start_date,end_date,obras(id,obra_code,project_name,status,address,city,clients(name),processes(drive_folder_id))&employee_id=eq.${encodeURIComponent(targetEmpId)}`,
+        `obra_allocations?select=id,obra_id,role,start_date,end_date,obras(id,obra_code,project_name,status,address,city,latitude,longitude,clients(name),processes(drive_folder_id,address,city,latitude,longitude))&employee_id=eq.${encodeURIComponent(targetEmpId)}`,
       );
       allocRows = (allAllocs || []).filter((a: any) => {
         if (!a.obras || a.obras.status === "concluida" || a.obras.status === "cancelada") return false;
@@ -1287,7 +1320,7 @@ export async function executeErpAction(
     // Fallback for Admin/Coordenador testing without an explicit allocation row: return active obras
     if (!allocRows.length && (ctx.appRole === "admin" || ctx.appRole === "coordenador")) {
       const activeObras = await sb(
-        "obras?select=id,obra_code,project_name,status,address,city,clients(name),processes(drive_folder_id)&status=eq.em_execucao&order=updated_at.desc&limit=5",
+        "obras?select=id,obra_code,project_name,status,address,city,latitude,longitude,clients(name),processes(drive_folder_id,address,city,latitude,longitude)&status=eq.em_execucao&order=updated_at.desc&limit=5",
       );
       allocRows = (activeObras || []).map((o: any) => ({ obra_id: o.id, role: "coordenador", obras: o }));
     }
@@ -1326,12 +1359,16 @@ export async function executeErpAction(
       const myLogs = (logs || []).filter((l: any) => !targetEmpId || l.employee_id === targetEmpId);
       const isLeader = isTeamLeaderRole(alloc.role, ctx);
 
+      const loc = resolveObraLocation(obra);
       briefings.push({
         obraId: obra.id,
         obraCode: obra.obra_code,
         projectName: obra.project_name,
         clientName: obra.clients?.name || null,
-        address: [obra.address, obra.city].filter(Boolean).join(", ") || null,
+        address: loc.address,
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+        googleMapsUrl: loc.googleMapsUrl,
         allocationRole: alloc.role,
         isTeamLeader: isLeader,
         openZones,

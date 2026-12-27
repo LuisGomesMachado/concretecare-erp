@@ -48,6 +48,45 @@ function getLisbonDateParts(): { dateStr: string; weekday: number; hhmm: string 
   };
 }
 
+function addDays(dateStr: string, days: number): string {
+  const d = new Date(`${dateStr}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function formatPtDateLabel(dateStr: string): string {
+  const d = new Date(`${dateStr}T12:00:00Z`);
+  return new Intl.DateTimeFormat("pt-PT", {
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "UTC",
+  }).format(d);
+}
+
+function resolveObraLocation(obra: any): { address: string | null; googleMapsUrl: string | null } {
+  const rawAddr = obra?.address || obra?.processes?.address || null;
+  const rawCity = obra?.city || obra?.processes?.city || null;
+  const fullAddr = rawAddr
+    ? rawCity && !String(rawAddr).toLowerCase().includes(String(rawCity).toLowerCase())
+      ? `${rawAddr}, ${rawCity}`
+      : String(rawAddr)
+    : rawCity
+      ? String(rawCity)
+      : null;
+  const latRaw = obra?.latitude ?? obra?.processes?.latitude ?? null;
+  const lngRaw = obra?.longitude ?? obra?.processes?.longitude ?? null;
+  const lat = latRaw !== null && latRaw !== undefined ? Number(latRaw) : null;
+  const lng = lngRaw !== null && lngRaw !== undefined ? Number(lngRaw) : null;
+  const hasGps = lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng);
+  const googleMapsUrl = hasGps
+    ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+    : fullAddr
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr)}`
+      : null;
+  return { address: fullAddr, googleMapsUrl };
+}
+
 function normalizeE164(phone?: string | null): string | null {
   const digits = String(phone || "").replace(/\D/g, "");
   if (!digits || digits.length < 9) return null;
@@ -146,13 +185,21 @@ Deno.serve(async (req) => {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const mode = String(body.mode || "briefing").toLowerCase(); // 'briefing' | 'wrapup' | 'digest'
+    const mode = String(body.mode || "briefing").toLowerCase(); // 'briefing' | 'wrapup' | 'next_day' | 'digest'
     const force = Boolean(body.force); // allows manual test on weekends or re-sending today
-    const { dateStr: workDate, weekday } = getLisbonDateParts();
+    const { dateStr: todayDate, weekday } = getLisbonDateParts();
 
-    if (!force && (weekday === 0 || weekday === 6)) {
-      return json({ ok: true, skipped: true, reason: "WEEKEND", workDate });
+    // briefing / wrapup / digest run Mon-Fri; next_day runs Sun-Thu (for Mon-Fri)
+    if (!force) {
+      if (mode === "next_day" && (weekday === 5 || weekday === 6)) {
+        return json({ ok: true, skipped: true, reason: "NO_WORK_TOMORROW", todayDate });
+      }
+      if (mode !== "next_day" && (weekday === 0 || weekday === 6)) {
+        return json({ ok: true, skipped: true, reason: "WEEKEND", todayDate });
+      }
     }
+
+    const workDate = mode === "next_day" ? addDays(todayDate, 1) : todayDate;
 
     const cfgRows = await sb("emma_foreman_config?id=eq.1&limit=1");
     const cfg = cfgRows?.[0] || {
@@ -171,7 +218,7 @@ Deno.serve(async (req) => {
     // Load active allocations, leaves, today's logs, today's punches, and today's checkin state
     const [allocs, leaves, logs, punches, checkins] = await Promise.all([
       sb(
-        "obra_allocations?select=obra_id,employee_id,role,start_date,end_date,obras(id,obra_code,project_name,status,address,city,clients(name)),employees(id,full_name,phone,app_role,status)&limit=200",
+        "obra_allocations?select=obra_id,employee_id,role,start_date,end_date,obras(id,obra_code,project_name,status,address,city,latitude,longitude,clients(name),processes(address,city,latitude,longitude)),employees(id,full_name,phone,app_role,status)&limit=200",
       ),
       sb(
         `leave_requests?select=employee_id,absence_date,end_date,coord_status&coord_status=eq.aprovado&absence_date=lte.${workDate}&limit=200`,
@@ -235,9 +282,12 @@ Deno.serve(async (req) => {
             })
             .join("\n");
           const isLeader = ["lider_equipa", "encarregado"].includes(String(a.role || "").toLowerCase());
-          const loc = [o.address, o.city].filter(Boolean).join(", ");
+          const loc = resolveObraLocation(o);
           obraSummaries.push(
-            `🏗️ *${o.obra_code} — ${o.project_name}*${loc ? `\n📍 ${loc}` : ""}\n👷 Função: ${isLeader ? "Chefe de Equipa" : "Equipa de Obra"}${zLines ? `\n${zLines}` : ""}`,
+            `🏗️ *${o.obra_code} — ${o.project_name}*` +
+              (loc.address ? `\n📍 ${loc.address}` : "") +
+              (loc.googleMapsUrl ? `\n🗺️ *Google Maps:* ${loc.googleMapsUrl}` : "") +
+              `\n👷 Função: ${isLeader ? "Chefe de Equipa" : "Equipa de Obra"}${zLines ? `\n${zLines}` : ""}`,
           );
         }
 
@@ -357,6 +407,97 @@ Deno.serve(async (req) => {
     }
 
     // -------------------------------------------------------------------------
+    // MODE 2B: 18:00 SUN-THU NEXT-DAY ASSIGNMENT PREVIEW (WHERE TO GO TOMORROW)
+    // -------------------------------------------------------------------------
+    if (mode === "next_day") {
+      const byEmp = new Map<string, { emp: any; allocs: any[] }>();
+      for (const a of activeAllocs) {
+        if (!byEmp.has(a.employee_id)) byEmp.set(a.employee_id, { emp: a.employees, allocs: [] });
+        byEmp.get(a.employee_id)!.allocs.push(a);
+      }
+
+      const dayLabel = formatPtDateLabel(workDate);
+      const sent: any[] = [];
+      for (const [empId, entry] of byEmp.entries()) {
+        const prev = checkinByEmp.get(empId);
+        if (prev?.next_day_sent_at && !force) continue;
+
+        const realPhone = normalizeE164(entry.emp.phone);
+        if (!cfg.test_mode_only && !realPhone) continue;
+        const targetPhone = cfg.test_mode_only ? cfg.test_phone_e164 : realPhone!;
+
+        const obraBlocks: string[] = [];
+        let firstMapsUrl = "";
+        let firstAddress = "";
+        for (const a of entry.allocs) {
+          const o = a.obras;
+          const loc = resolveObraLocation(o);
+          if (!firstMapsUrl && loc.googleMapsUrl) firstMapsUrl = loc.googleMapsUrl;
+          if (!firstAddress && loc.address) firstAddress = loc.address;
+          const zones = await sb(
+            `obra_zones?select=area_name,activity_name,unit,planned_qty,executed_qty,progress_pct&obra_id=eq.${o.id}&order=area_name&limit=10`,
+          );
+          const openZ = (zones || []).filter((z: any) => Number(z.progress_pct || 0) < 100);
+          const zLines = openZ
+            .slice(0, 4)
+            .map((z: any) => {
+              const rem = Math.max(0, Number(z.planned_qty || 0) - Number(z.executed_qty || 0));
+              return `• ${z.area_name} — ${z.activity_name} (faltam ${rem} ${z.unit})`;
+            })
+            .join("\n");
+          const isLeader = ["lider_equipa", "encarregado"].includes(String(a.role || "").toLowerCase());
+          obraBlocks.push(
+            `🏗️ *${o.obra_code} — ${o.project_name}*` +
+              (loc.address ? `\n📍 ${loc.address}` : "") +
+              (loc.googleMapsUrl ? `\n🗺️ *Como chegar:* ${loc.googleMapsUrl}` : "") +
+              `\n👷 Função: ${isLeader ? "Chefe de Equipa" : "Equipa de Obra"}${zLines ? `\n${zLines}` : ""}`,
+          );
+        }
+
+        const firstName = String(entry.emp.full_name || "Equipa").split(" ")[0];
+        const testBanner = cfg.test_mode_only
+          ? `🧪 *[MODO TESTE · Aviso Dia Seguinte 18:00 para ${entry.emp.full_name}]*\n\n`
+          : "";
+        const freeformBody =
+          `${testBanner}🗓️ *Olá ${firstName}!* Para te organizares, amanhã (*${dayLabel}*) entras às *08:00* na seguinte obra:\n\n` +
+          obraBlocks.join("\n\n") +
+          `\n\n⏰ Horário: *08:00–17:00* (almoço 12:00–13:00). Amanhã às 07:50 envio-te o briefing final. Bom descanso!`;
+
+        const templateBody =
+          `Para amanhã (${dayLabel}, entrada às 08h00) estás alocado à obra ${entry.allocs[0].obras.obra_code} (${entry.allocs[0].obras.project_name})` +
+          (firstAddress ? ` em ${firstAddress}` : "") +
+          (firstMapsUrl ? `. Google Maps: ${firstMapsUrl}` : ".");
+
+        const res = await sendSmartWhatsApp({
+          toE164: targetPhone,
+          recipientFirstName: cfg.test_mode_only ? "Luís" : firstName,
+          freeformBody,
+          templateBody,
+        });
+
+        if (res.ok && !cfg.test_mode_only) {
+          await sb("emma_daily_checkins", {
+            method: "POST",
+            prefer: "resolution=merge-duplicates",
+            body: [
+              {
+                work_date: workDate,
+                employee_id: empId,
+                obra_id: entry.allocs[0].obra_id,
+                next_day_sent_at: new Date().toISOString(),
+                delivery_format: res.format,
+              },
+            ],
+          });
+        }
+        sent.push({ employee: entry.emp.full_name, forDate: workDate, to: targetPhone, ...res });
+        if (cfg.test_mode_only) break;
+      }
+
+      return json({ ok: true, mode, forDate: workDate, testModeOnly: cfg.test_mode_only, sentCount: sent.length, sent });
+    }
+
+    // -------------------------------------------------------------------------
     // MODE 3: 18:00 EXECUTIVE DIGEST FOR ADMIN / COORDENADOR
     // -------------------------------------------------------------------------
     if (mode === "digest") {
@@ -402,7 +543,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, mode, workDate, testModeOnly: cfg.test_mode_only, result: res });
     }
 
-    return json({ ok: false, error: "UNKNOWN_MODE", allowed: ["briefing", "wrapup", "digest"] }, 400);
+    return json({ ok: false, error: "UNKNOWN_MODE", allowed: ["briefing", "wrapup", "next_day", "digest"] }, 400);
   } catch (err: any) {
     console.error("emma-foreman-cron error:", err);
     return json({ ok: false, error: err?.message || String(err) }, 500);

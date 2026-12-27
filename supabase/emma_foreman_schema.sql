@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS public.emma_daily_checkins (
   obra_id               uuid REFERENCES public.obras(id) ON DELETE SET NULL,
   briefing_sent_at      timestamptz,
   wrapup_nudge_sent_at  timestamptz,
+  next_day_sent_at      timestamptz,
   digest_sent_at        timestamptz,
   delivery_format       text,
   created_at            timestamptz NOT NULL DEFAULT now(),
