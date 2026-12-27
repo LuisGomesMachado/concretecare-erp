@@ -52,7 +52,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       supabase.from("indirect_cost_types").select("id,code,name,unit,unit_cost,calc_type").eq("is_active", true).order("name"),
       supabase.from("checklist_questions").select("id,question_text,answer_type,phase,work_type_id,sort_order").eq("is_active", true).order("sort_order"),
       supabase.from("clients").select("id,name,nif,city").order("name"),
-      supabase.from("contacts").select("id,client_id,full_name,job_role").order("full_name"),
+      supabase.from("contacts").select("id,client_id,full_name,job_role,email").order("full_name"),
       supabase.from("payment_terms").select("id,code,short_label,long_clause_text").order("code")
     ]);
     b.workTypes = wtRes.data || [];
@@ -1493,7 +1493,92 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     });
   });
 
-  // Generate Real Google Drive PDF from TEMPLATE_DOC_* via drive-vault Edge Function (auto-detects template from quote Work Type)
+  // =========================================================================
+  // 2-STEP PDF GENERATION: 1) Confirmar "3 | MEDIÇÕES" -> 2) PDF Gerado + Gmail
+  // =========================================================================
+  const MED_ELEMENTS = [
+    { key: "Fundações", label: "Fundações", sub: "Sapatas, ensoleiramentos e vigas de fundação", match: (s) => s.includes("fund") },
+    { key: "Muros",     label: "Muros",     sub: "Muros de suporte, contenção e empenas",         match: (s) => s.includes("muro") || s.includes("parede") },
+    { key: "Lajes",     label: "Lajes",     sub: "Lajes de piso, vigadas e fungiformes",          match: (s) => s.includes("laje") },
+    { key: "Piscinas",  label: "Piscinas / Reservatórios", sub: "Tanques, piscinas e reservatórios de água", match: (s) => s.includes("pisc") || s.includes("reserv") },
+    { key: "Fossos",    label: "Fossos",    sub: "Fossos de elevador e caixas de bombagem",       match: (s) => s.includes("fosso") || s.includes("poço") || s.includes("poco") },
+    { key: "Tetos",     label: "Tetos",     sub: "Tetos e palas de betão aparente",               match: (s) => s.includes("teto") },
+    { key: "Colunas",   label: "Colunas",   sub: "Pilares e colunas estruturais",                 match: (s) => s.includes("colun") || s.includes("pilar") }
+  ];
+
+  function unitBucket(unitStr) {
+    const u = String(unitStr || "").toLowerCase().trim();
+    if (u === "m2" || u === "m²") return "m2";
+    if (u === "m3" || u === "m³") return "m3";
+    if (u === "ml" || u === "m" || u === "m.l.") return "ml";
+    return null;
+  }
+
+  function suggestMedicoesFromLines() {
+    const maxMap = {};
+    for (const el of MED_ELEMENTS) maxMap[el.key] = { m2: 0, m3: 0, ml: 0 };
+    for (const ln of b.pbLines) {
+      const s = `${ln.structural_element || ""} ${ln.activity_name || ""}`.toLowerCase();
+      const bucket = unitBucket(ln.unit);
+      const qty = Number(ln.quantity || 0);
+      if (!bucket || qty <= 0) continue;
+      const hit = MED_ELEMENTS.find((el) => el.match(s));
+      if (hit && qty > maxMap[hit.key][bucket]) maxMap[hit.key][bucket] = qty;
+    }
+    return maxMap;
+  }
+
+  function renderMedicoesModal(prefill) {
+    const tbody = $("pdf-med-tbody");
+    if (!tbody) return;
+    tbody.innerHTML = MED_ELEMENTS.map((el) => {
+      const matched = b.pbLines.filter((ln) => el.match(`${ln.structural_element || ""} ${ln.activity_name || ""}`.toLowerCase()) && Number(ln.quantity || 0) > 0);
+      const pillsHtml = matched.length
+        ? matched.map((ln) => {
+            const bkt = unitBucket(ln.unit) || "m2";
+            return `<button type="button" data-med-pill="${esc(el.key)}|${bkt}|${Number(ln.quantity)}" style="background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;border-radius:12px;padding:2px 8px;font-size:11px;font-weight:700;cursor:pointer;margin:2px;">${Number(ln.quantity)} ${esc(ln.unit || "m2")}</button>`;
+          }).join("")
+        : `<span class="muted" style="font-style:italic;font-size:11.5px;">Sem linhas cotadas</span>`;
+      const v = prefill?.[el.key] || { m2: 0, m3: 0, ml: 0 };
+      const valStr = (n) => (Number(n || 0) > 0 ? String(Number(n)) : "");
+      return `<tr data-med-el="${esc(el.key)}">
+        <td style="text-align:left;padding:8px 6px;">
+          <div style="font-weight:700;color:#1e293b;">${esc(el.label)}</div>
+          <div style="font-size:10.5px;color:#64748b;">${esc(el.sub)}</div>
+        </td>
+        <td style="text-align:left;">${pillsHtml}</td>
+        <td><input type="number" step="0.01" min="0" data-med-u="m2" value="${valStr(v.m2)}" placeholder="-  m²" style="text-align:right;"></td>
+        <td><input type="number" step="0.01" min="0" data-med-u="m3" value="${valStr(v.m3)}" placeholder="-  m³" style="text-align:right;"></td>
+        <td><input type="number" step="0.01" min="0" data-med-u="ml" value="${valStr(v.ml)}" placeholder="-  ml" style="text-align:right;"></td>
+      </tr>`;
+    }).join("");
+  }
+
+  function readMedicoesFromModal() {
+    const out = {};
+    document.querySelectorAll("#pdf-med-tbody tr[data-med-el]").forEach((tr) => {
+      const k = tr.dataset.medEl;
+      out[k] = {
+        m2: Number(tr.querySelector('[data-med-u="m2"]')?.value || 0),
+        m3: Number(tr.querySelector('[data-med-u="m3"]')?.value || 0),
+        ml: Number(tr.querySelector('[data-med-u="ml"]')?.value || 0)
+      };
+    });
+    return out;
+  }
+
+  $("pdf-med-tbody")?.addEventListener("click", (e) => {
+    const pill = e.target.closest("[data-med-pill]");
+    if (!pill) return;
+    const [elKey, bkt, qty] = pill.dataset.medPill.split("|");
+    const tr = document.querySelector(`#pdf-med-tbody tr[data-med-el="${CSS.escape(elKey)}"]`);
+    const inp = tr?.querySelector(`[data-med-u="${bkt}"]`);
+    if (inp) inp.value = qty;
+  });
+
+  $("btn-med-suggest")?.addEventListener("click", () => renderMedicoesModal(suggestMedicoesFromLines()));
+  $("btn-med-clear")?.addEventListener("click", () => renderMedicoesModal({}));
+
   $("btn-pb-drive-pdf")?.addEventListener("click", async () => {
     if (b.pbAutosaveTimer) {
       clearTimeout(b.pbAutosaveTimer);
@@ -1501,15 +1586,23 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       await persistProposal({ silent: true });
     }
     while (b.pbSaving) await new Promise((r) => setTimeout(r, 50));
-    let propId = $("pb-id").value.trim();
-    if (!propId) {
+    if (!$("pb-id").value.trim()) {
       const saved = await persistProposal({ silent: false });
       if (!saved) return;
-      propId = $("pb-id").value.trim();
     }
+    renderMedicoesModal(suggestMedicoesFromLines());
+    $("dlg-pdf-medicoes")?.showModal();
+  });
+
+  $("btn-med-confirm-pdf")?.addEventListener("click", async () => {
+    const propId = $("pb-id").value.trim();
+    if (!propId) return;
+    const medicoes = readMedicoesFromModal();
     const contactSel = $("pb-contact");
+    const contactObj = b.contacts.find((c) => c.id === contactSel?.value);
     const directorName = contactSel && contactSel.value ? (contactSel.options[contactSel.selectedIndex]?.text || "") : "";
-    const btn = $("btn-pb-drive-pdf");
+
+    const btn = $("btn-med-confirm-pdf");
     btn.disabled = true;
     btn.textContent = "A gerar PDF...";
     try {
@@ -1518,7 +1611,8 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
           action: "generate_proposal_pdf",
           proposalId: propId,
           templateName: "",
-          directorName
+          directorName,
+          medicoes
         }
       });
       if (error) {
@@ -1530,13 +1624,28 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
         throw new Error(detail);
       }
       if (!data?.ok) throw new Error(data?.message || data?.error || "Falha ao gerar PDF.");
-      if (data.driveUrl) window.open(data.driveUrl, "_blank", "noopener");
-      alert(`✓ PDF gerado com ${data.templateUsed} e arquivado no Google Drive!`);
+
+      $("dlg-pdf-medicoes")?.close();
+
+      // Open Step 2 Modal: PDF Gerado (Ver PDF + Criar Rascunho no Gmail)
+      const pc = $("pb-code")?.value?.trim() || "Proposta";
+      const proj = b.activePropContext?.processName || $("pb-name")?.value?.trim() || "";
+      const toEmail = contactObj?.email || "";
+      const subject = `Proposta Comercial ${pc} — ${proj}`;
+      const bodyText = `Exmo.(a) ${contactObj?.full_name || "Cliente"},\n\nEnviamos em anexo a nossa Proposta Comercial ${pc} referente a ${proj}.\n\nLink do documento PDF: ${data.driveUrl || ""}\n\nFicamos ao inteiro dispor para qualquer esclarecimento.\n\nCom os melhores cumprimentos,\nConcreteCare`;
+      const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(toEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
+
+      if ($("pdf-ready-msg")) {
+        $("pdf-ready-msg").innerHTML = `O PDF (<strong>${esc(data.templateUsed || "Template")}</strong>) foi gerado e guardado em <strong>01.02 - Propostas Comerciais</strong>.`;
+      }
+      if ($("btn-pdf-view")) $("btn-pdf-view").href = data.driveUrl || "#";
+      if ($("btn-pdf-gmail")) $("btn-pdf-gmail").href = gmailUrl;
+      $("dlg-pdf-ready")?.showModal();
     } catch (err) {
       alert("Erro ao gerar PDF no Drive: " + (err.message || err));
     } finally {
       btn.disabled = false;
-      btn.textContent = "📄 Gerar PDF (Visualizar)";
+      btn.textContent = "📄 Confirmar e Gerar PDF";
     }
   });
 

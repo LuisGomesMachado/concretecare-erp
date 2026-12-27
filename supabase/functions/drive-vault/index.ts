@@ -369,9 +369,14 @@ serve(async (req: Request) => {
 
       const token = await getGoogleDriveToken();
       const shortPc = String(prop.proposal_code || "PC").split(" - ")[0].trim();
-      const projName = prop.project_name || prop.processes?.name || prop.proposal_name || shortPc;
-      const folderName = `${prop.processes?.process_code || shortPc} - ${projName}`.replace(/[\/\\:*?"<>|]/g, " ").trim();
-      const targetFolder = await resolveFolderPath(token, "processes", [folderName, "Propostas"]);
+      const clientName = String(prop.clients?.name || "Cliente").replace(/[\/\\:*?"<>|]/g, " ").trim();
+      const projName = String(prop.project_name || prop.processes?.name || prop.proposal_name || shortPc).replace(/[\/\\:*?"<>|]/g, " ").trim();
+      const propLabel = String(prop.proposal_name || "").replace(/[\/\\:*?"<>|]/g, " ").trim();
+      // Save directly in 01.02 - Propostas Comerciais (exact legacy GAS folder)
+      const targetFolder = {
+        id: DRIVE_ROOTS.proposals,
+        url: `https://drive.google.com/drive/folders/${DRIVE_ROOTS.proposals}`
+      };
 
       // 1. Copy template Google Doc into target folder
       const copyResp = await fetch(
@@ -398,6 +403,12 @@ serve(async (req: Request) => {
             ).join("\n")
           : (prop.proposal_name || projName);
 
+        const med = (body.medicoes && typeof body.medicoes === "object") ? body.medicoes : {};
+        const fmtMed = (el: string, unit: "m2" | "m3" | "ml") => {
+          const v = Number(med?.[el]?.[unit] || 0);
+          return v > 0 ? v.toFixed(2) : "-";
+        };
+
         const firstLine = lines[0] || {};
         const replacements: Record<string, string> = {
           "{{PC_NUMBER}}": shortPc,
@@ -413,6 +424,27 @@ serve(async (req: Request) => {
           "{{Betonagens}}": String(prop.quotes?.concrete_pours_cnt ?? prop.concrete_pours_cnt ?? "-"),
           "{{OBSERVACOES}}": prop.notes || "",
           "{{CONDICOES}}": prop.payment_terms_text || "Conforme condições acordadas.",
+          "{{F_M2}}": fmtMed("Fundações", "m2"),
+          "{{F_M3}}": fmtMed("Fundações", "m3"),
+          "{{F_ML}}": fmtMed("Fundações", "ml"),
+          "{{M_M2}}": fmtMed("Muros", "m2"),
+          "{{M_M3}}": fmtMed("Muros", "m3"),
+          "{{M_ML}}": fmtMed("Muros", "ml"),
+          "{{L_M2}}": fmtMed("Lajes", "m2"),
+          "{{L_M3}}": fmtMed("Lajes", "m3"),
+          "{{L_ML}}": fmtMed("Lajes", "ml"),
+          "{{P_M2}}": fmtMed("Piscinas", "m2"),
+          "{{P_M3}}": fmtMed("Piscinas", "m3"),
+          "{{P_ML}}": fmtMed("Piscinas", "ml"),
+          "{{FO_M2}}": fmtMed("Fossos", "m2"),
+          "{{FO_M3}}": fmtMed("Fossos", "m3"),
+          "{{FO_ML}}": fmtMed("Fossos", "ml"),
+          "{{T_M2}}": fmtMed("Tetos", "m2"),
+          "{{T_M3}}": fmtMed("Tetos", "m3"),
+          "{{T_ML}}": fmtMed("Tetos", "ml"),
+          "{{C_M2}}": fmtMed("Colunas", "m2"),
+          "{{C_M3}}": fmtMed("Colunas", "m3"),
+          "{{C_ML}}": fmtMed("Colunas", "ml"),
           "{{ARTIGO}}": lines.length === 1 ? "1" : "1.." + Math.max(1, lines.length),
           "{{REF}}": firstLine.activity_code || "400",
           "{{DESC}}": linesText,
@@ -453,9 +485,10 @@ serve(async (req: Request) => {
           throw new Error(`Drive PDF export falhou: ${await pdfResp.text()}`);
         }
         const pdfBytes = new Uint8Array(await pdfResp.arrayBuffer());
-        const finalPdfName = `${shortPc} - ${projName.replace(/[\/\\:*?"<>|]/g, " ").trim()}.pdf`;
+        const suffix = propLabel && propLabel.toLowerCase() !== projName.toLowerCase() ? ` (${propLabel})` : "";
+        const finalPdfName = `${shortPc} - ${clientName} - ${projName}${suffix}.pdf`;
 
-        // 4. Upload final PDF into Process/Propostas folder
+        // 4. Upload final PDF into 01.02 - Propostas Comerciais folder
         const uploaded = await uploadMultipartToDrive(token, targetFolder.id, finalPdfName, "application/pdf", pdfBytes);
 
         // 5. Register in public.documents & link to proposals.pdf_document_id
