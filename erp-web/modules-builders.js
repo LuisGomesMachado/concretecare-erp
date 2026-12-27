@@ -997,7 +997,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     calcPbTotals();
   }
 
-  async function openProposalBuilder({ processId, proposalId = null, processName = "", clientId = null, city = "" }) {
+  async function openProposalBuilder({ processId, proposalId = null, quoteId = null, processName = "", clientId = null, city = "" }) {
     await ensureCatalogLoaded();
     $("pb-client").innerHTML = `<option value="">— Selecionar Cliente —</option>` +
       b.clients.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
@@ -1050,6 +1050,10 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
 
     b.activePropContext = { processId, processName, clientId, city };
     renderPbLines();
+    if (!proposalId && quoteId && $("pb-quote")) {
+      $("pb-quote").value = quoteId;
+      $("pb-quote").dispatchEvent(new Event("change"));
+    }
     $("dlg-proposal-builder").showModal();
   }
 

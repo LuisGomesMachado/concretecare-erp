@@ -78,7 +78,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       supabase.from("clients").select("id,client_code,internal_number,name,client_class,rating,categories,nif,address,postal_code,city,email,phone,linkedin_url,billing_close_day,payment_due_days,default_payment_terms").order("internal_number", { ascending: true, nullsFirst: false }).order("name"),
       supabase.from("contacts").select("id,contact_code,client_id,salutation,full_name,job_role,email,phone,linkedin_url,rating,clients(name)").order("full_name"),
       supabase.from("processes").select("id,process_code,client_id,primary_contact_id,site_manager_contact_id,name,country,district,zone_id,city,address,latitude,longitude,maps_url,phase,kanban_status,priority,source,is_urgent,is_suspended,promoter_name,promoter_contact,architecture_firm,architect_name,engineering_firm,engineer_name,supervision_firm,supervisor_name,notes,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
-      supabase.from("quotes").select("id,quote_code,process_id,quote_name,status,total_pvp,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(350),
+      supabase.from("quotes").select("id,quote_code,process_id,quote_name,status,option_code,revision_number,total_pvp,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,created_at,updated_at,clients(name),work_types(name),employees!quotes_author_id_fkey(full_name),processes(process_code,name,city,priority,clients(name))").order("created_at", { ascending: false }).limit(350),
       supabase.from("proposals").select("id,proposal_code,process_id,proposal_name,status,kanban_stage,total_value,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(400),
       supabase.from("transport_guides").select("id,guide_code,status,dispatched_at,dispatched_by_name,received_by_name,origin:locations!transport_guides_origin_location_id_fkey(name),dest:locations!transport_guides_destination_location_id_fkey(name)").order("dispatched_at", { ascending: false }).limit(150),
       supabase.from("zones").select("id,name").order("name"),
@@ -1328,16 +1328,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       $("prj-badge-orc").hidden = assocOrcs.length === 0;
       $("prj-badge-prop").textContent = String(assocProps.length);
       $("prj-badge-prop").hidden = assocProps.length === 0;
-      $("prj-assoc-orc-tbody").innerHTML = assocOrcs.map((q) => `<tr>
-        <th><code>${esc(q.quote_code)}</code></th>
-        <td>${esc(q.quote_name || q.project_name || "—")}</td>
-        <td><span class="badge badge-neutral">${esc(q.status)}</span></td>
-        <td><strong>${fmtEur(q.total_pvp)}</strong></td>
-        <td style="white-space:nowrap;">
-          <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-quote="${q.id}">✎ Abrir</button>
-          <a class="btn-secondary" style="padding:3px 7px;font-size:11px;text-decoration:none;display:inline-flex;align-items:center;" href="?openQuote=${q.id}&processId=${p.id}" target="_blank" rel="noopener" title="Abrir em nova janela">↗</a>
-        </td>
-      </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem orçamentos associados.</td></tr>`;
+      $("prj-assoc-orc-tbody").innerHTML = renderProcessQuotesRows(assocOrcs, p.id);
       $("prj-assoc-prop-tbody").innerHTML = assocProps.map((pr) => `<tr>
         <th><code>${esc(pr.proposal_code)}</code></th>
         <td>${esc(pr.proposal_name || pr.project_name || "—")}</td>
@@ -1539,12 +1530,120 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     window.openProposalBuilder?.({ processId: pid, processName: p?.name || $("prj-name").value, clientId: p?.client_id || null, city: p?.city || "" });
   });
 
-  $("prj-assoc-orc-tbody")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-open-quote]");
-    if (!btn) return;
+  function renderProcessQuotesRows(assocOrcs, pid) {
+    if (!assocOrcs.length) {
+      return `<tr><td colspan="7" class="muted" style="text-align:center;padding:18px;">Nenhum orçamento criado. Clique em "+ Novo Orçamento".</td></tr>`;
+    }
+    const statusMap = {
+      aprovado_tecnico:   { label: "Aprovado (Técnico)", bg: "#28a745", color: "#fff" },
+      pendente_aprovacao: { label: "Pendente Aprovação", bg: "#ffc107", color: "#1f2937" },
+      em_estudo:          { label: "Em Estudo",          bg: "#0ea5e9", color: "#fff" },
+      em_revisao:         { label: "Em Revisão",         bg: "#f97316", color: "#fff" },
+      rascunho:           { label: "Rascunho",           bg: "#6c757d", color: "#fff" },
+      arquivado:          { label: "Arquivado",          bg: "#94a3b8", color: "#fff" }
+    };
+    return assocOrcs.map((q) => {
+      const st = statusMap[q.status] || { label: q.status || "Rascunho", bg: "#6c757d", color: "#fff" };
+      const dateRaw = q.created_at || q.updated_at;
+      const dateStr = dateRaw ? new Date(dateRaw).toLocaleDateString("pt-PT") : "—";
+      const author = q.employees?.full_name || "Comercial / Técnico";
+      const wtName = q.work_types?.name || "N/D";
+      const qName = (q.quote_name || "").trim();
+      const nameHtml = qName
+        ? `<button type="button" data-rename-quote="${q.id}" style="background:none;border:0;padding:0;font-weight:600;color:#1e293b;cursor:pointer;display:inline-flex;align-items:center;gap:4px;" title="Clique para alterar o nome">${esc(qName)} <span class="material-symbols-outlined" style="font-size:14px;color:#94a3b8;">edit</span></button>`
+        : `<button type="button" data-rename-quote="${q.id}" style="background:#f8fafc;border:1px dashed #cbd5e1;color:#64748b;border-radius:4px;padding:3px 8px;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;" title="Definir nome/identificação (ex: Villa 1)"><span class="material-symbols-outlined" style="font-size:13px;">label</span> + Nome</button>`;
+      const genPropBtn = q.status === "aprovado_tecnico"
+        ? `<button type="button" class="btn-secondary" style="padding:4px 7px;color:#15803d;" data-quote-to-prop="${q.id}" title="Gerar Proposta Comercial"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;">add_shopping_cart</span></button>`
+        : "";
+      return `<tr>
+        <td><strong style="color:#0056b3;">${esc(q.quote_code)}</strong></td>
+        <td>${nameHtml}</td>
+        <td><span style="background:#eef2f5;padding:3px 8px;border-radius:4px;font-size:11px;font-weight:700;color:#475569;">${esc(wtName)}</span></td>
+        <td style="white-space:nowrap;">${dateStr}</td>
+        <td>${esc(author)}</td>
+        <td><span class="badge" style="background:${st.bg};color:${st.color};padding:4px 10px;border-radius:12px;font-weight:700;font-size:11px;white-space:nowrap;">${st.label}</span></td>
+        <td style="text-align:right;white-space:nowrap;">
+          <div style="display:inline-flex;gap:4px;align-items:center;">
+            ${genPropBtn}
+            <button type="button" class="btn-secondary" style="padding:4px 7px;" data-dup-quote="${q.id}" title="Duplicar Orçamento"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;">content_copy</span></button>
+            <button type="button" class="btn-secondary" style="padding:4px 7px;" data-open-quote="${q.id}" title="Editar Orçamento"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;">edit</span></button>
+            <a class="btn-secondary" style="padding:4px 7px;text-decoration:none;display:inline-flex;align-items:center;" href="?openQuote=${q.id}&processId=${pid}" target="_blank" rel="noopener" title="Abrir em nova janela"><span class="material-symbols-outlined" style="font-size:16px;">open_in_new</span></a>
+            <button type="button" class="btn-secondary" style="padding:4px 7px;color:#dc3545;" data-del-quote="${q.id}" title="Apagar Orçamento"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;">delete</span></button>
+          </div>
+        </td>
+      </tr>`;
+    }).join("");
+  }
+
+  $("prj-assoc-orc-tbody")?.addEventListener("click", async (e) => {
     const pid = $("prj-id")?.value?.trim();
     const p = mod.processes.find((x) => x.id === pid);
-    window.openQuoteBuilder?.({ processId: pid, quoteId: btn.dataset.openQuote, processName: p?.name || "", clientId: p?.client_id || null, city: p?.city || "" });
+
+    const openBtn = e.target.closest("[data-open-quote]");
+    if (openBtn) {
+      window.openQuoteBuilder?.({ processId: pid, quoteId: openBtn.dataset.openQuote, processName: p?.name || "", clientId: p?.client_id || null, city: p?.city || "" });
+      return;
+    }
+
+    const propBtn = e.target.closest("[data-quote-to-prop]");
+    if (propBtn) {
+      window.openProposalBuilder?.({ processId: pid, quoteId: propBtn.dataset.quoteToProp, processName: p?.name || "", clientId: p?.client_id || null, city: p?.city || "" });
+      return;
+    }
+
+    const renBtn = e.target.closest("[data-rename-quote]");
+    if (renBtn) {
+      const q = mod.quotes.find((x) => x.id === renBtn.dataset.renameQuote);
+      if (!q) return;
+      const newName = await window.erpPrompt(`Identificação / Nome para o orçamento ${q.quote_code} (ex: Villa 1, Lote B):`, q.quote_name || "", `Identificação do Orçamento`);
+      if (newName === null) return;
+      const { error } = await supabase.from("quotes").update({ quote_name: newName.trim() || null }).eq("id", q.id);
+      if (error) { alert("Erro ao atualizar nome: " + error.message); return; }
+      await loadCrmData();
+      window.refreshActiveProcessModal?.();
+      return;
+    }
+
+    const dupBtn = e.target.closest("[data-dup-quote]");
+    if (dupBtn) {
+      const qId = dupBtn.dataset.dupQuote;
+      const [{ data: orig }, { data: origLines }] = await Promise.all([
+        supabase.from("quotes").select("*").eq("id", qId).single(),
+        supabase.from("quote_lines").select("*").eq("quote_id", qId).order("sort_order")
+      ]);
+      if (!orig) return;
+      const sameProcQuotes = mod.quotes.filter((x) => x.process_id === orig.process_id);
+      const nextRev = Math.max(Number(orig.revision_number || 1), ...sameProcQuotes.map((x) => Number(x.revision_number || 0))) + 1;
+      const baseCode = String(orig.quote_code || "O-00000.00.A.1").replace(/\.\d+$/, "");
+      const newCode = `${baseCode}.${nextRev}`;
+      const { id: _id, created_at: _c, updated_at: _u, quote_code: _qc, ...rest } = orig;
+      const { data: created, error } = await supabase
+        .from("quotes")
+        .insert({ ...rest, quote_code: newCode, revision_number: nextRev, status: "rascunho", author_id: coreState.employee?.id || orig.author_id })
+        .select("id")
+        .single();
+      if (error) { alert("Erro ao duplicar orçamento: " + error.message); return; }
+      if (origLines?.length) {
+        const clonedLines = origLines.map(({ id: _lid, created_at: _lc, line_total_pvp: _lt, quote_id: _lqid, ...lRest }) => ({
+          ...lRest,
+          quote_id: created.id
+        }));
+        await supabase.from("quote_lines").insert(clonedLines);
+      }
+      await loadCrmData();
+      window.refreshActiveProcessModal?.();
+      return;
+    }
+
+    const delBtn = e.target.closest("[data-del-quote]");
+    if (delBtn) {
+      const q = mod.quotes.find((x) => x.id === delBtn.dataset.delQuote);
+      if (!q || !(await window.erpConfirm(`Apagar o orçamento "${q.quote_code}"?`))) return;
+      const { error } = await supabase.from("quotes").delete().eq("id", q.id);
+      if (error) { alert("Não foi possível apagar o orçamento: " + error.message); return; }
+      await loadCrmData();
+      window.refreshActiveProcessModal?.();
+    }
   });
 
   $("prj-assoc-prop-tbody")?.addEventListener("click", (e) => {
@@ -1564,16 +1663,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     $("prj-badge-orc").hidden = assocOrcs.length === 0;
     $("prj-badge-prop").textContent = String(assocProps.length);
     $("prj-badge-prop").hidden = assocProps.length === 0;
-    $("prj-assoc-orc-tbody").innerHTML = assocOrcs.map((q) => `<tr>
-      <th><code>${esc(q.quote_code)}</code></th>
-      <td>${esc(q.quote_name || q.project_name || "—")}</td>
-      <td><span class="badge badge-neutral">${esc(q.status)}</span></td>
-      <td><strong>${fmtEur(q.total_pvp)}</strong></td>
-      <td style="white-space:nowrap;">
-        <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-quote="${q.id}">✎ Abrir</button>
-        <a class="btn-secondary" style="padding:3px 7px;font-size:11px;text-decoration:none;display:inline-flex;align-items:center;" href="?openQuote=${q.id}&processId=${pid}" target="_blank" rel="noopener" title="Abrir em nova janela">↗</a>
-      </td>
-    </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem orçamentos associados.</td></tr>`;
+    $("prj-assoc-orc-tbody").innerHTML = renderProcessQuotesRows(assocOrcs, pid);
     $("prj-assoc-prop-tbody").innerHTML = assocProps.map((pr) => `<tr>
       <th><code>${esc(pr.proposal_code)}</code></th>
       <td>${esc(pr.proposal_name || pr.project_name || "—")}</td>

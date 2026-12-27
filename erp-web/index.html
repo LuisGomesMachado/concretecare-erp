@@ -1448,15 +1448,18 @@
           <div id="prj-vist-list" class="stack-sm"></div>
         </div>
 
-        <!-- TAB 4: ORÇAMENTOS ASSOCIADOS -->
+        <!-- TAB 4: ORÇAMENTOS ASSOCIADOS (1-TO-1 GAS — NO PVP FOR TECHNICAL TEAM) -->
         <div id="prj-tab-orcamentos" class="stack" hidden>
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <h4 style="margin:0;">🧮 Orçamentos Técnicos do Processo</h4>
-            <button type="button" id="btn-open-new-quote" class="btn-primary" style="font-size:12px;padding:6px 12px;">+ Novo Orçamento</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h4 style="margin:0;color:#0056b3;display:inline-flex;align-items:center;gap:6px;"><span class="material-symbols-outlined" style="font-size:20px;">request_quote</span> Histórico de Orçamentos</h4>
+              <p class="muted" style="margin:2px 0 0;font-size:12px;">Gira as versões de orçamentos técnicos para este processo.</p>
+            </div>
+            <button type="button" id="btn-open-new-quote" class="btn-dark" style="font-size:12.5px;padding:7px 14px;">+ Novo Orçamento</button>
           </div>
           <div class="table-wrapper">
             <table class="data-table">
-              <thead><tr><th>Código</th><th>Nome Orçamento</th><th>Estado</th><th>PVP (€)</th><th>Ações</th></tr></thead>
+              <thead><tr><th>Versão</th><th>Nome / Identificação</th><th>Work Type</th><th>Data</th><th>Criado por</th><th>Estado</th><th style="text-align:right;">Ações</th></tr></thead>
               <tbody id="prj-assoc-orc-tbody"></tbody>
             </table>
           </div>
