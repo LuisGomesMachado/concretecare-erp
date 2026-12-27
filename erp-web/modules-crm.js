@@ -1090,6 +1090,43 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     el.value = selectedVal || "";
   }
 
+  const MARKET_DATA = {
+    Portugal: ["Aveiro", "Beja", "Braga", "Bragança", "Castelo Branco", "Coimbra", "Évora", "Faro", "Guarda", "Leiria", "Lisboa", "Portalegre", "Porto", "Santarém", "Setúbal", "Viana do Castelo", "Vila Real", "Viseu", "Açores", "Madeira"],
+    Espanha: ["Andalucía", "Aragón", "Asturias", "Baleares", "Canarias", "Cantabria", "Castilla y León", "Castilla-La Mancha", "Cataluña", "Comunidad Valenciana", "Extremadura", "Galicia", "Madrid", "Murcia", "Navarra", "País Vasco", "La Rioja"],
+    "França": ["Auvergne-Rhône-Alpes", "Bourgogne-Franche-Comté", "Bretagne", "Centre-Val de Loire", "Corse", "Grand Est", "Hauts-de-France", "Île-de-France", "Normandie", "Nouvelle-Aquitaine", "Occitanie", "Pays de la Loire", "Provence-Alpes-Côte d'Azur"]
+  };
+
+  function fillCountrySelect(selectedCountry = "Portugal") {
+    const el = $("prj-country");
+    if (!el) return;
+    const countries = Object.keys(MARKET_DATA);
+    const val = String(selectedCountry || "").trim();
+    if (val && !countries.includes(val)) countries.push(val);
+    el.innerHTML = `<option value="">-- Selecione o País --</option>` +
+      countries.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+    el.value = val;
+  }
+
+  function fillDistrictSelect(country, selectedDistrict = "") {
+    const el = $("prj-district");
+    if (!el) return;
+    const regions = [...(MARKET_DATA[country] || [])];
+    const val = String(selectedDistrict || "").trim();
+    if (val && !regions.includes(val)) regions.push(val);
+    if (!country && !val) {
+      el.innerHTML = `<option value="">-- Selecione o País Primeiro --</option>`;
+      el.value = "";
+      return;
+    }
+    el.innerHTML = `<option value="">-- Selecione o Distrito --</option>` +
+      regions.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join("");
+    el.value = val;
+  }
+
+  $("prj-country")?.addEventListener("change", () => {
+    fillDistrictSelect($("prj-country").value, "");
+  });
+
   function fillZoneSelect(selectedId = "") {
     const el = $("prj-zone");
     if (!el) return;
@@ -1247,11 +1284,12 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       const p = mod.processes.find((x) => x.id === editPrj.dataset.editProcess);
       if (!p) return;
       fillZoneSelect(p.zone_id);
+      const prjCountry = p.country || "Portugal";
+      fillCountrySelect(prjCountry);
+      fillDistrictSelect(prjCountry, p.district || "");
       $("dlg-prj-title").textContent = `Editar Processo (${p.process_code})`;
       $("prj-id").value = p.id;
       $("prj-name").value = p.name || "";
-      $("prj-country").value = p.country || "Portugal";
-      $("prj-district").value = p.district || "";
       $("prj-city").value = p.city || "";
       $("prj-address").value = p.address || "";
       $("prj-phase").value = p.phase || "em_projeto";
@@ -1388,11 +1426,12 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
   });
 
   $("btn-new-process")?.addEventListener("click", () => {
-    fillZoneSelect("");
     $("dlg-prj-title").textContent = "Criar Novo Processo";
     $("form-process").reset();
     $("prj-id").value = "";
-    $("prj-country").value = "Portugal";
+    fillZoneSelect("");
+    fillCountrySelect("Portugal");
+    fillDistrictSelect("Portugal", "");
     $("prj-is-particular").checked = false;
     $("prj-is-adjudicada").checked = false;
     syncProcessToggles();
