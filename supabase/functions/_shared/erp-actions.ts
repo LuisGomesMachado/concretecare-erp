@@ -73,6 +73,7 @@ export const WRITE_ACTIONS = new Set([
   "createTransportGuide",
   "createInvoice",
   "updateInvoiceStatus",
+  "notifyEmployee",
   "createExpense",
   "updateLeaveRequest",
   "saveKnowledgeEntry",
@@ -96,6 +97,7 @@ export const FINANCIAL_ACTIONS = new Set([
   "updateProposalStatus",
   "createInvoice",
   "updateInvoiceStatus",
+  "notifyEmployee",
 ]);
 
 // Maps each ERP action to the ERP module keys (from role_module_permissions) that grant access
@@ -140,6 +142,7 @@ const ACTION_REQUIRED_MODULES: Record<string, string[]> = {
   listEmployees: ["rh", "assiduidade", "obras"],
   listLeaveRequests: ["rh", "assiduidade"],
   updateLeaveRequest: ["rh"],
+  notifyEmployee: ["obras", "rh", "dashboard"],
 };
 
 // High-stakes actions requiring explicit user confirmation (Brain updates, deletions, & billing/proposals)
@@ -151,6 +154,7 @@ export const CONFIRM_REQUIRED_ACTIONS = new Set([
   "updateProposalStatus",
   "createInvoice",
   "updateInvoiceStatus",
+  "notifyEmployee",
 ]);
 
 // Actions restricted strictly to Admin users (e.g. modifying Emma's Corporate Brain)
@@ -1291,6 +1295,178 @@ export async function executeErpAction(
     return { ok: true, action, leaveRequest: rows?.[0] || null };
   }
 
+  // 7B. TEAM MESSAGING — SEND WHATSAPP TEXT OR VOICE NOTE TO AN EMPLOYEE
+  if (action === "notifyEmployee") {
+    if (ctx.appRole !== "admin" && ctx.appRole !== "office" && ctx.appRole !== "coordenador") {
+      return { ok: false, error: "FORBIDDEN", message: "Apenas Administração, Escritório ou Coordenadores podem enviar avisos via Emma a outros colaboradores." };
+    }
+    const msgText = String(p.message || "").trim();
+    if (!msgText) return { ok: false, error: "MISSING_MESSAGE" };
+
+    // Resolve target employee by ID or fuzzy name
+    let target: any = null;
+    if (p.employeeId) {
+      const rows = await sb(`employees?select=id,full_name,phone,email,status&id=eq.${encodeURIComponent(p.employeeId)}&limit=1`);
+      target = rows?.[0] || null;
+    } else if (p.employeeName) {
+      const q = encodeURIComponent(`%${String(p.employeeName).trim()}%`);
+      const rows = await sb(`employees?select=id,full_name,phone,email,status&full_name=ilike.${q}&status=eq.active&limit=5`);
+      target = rows?.[0] || null;
+    }
+    if (!target) {
+      return { ok: false, error: "EMPLOYEE_NOT_FOUND", message: `Não encontrei nenhum colaborador ativo com '${p.employeeName || p.employeeId}'.` };
+    }
+
+    const title = String(p.title || `Aviso de ${ctx.displayName}`).trim();
+    const formattedMsg = `📣 *${title}*\n\n${msgText}\n\n— _Enviado pela Emma a pedido de ${ctx.displayName}_`;
+
+    // 1. Always log in-app notification in public.notifications
+    await sb("notifications", {
+      method: "POST",
+      body: [
+        {
+          recipient_user_id: target.id,
+          title,
+          message: msgText,
+          action_route: p.obraId ? `obras/${p.obraId}` : null,
+        },
+      ],
+    });
+
+    // 2. Check phone number for WhatsApp delivery
+    const rawDigits = String(target.phone || "").replace(/\D/g, "");
+    if (!rawDigits || rawDigits.length < 9) {
+      return {
+        ok: true,
+        action,
+        employee: { id: target.id, full_name: target.full_name },
+        inAppNotified: true,
+        whatsappSent: false,
+        reason: `O colaborador ${target.full_name} ainda não tem número de telemóvel preenchido na ficha de Colaboradores no ERP. A notificação ficou registada no ERP, mas não foi possível enviar WhatsApp.`,
+      };
+    }
+    const toE164 = rawDigits.length === 9 ? `351${rawDigits}` : rawDigits;
+    const accessToken = Deno.env.get("WHATSAPP_ACCESS_TOKEN") || "";
+    const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || "";
+    if (!accessToken || !phoneNumberId) {
+      return { ok: false, error: "WHATSAPP_NOT_CONFIGURED", inAppNotified: true, whatsappSent: false };
+    }
+
+    const asVoiceNote = Boolean(p.asVoiceNote);
+    if (asVoiceNote) {
+      // Generate TTS MP3 via Gemini 3.8 Flash-Lite TTS and upload to Meta Media API
+      try {
+        const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
+        const spoken = `Olá ${target.full_name.split(" ")[0]}, aqui é a Emma da ConcreteCare com um recado de ${ctx.displayName}: ${msgText}`
+          .replace(/[*_`#>\[\]]/g, "")
+          .slice(0, 1800);
+        const ttsR = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            model: "gemini-3.8-flash-lite-tts",
+            input: [{
+              type: "user_input",
+              content: [{
+                type: "text",
+                text: spoken,
+                annotations: [{ type: "speech_metadata", style: "natural European Portuguese, clear, warm and professional" }],
+              }],
+            }],
+            response_format: { type: "audio", mime_type: "audio/mp3" },
+            generation_config: { speech_config: [{ voice: "Kore" }] },
+            store: false,
+          }),
+        });
+        const ttsJson = await ttsR.json();
+        let audioB64 = "";
+        for (const step of ttsJson.steps || []) {
+          if (step.type === "model_output") {
+            for (const c of step.content || []) {
+              if (c.type === "audio" && c.data) audioB64 = c.data;
+            }
+          }
+        }
+        if (audioB64) {
+          const bin = atob(audioB64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const form = new FormData();
+          form.append("messaging_product", "whatsapp");
+          form.append("type", "audio/mpeg");
+          form.append("file", new Blob([bytes], { type: "audio/mpeg" }), "emma_aviso.mp3");
+          const up = await fetch(`https://graph.facebook.com/v22.0/${phoneNumberId}/media`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${accessToken}` },
+            body: form,
+          });
+          const upJson = await up.json();
+          if (up.ok && upJson.id) {
+            const sendA = await fetch(`https://graph.facebook.com/v22.0/${phoneNumberId}/messages`, {
+              method: "POST",
+              headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+              body: JSON.stringify({
+                messaging_product: "whatsapp",
+                recipient_type: "individual",
+                to: toE164,
+                type: "audio",
+                audio: { id: upJson.id },
+              }),
+            });
+            const sendAData = await sendA.json();
+            if (sendA.ok) {
+              return { ok: true, action, employee: { id: target.id, full_name: target.full_name, phone: toE164 }, inAppNotified: true, whatsappSent: true, format: "audio", messageId: sendAData?.messages?.[0]?.id };
+            }
+            return {
+              ok: true,
+              action,
+              employee: { id: target.id, full_name: target.full_name, phone: toE164 },
+              inAppNotified: true,
+              whatsappSent: false,
+              whatsappError: sendAData?.error?.message || `HTTP ${sendA.status}`,
+            };
+          }
+        }
+      } catch (e) {
+        console.warn("notifyEmployee TTS fallback to text:", e);
+      }
+    }
+
+    // Send WhatsApp text message
+    const waR = await fetch(`https://graph.facebook.com/v22.0/${phoneNumberId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: toE164,
+        type: "text",
+        text: { preview_url: false, body: formattedMsg.slice(0, 3900) },
+      }),
+    });
+    const waData = await waR.json();
+    if (!waR.ok) {
+      return {
+        ok: true,
+        action,
+        employee: { id: target.id, full_name: target.full_name, phone: toE164 },
+        inAppNotified: true,
+        whatsappSent: false,
+        whatsappError: waData?.error?.message || `HTTP ${waR.status}`,
+        hint: "Se o colaborador não falou com a Emma nas últimas 24h, a Meta exige que ele envie uma mensagem primeiro ou que seja usado um Template aprovado com método de pagamento ativo.",
+      };
+    }
+    return {
+      ok: true,
+      action,
+      employee: { id: target.id, full_name: target.full_name, phone: toE164 },
+      inAppNotified: true,
+      whatsappSent: true,
+      format: "text",
+      messageId: waData?.messages?.[0]?.id,
+    };
+  }
+
   // 8. CORPORATE KNOWLEDGE BASE (ADMIN-ONLY)
   if (action === "listKnowledgeEntries") {
     const rows = await sb(
@@ -1769,6 +1945,23 @@ export function buildGeminiTools(ctx: ErpCallerContext) {
           status: { type: "string", enum: ["aprovado", "rejeitado"] },
         },
         required: ["leaveRequestId", "status"],
+      },
+    },
+    {
+      type: "function",
+      name: "notifyEmployee",
+      description: "Send a WhatsApp message (text or voice note) AND an in-app ERP notification to a ConcreteCare employee (e.g. to inform them about a scheduled job, betonagem, or task). Available to Admin, Office, and Coordenador.",
+      parameters: {
+        type: "object",
+        properties: {
+          employeeName: { type: "string", description: "Full or partial name of the employee (e.g. 'João Benard')" },
+          employeeId: { type: "string", description: "Optional employee UUID if known" },
+          title: { type: "string", description: "Short subject/title (e.g. 'Obra Belém Vista — Segunda-feira')" },
+          message: { type: "string", description: "Clear message in Portuguese to deliver to the employee" },
+          asVoiceNote: { type: "boolean", description: "Set true if the caller asked to send an audio/voice note instead of text" },
+          obraId: { type: "string", description: "Optional Obra UUID for the in-app notification link" },
+        },
+        required: ["message"],
       },
     },
     {
