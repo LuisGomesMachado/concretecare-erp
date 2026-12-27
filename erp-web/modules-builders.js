@@ -1632,18 +1632,31 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     activeProducts.push(...aliases);
 
     const wtClean = clean(workTypeName);
+    const activeActivityNames = b.pbLines.map((ln) => clean(ln.activity_name)).filter(Boolean);
     const matched = [];
     const seen = new Set();
     for (const dt of b.docTemplates) {
       if (!dt.drive_file_id || seen.has(dt.drive_file_id)) continue;
-      if (String(dt.name || "").toUpperCase().startsWith("TEMPLATE_DOC_")) continue;
+      const dtNameClean = clean(dt.name);
+      if (dtNameClean.startsWith("template_doc_")) continue;
+
+      // Business rule: FT-031 Tampões ONLY attaches on Tanking jobs with a Tiges or Tampões activity
+      if (dtNameClean.includes("ft-031") || dtNameClean.includes("tampoes")) {
+        const isTanking = wtClean === "tanking";
+        const hasTigeOrTampao = activeActivityNames.some((n) => n.includes("tige") || n.includes("tamp"));
+        if (!isTanking || !hasTigeOrTampao) continue;
+        seen.add(dt.drive_file_id);
+        matched.push({ name: dt.name, driveFileId: dt.drive_file_id, url: `https://drive.google.com/file/d/${dt.drive_file_id}/view` });
+        continue;
+      }
+
       const tType = clean(dt.trigger_type).toUpperCase();
       const triggers = (Array.isArray(dt.trigger_values) ? dt.trigger_values : []).map(clean).filter(Boolean);
       let hit = false;
       if (tType === "ALWAYS" || tType === "GLOBAL") hit = true;
       else if (tType === "WORK TYPE" || tType === "WORK_TYPE") hit = Boolean(wtClean && triggers.includes(wtClean));
       else if (tType === "ACTIVITY") hit = triggers.some((t) => activeActivityCodes.has(t));
-      else if (tType === "PRODUCT") hit = activeProducts.some((p) => triggers.some((t) => p.includes(t) || t.includes(p)));
+      else if (tType === "PRODUCT") hit = activeProducts.some((p) => triggers.some((t) => p === t || p.includes(t)));
       if (hit) {
         seen.add(dt.drive_file_id);
         matched.push({
