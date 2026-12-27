@@ -97,7 +97,6 @@ export const FINANCIAL_ACTIONS = new Set([
   "updateProposalStatus",
   "createInvoice",
   "updateInvoiceStatus",
-  "notifyEmployee",
 ]);
 
 // Maps each ERP action to the ERP module keys (from role_module_permissions) that grant access
@@ -154,7 +153,6 @@ export const CONFIRM_REQUIRED_ACTIONS = new Set([
   "updateProposalStatus",
   "createInvoice",
   "updateInvoiceStatus",
-  "notifyEmployee",
 ]);
 
 // Actions restricted strictly to Admin users (e.g. modifying Emma's Corporate Brain)
