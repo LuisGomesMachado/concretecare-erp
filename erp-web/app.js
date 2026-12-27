@@ -17,6 +17,101 @@ if (new URLSearchParams(location.search).has("portal")) {
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
 
+// =============================================================================
+// CUSTOM ERP MODAL SYSTEM (Replaces all native browser alert/confirm/prompt)
+// =============================================================================
+const _noticeQueue = [];
+let _noticeActive = false;
+
+function _pumpNoticeQueue() {
+  if (_noticeActive || !_noticeQueue.length) return;
+  const item = _noticeQueue.shift();
+  const dlg = $("dlg-erp-notice");
+  if (!dlg) { item.resolve(item.mode === "confirm" ? false : null); return; }
+  _noticeActive = true;
+
+  const iconWrap = $("erp-notice-icon-wrap");
+  const iconEl = $("erp-notice-icon");
+  const titleEl = $("erp-notice-title");
+  const msgEl = $("erp-notice-msg");
+  const inpEl = $("erp-notice-input");
+  const cancelBtn = $("erp-notice-cancel");
+  const okBtn = $("erp-notice-ok");
+  const closeBtn = $("erp-notice-close");
+  const formEl = $("form-erp-notice");
+
+  const rawMsg = String(item.message ?? "");
+  const isSuccess = rawMsg.trim().startsWith("✓");
+  const isError = /^erro\b|não foi possível|falha/i.test(rawMsg.trim());
+  const isDestructive = item.mode === "confirm" && /apagar|eliminar|remover/i.test(rawMsg);
+
+  let tone = item.tone || (isSuccess ? "success" : (isError ? "error" : (item.mode === "prompt" ? "info" : "warn")));
+  if (isDestructive) tone = "error";
+
+  const toneMeta = {
+    warn:    { icon: "warning",        title: "Aviso" },
+    error:   { icon: "error",          title: isDestructive ? "Confirmar Eliminação" : "Erro" },
+    success: { icon: "check_circle",   title: "Sucesso" },
+    info:    { icon: "edit_note",      title: "Introduzir Valor" }
+  };
+  const meta = toneMeta[tone] || toneMeta.warn;
+
+  iconWrap.className = `erp-notice-icon ${tone}`;
+  iconEl.textContent = meta.icon;
+  titleEl.textContent = item.title || (item.mode === "confirm" && !isDestructive ? "Confirmar Ação" : meta.title);
+  msgEl.textContent = rawMsg.replace(/^✓\s*/, "");
+
+  inpEl.hidden = item.mode !== "prompt";
+  inpEl.value = item.mode === "prompt" ? String(item.defaultValue ?? "") : "";
+  cancelBtn.hidden = item.mode === "alert";
+
+  okBtn.className = isDestructive ? "btn-primary" : (tone === "success" ? "btn-primary" : "btn-dark");
+  okBtn.style.background = isDestructive ? "#dc2626" : (tone === "success" ? "#15803d" : "");
+  okBtn.style.borderColor = isDestructive ? "#dc2626" : (tone === "success" ? "#15803d" : "");
+  okBtn.textContent = item.mode === "confirm" ? (isDestructive ? "Apagar" : "Confirmar") : (item.mode === "prompt" ? "Confirmar" : "OK");
+
+  let settled = false;
+  const finish = (accepted) => {
+    if (settled) return;
+    settled = true;
+    formEl.removeEventListener("submit", onSubmit);
+    cancelBtn.removeEventListener("click", onCancel);
+    closeBtn.removeEventListener("click", onCancel);
+    dlg.removeEventListener("close", onDialogClose);
+    if (dlg.open) dlg.close();
+    _noticeActive = false;
+    if (item.mode === "confirm") item.resolve(Boolean(accepted));
+    else if (item.mode === "prompt") item.resolve(accepted ? inpEl.value : null);
+    else item.resolve();
+    _pumpNoticeQueue();
+  };
+
+  const onSubmit = (e) => { e.preventDefault(); finish(true); };
+  const onCancel = () => finish(false);
+  const onDialogClose = () => finish(false);
+
+  formEl.addEventListener("submit", onSubmit);
+  cancelBtn.addEventListener("click", onCancel);
+  closeBtn.addEventListener("click", onCancel);
+  dlg.addEventListener("close", onDialogClose);
+
+  dlg.showModal();
+  if (item.mode === "prompt") {
+    inpEl.focus();
+    inpEl.select();
+  } else {
+    okBtn.focus();
+  }
+}
+
+window.erpAlert = (message, title = null) =>
+  new Promise((resolve) => { _noticeQueue.push({ mode: "alert", message, title, resolve }); _pumpNoticeQueue(); });
+window.erpConfirm = (message, title = null) =>
+  new Promise((resolve) => { _noticeQueue.push({ mode: "confirm", message, title, resolve }); _pumpNoticeQueue(); });
+window.erpPrompt = (message, defaultValue = "", title = null) =>
+  new Promise((resolve) => { _noticeQueue.push({ mode: "prompt", message, defaultValue, title, resolve }); _pumpNoticeQueue(); });
+window.alert = (msg) => { window.erpAlert(msg); };
+
 const KANBAN_COLS = [
   { key: "prep", title: "1. Em preparação", color: "#6c757d", statuses: ["adjudicada", "auto_inicial", "fatura_inicial", "em_preparacao"] },
   { key: "plan", title: "2. Planeado",      color: "#0d9488", statuses: ["planeada"] },

@@ -1244,7 +1244,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     const delCli = e.target.closest("[data-del-client]");
     if (delCli) {
       const c = mod.clients.find((x) => x.id === delCli.dataset.delClient);
-      if (!c || !confirm(`Apagar a entidade "${c.name}"?`)) return;
+      if (!c || !(await window.erpConfirm(`Apagar a entidade "${c.name}"?`))) return;
       const { error } = await supabase.from("clients").delete().eq("id", c.id);
       if (error) { alert("Não foi possível apagar (pode ter processos ou obras associadas): " + error.message); return; }
       await loadCrmData();
@@ -1272,7 +1272,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     const delCnt = e.target.closest("[data-del-contact]");
     if (delCnt) {
       const c = mod.contacts.find((x) => x.id === delCnt.dataset.delContact);
-      if (!c || !confirm(`Apagar o contacto "${c.full_name}"?`)) return;
+      if (!c || !(await window.erpConfirm(`Apagar o contacto "${c.full_name}"?`))) return;
       const { error } = await supabase.from("contacts").delete().eq("id", c.id);
       if (error) { alert("Erro ao apagar contacto: " + error.message); return; }
       await loadCrmData();
@@ -1352,7 +1352,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     const delPrj = e.target.closest("[data-del-process]");
     if (delPrj) {
       const p = mod.processes.find((x) => x.id === delPrj.dataset.delProcess);
-      if (!p || !confirm(`Apagar o processo "${p.name}"?`)) return;
+      if (!p || !(await window.erpConfirm(`Apagar o processo "${p.name}"?`))) return;
       const { error } = await supabase.from("processes").delete().eq("id", p.id);
       if (error) { alert("Não foi possível apagar (pode ter orçamentos/propostas associadas): " + error.message); return; }
       await loadCrmData();

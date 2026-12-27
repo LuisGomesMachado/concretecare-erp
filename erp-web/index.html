@@ -2399,6 +2399,29 @@
     </div>
   </dialog>
 
+  <!-- CUSTOM ERP NOTICE / WARNING / CONFIRM / PROMPT MODAL -->
+  <dialog id="dlg-erp-notice" class="erp-notice-dialog" closedby="any" aria-labelledby="erp-notice-title">
+    <form id="form-erp-notice" method="dialog">
+      <div class="dlg-header">
+        <div class="erp-notice-head-left">
+          <span id="erp-notice-icon-wrap" class="erp-notice-icon warn">
+            <span id="erp-notice-icon" class="material-symbols-outlined">warning</span>
+          </span>
+          <h1 id="erp-notice-title">Aviso</h1>
+        </div>
+        <button type="button" id="erp-notice-close" class="dlg-close" aria-label="Fechar">✕</button>
+      </div>
+      <div class="dlg-body" style="padding:20px 22px;">
+        <p id="erp-notice-msg" class="erp-notice-msg"></p>
+        <input id="erp-notice-input" type="text" class="erp-notice-input" hidden>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" id="erp-notice-cancel" class="btn-secondary" hidden>Cancelar</button>
+        <button type="submit" id="erp-notice-ok" class="btn-dark">OK</button>
+      </footer>
+    </form>
+  </dialog>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script>window.__erpMapsReady = false; window.initErpMapsAutocomplete = function () { window.__erpMapsReady = true; };</script>
   <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBnGU3Y13sCqcAU75iWaIlL8LRFaTgCXvs&libraries=places&callback=initErpMapsAutocomplete"></script>

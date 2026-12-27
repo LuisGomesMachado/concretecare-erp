@@ -168,7 +168,7 @@ export function initInteractiveTools(supabase, coreState) {
     }
   }
 
-  $("pdf-draw-canvas")?.addEventListener("click", (e) => {
+  $("pdf-draw-canvas")?.addEventListener("click", async (e) => {
     const cnv = e.currentTarget;
     const rect = cnv.getBoundingClientRect();
     const x = (e.clientX - rect.left) * (cnv.width / rect.width);
@@ -177,7 +177,8 @@ export function initInteractiveTools(supabase, coreState) {
 
     if (pdfState.mode === "calibrate" && pdfState.points.length === 2) {
       const px = distPx(pdfState.points[0], pdfState.points[1]);
-      const realMeters = parseFloat(prompt("Qual é a distância real entre estes 2 pontos (em metros)?", "5.0") || "");
+      const ans = await window.erpPrompt("Qual é a distância real entre estes 2 pontos (em metros)?", "5.0", "Calibrar Escala");
+      const realMeters = parseFloat(ans || "");
       if (isFinite(realMeters) && realMeters > 0) {
         pdfState.pxPerMeter = px / realMeters;
         updatePdfStatus(`✓ Escala calibrada: ${pdfState.pxPerMeter.toFixed(1)} px/m. Já pode medir Comprimento (ml) ou Área (m²)!`);
@@ -295,11 +296,11 @@ export function initInteractiveTools(supabase, coreState) {
 
   const crqCnv = $("vist-croquis-canvas");
   if (crqCnv) {
-    crqCnv.addEventListener("pointerdown", (e) => {
+    crqCnv.addEventListener("pointerdown", async (e) => {
       const g = getCrq();
       const pos = crqPos(e, g.cnv);
       if (crq.mode === "text") {
-        const txt = prompt("Texto a inserir no croquis:");
+        const txt = await window.erpPrompt("Texto a inserir no croquis:", "", "Inserir Texto");
         if (txt) {
           g.ctx.fillStyle = crq.color;
           g.ctx.font = `bold ${Math.max(14, crq.size * 4)}px Inter, sans-serif`;

@@ -141,7 +141,7 @@ export function initOpsModules(supabase, coreState) {
   $("btn-clone-warranty")?.addEventListener("click", async () => {
     const oid = coreState.activeObraId;
     const o = (coreState.obras || []).find((x) => x.id === oid);
-    if (!o || !confirm(`Abrir uma Garantia ligada à obra "${o.obra_code} — ${o.project_name}"?`)) return;
+    if (!o || !(await window.erpConfirm(`Abrir uma Garantia ligada à obra "${o.obra_code} — ${o.project_name}"?`))) return;
     const garCode = `GAR-${String(o.obra_code).replace(/^OBRA-|^OBR-/i, "")}-${Date.now().toString().slice(-2)}`;
     const { error } = await supabase.from("obras").insert({
       obra_code: garCode,

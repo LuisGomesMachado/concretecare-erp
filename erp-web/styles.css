@@ -1080,6 +1080,53 @@ dialog .pac-container { position: fixed !important; z-index: 999999 !important; 
   border-bottom: 1px solid #cbd5e1;
 }
 
+/* Custom ERP Notice / Warning / Confirm / Prompt Dialog */
+dialog.erp-notice-dialog {
+  width: min(460px, 92vw);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.32);
+}
+.erp-notice-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.erp-notice-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.erp-notice-icon .material-symbols-outlined { font-size: 20px; }
+.erp-notice-icon.warn { background: #fef3c7; color: #d97706; }
+.erp-notice-icon.error { background: #fee2e2; color: #dc2626; }
+.erp-notice-icon.success { background: #dcfce7; color: #15803d; }
+.erp-notice-icon.info { background: #dbeafe; color: #0056b3; }
+.erp-notice-msg {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.5;
+  color: #334155;
+  white-space: pre-line;
+}
+.erp-notice-input {
+  margin-top: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.94rem;
+  color: #1e293b;
+}
+.erp-notice-input:focus {
+  outline: 2px solid #0056b3;
+  outline-offset: 1px;
+  border-color: #0056b3;
+}
+
 /* Exact GAS 4-Step Preparação Wizard */
 dialog.prep-wizard { width: min(1100px, 95vw); height: 90dvh; max-height: 92dvh; }
 .prep-wiz-head {

@@ -113,14 +113,42 @@
 
     $("pt-proposals-list").addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-adj]");
-      if (!btn || !creds || !confirm("Confirmar a adjudicação desta proposta?")) return;
+      if (!btn || !creds || !(await portalModal("Confirmar a adjudicação desta proposta?", true))) return;
       const res = await callPortal({ action: "adjudicate", ...creds, proposalId: btn.dataset.adj });
-      alert(res.message || res.error);
+      await portalModal(res.message || res.error || "Operação concluída.", false);
       const fresh = await callPortal({ action: "login", ...creds });
       if (fresh.ok) renderPortal(fresh);
     });
 
+    function portalModal(msg, isConfirm) {
+      return new Promise((resolve) => {
+        const dlg = $("dlg-pt-notice");
+        $("pt-notice-title").textContent = isConfirm ? "Confirmar Ação" : "Aviso";
+        $("pt-notice-msg").textContent = String(msg || "");
+        $("pt-notice-cancel").hidden = !isConfirm;
+        const done = (v) => {
+          $("pt-notice-ok").onclick = null;
+          $("pt-notice-cancel").onclick = null;
+          dlg.onclose = null;
+          if (dlg.open) dlg.close();
+          resolve(v);
+        };
+        $("pt-notice-ok").onclick = () => done(true);
+        $("pt-notice-cancel").onclick = () => done(false);
+        dlg.onclose = () => done(false);
+        dlg.showModal();
+      });
+    }
+
     $("pt-logout").addEventListener("click", () => { $("portal-app").hidden = true; $("portal-login").hidden = false; });
   </script>
+  <dialog id="dlg-pt-notice" class="erp-notice-dialog" closedby="any">
+    <div class="dlg-header"><h1 id="pt-notice-title">Aviso</h1></div>
+    <div class="dlg-body" style="padding:18px 22px;"><p id="pt-notice-msg" class="erp-notice-msg"></p></div>
+    <footer class="modal-foot">
+      <button type="button" id="pt-notice-cancel" class="btn-secondary" hidden>Cancelar</button>
+      <button type="button" id="pt-notice-ok" class="btn-dark">Confirmar</button>
+    </footer>
+  </dialog>
 </body>
 </html>
