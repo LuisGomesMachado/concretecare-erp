@@ -1333,14 +1333,20 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
         <td>${esc(q.quote_name || q.project_name || "—")}</td>
         <td><span class="badge badge-neutral">${esc(q.status)}</span></td>
         <td><strong>${fmtEur(q.total_pvp)}</strong></td>
-        <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-quote="${q.id}">✎ Abrir</button></td>
+        <td style="white-space:nowrap;">
+          <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-quote="${q.id}">✎ Abrir</button>
+          <a class="btn-secondary" style="padding:3px 7px;font-size:11px;text-decoration:none;display:inline-flex;align-items:center;" href="?openQuote=${q.id}&processId=${p.id}" target="_blank" rel="noopener" title="Abrir em nova janela">↗</a>
+        </td>
       </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem orçamentos associados.</td></tr>`;
       $("prj-assoc-prop-tbody").innerHTML = assocProps.map((pr) => `<tr>
         <th><code>${esc(pr.proposal_code)}</code></th>
         <td>${esc(pr.proposal_name || pr.project_name || "—")}</td>
         <td><span class="badge badge-neutral">${esc(pr.kanban_stage || pr.status)}</span></td>
         <td><strong>${fmtEur(pr.total_value)}</strong></td>
-        <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-prop="${pr.id}">✎ Abrir</button></td>
+        <td style="white-space:nowrap;">
+          <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-prop="${pr.id}">✎ Abrir</button>
+          <a class="btn-secondary" style="padding:3px 7px;font-size:11px;text-decoration:none;display:inline-flex;align-items:center;" href="?openProposal=${pr.id}&processId=${p.id}" target="_blank" rel="noopener" title="Abrir em nova janela">↗</a>
+        </td>
       </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem propostas associadas.</td></tr>`;
 
       renderPortalAclPanel();
@@ -1563,14 +1569,20 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       <td>${esc(q.quote_name || q.project_name || "—")}</td>
       <td><span class="badge badge-neutral">${esc(q.status)}</span></td>
       <td><strong>${fmtEur(q.total_pvp)}</strong></td>
-      <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-quote="${q.id}">✎ Abrir</button></td>
+      <td style="white-space:nowrap;">
+        <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-quote="${q.id}">✎ Abrir</button>
+        <a class="btn-secondary" style="padding:3px 7px;font-size:11px;text-decoration:none;display:inline-flex;align-items:center;" href="?openQuote=${q.id}&processId=${pid}" target="_blank" rel="noopener" title="Abrir em nova janela">↗</a>
+      </td>
     </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem orçamentos associados.</td></tr>`;
     $("prj-assoc-prop-tbody").innerHTML = assocProps.map((pr) => `<tr>
       <th><code>${esc(pr.proposal_code)}</code></th>
       <td>${esc(pr.proposal_name || pr.project_name || "—")}</td>
       <td><span class="badge badge-neutral">${esc(pr.kanban_stage || pr.status)}</span></td>
       <td><strong>${fmtEur(pr.total_value)}</strong></td>
-      <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-prop="${pr.id}">✎ Abrir</button></td>
+      <td style="white-space:nowrap;">
+        <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-prop="${pr.id}">✎ Abrir</button>
+        <a class="btn-secondary" style="padding:3px 7px;font-size:11px;text-decoration:none;display:inline-flex;align-items:center;" href="?openProposal=${pr.id}&processId=${pid}" target="_blank" rel="noopener" title="Abrir em nova janela">↗</a>
+      </td>
     </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem propostas associadas.</td></tr>`;
   };
 

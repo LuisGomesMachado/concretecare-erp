@@ -1786,9 +1786,9 @@
   </dialog>
 
   <!-- MODAL: TECHNICAL QUOTE BUILDER (ORÇAMENTOS — 1-TO-1 GAS LAYOUT) -->
-  <dialog id="dlg-quote-builder" class="modal" closedby="any" style="width:min(1320px,97vw);">
+  <dialog id="dlg-quote-builder" class="modal modal-fullscreen" closedby="any">
     <form id="form-quote-builder" method="dialog">
-      <header class="modal-head" style="background:#fff;border-bottom:2px solid #f0f0f0;padding:16px 24px;">
+      <header class="modal-head" style="background:#fff;border-bottom:2px solid #f0f0f0;padding:14px 24px;">
         <div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             <h3 id="qb-title" style="margin:0;color:#0056b3;font-size:1.15rem;font-weight:800;">Novo Orçamento Técnico</h3>
@@ -1799,7 +1799,12 @@
         <div style="display:flex;align-items:center;gap:10px;">
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
             <span id="qb-badge-status" style="display:inline-block;padding:4px 12px;background:#e9ecef;color:#334155;border-radius:15px;font-size:11px;font-weight:800;letter-spacing:0.5px;">RASCUNHO</span>
-            <button type="button" class="btn-secondary" style="font-size:12px;padding:5px 12px;" onclick="this.closest('dialog').close()">Voltar à Lista</button>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button type="button" id="btn-qb-popout" class="btn-secondary" style="font-size:12px;padding:5px 10px;display:inline-flex;align-items:center;gap:4px;" title="Abrir este orçamento numa nova janela para comparar lado a lado">
+                <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span> Nova Janela
+              </button>
+              <button type="button" class="btn-secondary" style="font-size:12px;padding:5px 12px;" onclick="this.closest('dialog').close()">Voltar à Lista</button>
+            </div>
           </div>
           <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar" style="align-self:flex-start;">✕</button>
         </div>
@@ -1985,14 +1990,19 @@
   </dialog>
 
   <!-- MODAL: COMMERCIAL PROPOSAL BUILDER (PROPOSTAS) -->
-  <dialog id="dlg-proposal-builder" class="modal" closedby="any" style="width:min(1040px,96vw);">
+  <dialog id="dlg-proposal-builder" class="modal modal-fullscreen" closedby="any">
     <form id="form-proposal-builder" method="dialog">
       <header class="modal-head">
         <div>
           <h3><span class="material-symbols-outlined" style="color:#15803d;">description</span> <span id="pb-title">Nova Proposta Comercial</span></h3>
           <p id="pb-sub" class="muted" style="margin:2px 0 0;font-size:12px;"></p>
         </div>
-        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button type="button" id="btn-pb-popout" class="btn-secondary" style="font-size:12px;padding:5px 10px;display:inline-flex;align-items:center;gap:4px;" title="Abrir esta proposta numa nova janela para comparar lado a lado">
+            <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span> Nova Janela
+          </button>
+          <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+        </div>
       </header>
       <div class="modal-body">
         <input id="pb-id" type="hidden">

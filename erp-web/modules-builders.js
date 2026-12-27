@@ -399,6 +399,26 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     $("dlg-quote-builder").showModal();
   }
 
+  $("btn-qb-popout")?.addEventListener("click", () => {
+    const qid = $("qb-id")?.value?.trim();
+    const pid = $("qb-process-id")?.value?.trim();
+    const qs = new URLSearchParams();
+    if (qid) qs.set("openQuote", qid);
+    else qs.set("newQuote", "1");
+    if (pid) qs.set("processId", pid);
+    window.open(`${location.pathname}?${qs.toString()}`, "_blank");
+  });
+
+  $("btn-pb-popout")?.addEventListener("click", () => {
+    const prid = $("pb-id")?.value?.trim();
+    const pid = $("pb-process-id")?.value?.trim();
+    const qs = new URLSearchParams();
+    if (prid) qs.set("openProposal", prid);
+    else qs.set("newProposal", "1");
+    if (pid) qs.set("processId", pid);
+    window.open(`${location.pathname}?${qs.toString()}`, "_blank");
+  });
+
   $("qb-wt")?.addEventListener("change", syncWorkTypeUi);
   $("qb-team")?.addEventListener("input", () => recalcQbTotals(true));
   $("qb-teo")?.addEventListener("input", () => recalcQbTotals(false));

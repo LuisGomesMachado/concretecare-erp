@@ -205,6 +205,57 @@ async function enterErp(user) {
   $("view-login").hidden = true;
   $("app-shell").hidden = false;
   await loadAllData();
+  await handleDeepLinkWindow();
+}
+
+let _deepLinkHandled = false;
+async function handleDeepLinkWindow() {
+  if (_deepLinkHandled) return;
+  const params = new URLSearchParams(location.search);
+  const openQuoteId = params.get("openQuote");
+  const newQuote = params.get("newQuote") === "1";
+  const openProposalId = params.get("openProposal");
+  const newProposal = params.get("newProposal") === "1";
+  if (!openQuoteId && !newQuote && !openProposalId && !newProposal) return;
+  _deepLinkHandled = true;
+
+  let pid = params.get("processId") || null;
+  if (!pid && openQuoteId) {
+    const { data: q } = await supabase.from("quotes").select("process_id").eq("id", openQuoteId).maybeSingle();
+    pid = q?.process_id || null;
+  }
+  if (!pid && openProposalId) {
+    const { data: pr } = await supabase.from("proposals").select("process_id").eq("id", openProposalId).maybeSingle();
+    pid = pr?.process_id || null;
+  }
+
+  let proc = null;
+  if (pid) {
+    const { data } = await supabase.from("processes").select("id,name,client_id,city").eq("id", pid).maybeSingle();
+    proc = data;
+  }
+
+  if (openQuoteId || newQuote) {
+    $("dlg-quote-builder")?.classList.add("standalone-window");
+    await window.openQuoteBuilder?.({
+      processId: pid,
+      quoteId: openQuoteId || null,
+      processName: proc?.name || "",
+      clientId: proc?.client_id || null,
+      city: proc?.city || ""
+    });
+    if ($("qb-title")?.textContent) document.title = `${$("qb-title").textContent} — ConcreteCare ERP`;
+  } else if (openProposalId || newProposal) {
+    $("dlg-proposal-builder")?.classList.add("standalone-window");
+    await window.openProposalBuilder?.({
+      processId: pid,
+      proposalId: openProposalId || null,
+      processName: proc?.name || "",
+      clientId: proc?.client_id || null,
+      city: proc?.city || ""
+    });
+    if ($("pb-title")?.textContent) document.title = `${$("pb-title").textContent} — ConcreteCare ERP`;
+  }
 }
 
 // =============================================================================
