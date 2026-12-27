@@ -106,6 +106,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     renderProcesses();
     renderPipeline();
     renderGuides();
+    syncSentProposalsFromGmail();
   }
 
   function renderDashboard() {
