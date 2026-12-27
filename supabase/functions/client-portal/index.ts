@@ -37,13 +37,13 @@ Deno.serve(async (req) => {
 
     if (!email || !code) return json({ ok: false, error: "Indique o seu Email e o Código do Processo (PRJ-...)." }, 400);
 
-    let procs = await sb(`processes?process_code=ilike.${encodeURIComponent(code)}&select=id,process_code,name,city,address,phase,client_id,clients(name,nif,email)&limit=1`);
+    let procs = await sb(`processes?process_code=ilike.${encodeURIComponent(code)}&select=id,process_code,name,city,address,phase,created_at,client_id,clients(name,nif,email)&limit=1`);
     let proc = procs?.[0];
     if (!proc) {
       // Also accept Proposal Codes (PC-XXXXX) from email / PDF Adjudicar Proposta links
       const propHit = await sb(`proposals?proposal_code=ilike.${encodeURIComponent(code)}&select=process_id&limit=1`);
       if (propHit?.[0]?.process_id) {
-        procs = await sb(`processes?id=eq.${encodeURIComponent(propHit[0].process_id)}&select=id,process_code,name,city,address,phase,client_id,clients(name,nif,email)&limit=1`);
+        procs = await sb(`processes?id=eq.${encodeURIComponent(propHit[0].process_id)}&select=id,process_code,name,city,address,phase,created_at,client_id,clients(name,nif,email)&limit=1`);
         proc = procs?.[0];
       }
     }
@@ -74,20 +74,31 @@ Deno.serve(async (req) => {
       if (!canViewFinancials) return json({ ok: false, error: "Sem permissão para adjudicar." }, 403);
       const proposalId = String(body.proposalId || "").trim();
       if (!proposalId) return json({ ok: false, error: "MISSING_PROPOSAL_ID" }, 400);
+      const approverName = String(body.approverName || contact?.full_name || email).trim();
+      const selectedPayCode = String(body.selectedPaymentTermCode || "").trim();
+      const selectedPayText = String(body.selectedPaymentTermText || "").trim();
+      const patchBody: Record<string, unknown> = {
+        status: "adjudicada",
+        kanban_stage: "Adjudicadas",
+        adjudicated_at: new Date().toISOString(),
+        adjudicated_by_name: approverName
+      };
+      if (selectedPayCode) patchBody.payment_term_codes = [selectedPayCode];
+      if (selectedPayText) patchBody.payment_terms_text = selectedPayText;
+
       await sb(`proposals?id=eq.${encodeURIComponent(proposalId)}&process_id=eq.${proc.id}`, {
         method: "PATCH",
-        body: {
-          status: "adjudicada",
-          kanban_stage: "Adjudicadas",
-          adjudicated_by_name: contact?.full_name || email
-        }
+        body: patchBody
       });
-      return json({ ok: true, message: "Proposta adjudicada com sucesso! A nossa equipa entrará em contacto." });
+      return json({ ok: true, message: "Proposta adjudicada com sucesso! A nossa equipa técnica entrará em contacto para agendar o arranque." });
     }
 
-    const [obras, proposals] = await Promise.all([
-      sb(`obras?process_id=eq.${proc.id}&select=id,obra_code,project_name,status,progress_pct,planned_start_date,planned_end_date`),
-      sb(`proposals?process_id=eq.${proc.id}&select=id,proposal_code,proposal_name,status,kanban_stage,total_value,valid_until,documents(drive_url)`)
+    const [obras, proposals, quotes, vistorias, payTerms] = await Promise.all([
+      sb(`obras?process_id=eq.${proc.id}&select=id,obra_code,project_name,status,progress_pct,planned_start_date,planned_end_date,created_at`),
+      sb(`proposals?process_id=eq.${proc.id}&select=id,proposal_code,proposal_name,status,kanban_stage,total_value,valid_until,created_at,sent_at,adjudicated_at,adjudicated_by_name,payment_term_codes,payment_terms_text,notes,documents(drive_url)&order=created_at.desc`),
+      sb(`quotes?process_id=eq.${proc.id}&select=id,quote_code,quote_name,status,created_at,updated_at&order=created_at.asc`),
+      sb(`checklist_submissions?process_id=eq.${proc.id}&phase=eq.vistoria&select=id,recorded_at,notes&order=recorded_at.asc`),
+      sb(`payment_terms?select=code,short_label,long_clause_text&order=code.asc`)
     ]);
 
     const obraIds = (obras || []).map((o: any) => o.id);
@@ -99,10 +110,21 @@ Deno.serve(async (req) => {
       ok: true,
       viewerName: contact?.full_name || proc.clients?.name || email,
       canViewFinancials,
-      process: { process_code: proc.process_code, name: proc.name, city: proc.city, phase: proc.phase, client: proc.clients?.name },
+      process: {
+        process_code: proc.process_code,
+        name: proc.name,
+        city: proc.city,
+        address: proc.address,
+        phase: proc.phase,
+        created_at: proc.created_at,
+        client: proc.clients?.name
+      },
+      quotes: quotes || [],
+      vistorias: vistorias || [],
       obras: obras || [],
       diarios: diarios || [],
-      proposals: canViewFinancials ? (proposals || []) : []
+      proposals: canViewFinancials ? (proposals || []) : [],
+      paymentTerms: payTerms || []
     });
   } catch (err: any) {
     return json({ ok: false, error: err?.message || String(err) }, 500);

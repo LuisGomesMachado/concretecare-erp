@@ -4,61 +4,187 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ConcreteCare — Portal do Cliente</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,500,0,0&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
+  <style>
+    body { background: #f1f5f9; min-height: 100dvh; margin: 0; font-family: Inter, system-ui, sans-serif; color: #1e293b; }
+    .pt-header {
+      position: sticky; top: 0; z-index: 40;
+      background: #0f172a; color: #fff;
+      padding: 12px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.18);
+    }
+    .pt-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: 0.4px; }
+    .pt-brand img { height: 28px; width: auto; filter: brightness(0) invert(1); }
+    .pt-main { max-width: 980px; margin: 0 auto; padding: 28px 18px 56px; }
+    .pt-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 22px 24px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04); }
+    .pt-timeline { position: relative; padding-left: 12px; margin-top: 12px; }
+    .pt-step { position: relative; display: flex; gap: 16px; padding-bottom: 22px; }
+    .pt-step:last-child { padding-bottom: 0; }
+    .pt-step:not(:last-child)::before {
+      content: ""; position: absolute; left: 18px; top: 38px; bottom: 0;
+      width: 2px; background: #e2e8f0;
+    }
+    .pt-step.done:not(:last-child)::before { background: #16a34a; }
+    .pt-step-icon {
+      width: 38px; height: 38px; min-width: 38px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: #e2e8f0; color: #64748b; border: 3px solid #fff;
+      box-shadow: 0 0 0 2px #e2e8f0; z-index: 2;
+    }
+    .pt-step.done .pt-step-icon { background: #16a34a; color: #fff; box-shadow: 0 0 0 3px #dcfce7; }
+    .pt-step.active .pt-step-icon { background: #0056b3; color: #fff; box-shadow: 0 0 0 4px #dbeafe; }
+    .pt-step-title { font-size: 14.5px; font-weight: 700; color: #0f172a; }
+    .pt-step-sub { font-size: 12.5px; color: #64748b; margin-top: 3px; line-height: 1.45; }
+    .pt-pay-option {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 11px 14px; border: 1.5px solid #cbd5e1; border-radius: 8px;
+      cursor: pointer; background: #fff; transition: border-color .15s, background .15s;
+    }
+    .pt-pay-option:has(input:checked) { border-color: #16a34a; background: #f0fdf4; }
+    .pt-pay-option input { margin-top: 3px; accent-color: #16a34a; }
+    .pt-action-banner {
+      background: linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%);
+      border: 1.5px solid #86efac; border-radius: 12px; padding: 22px 24px;
+    }
+  </style>
 </head>
-<body style="background:#f1f5f9;min-height:100dvh;margin:0;font-family:Inter,sans-serif;">
-  <header class="topbar" style="padding:0 24px;">
-    <div style="display:flex;align-items:center;gap:10px;color:#fff;font-weight:800;">
-      <span>CONCRETECARE</span><span style="opacity:.5;">|</span><span style="color:#93c5fd;">PORTAL DO CLIENTE</span>
+<body>
+  <header class="pt-header">
+    <div class="pt-brand">
+      <img src="./logo.svg" alt="ConcreteCare">
+      <span>CONCRETECARE</span>
+      <span style="opacity:.4;">|</span>
+      <span style="color:#93c5fd;font-size:13px;">PORTAL DO CLIENTE</span>
+    </div>
+    <div id="pt-header-user" style="display:none;align-items:center;gap:12px;font-size:13px;">
+      <span id="pt-user-label" style="color:#cbd5e1;"></span>
+      <button type="button" id="pt-logout" class="btn-secondary" style="padding:5px 12px;font-size:12px;">Sair</button>
     </div>
   </header>
 
-  <main style="max-width:960px;margin:28px auto;padding:0 16px;">
-    <section id="portal-login" class="card" style="max-width:440px;margin:48px auto;padding:28px;">
-      <h2 style="margin:0 0 6px;color:#0056b3;">Acesso ao Processo &amp; Timeline</h2>
-      <p class="muted" style="margin:0 0 18px;font-size:0.86rem;">Introduza o seu email autorizado e o código do processo (ex: PRJ-26519).</p>
+  <main class="pt-main">
+    <!-- LOGIN -->
+    <section id="portal-login" class="pt-card" style="max-width:460px;margin:40px auto;">
+      <h2 style="margin:0 0 6px;color:#0056b3;font-size:1.25rem;">Acesso ao Processo &amp; Adjudicação</h2>
+      <p class="muted" style="margin:0 0 18px;font-size:0.88rem;">Introduza o seu email autorizado e o código do processo ou proposta (ex: PC-26947 ou PRJ-48880).</p>
       <form id="form-portal-login" class="stack">
-        <label class="field"><span>Email</span><input id="pt-email" type="email" required placeholder="nome@empresa.pt"></label>
-        <label class="field"><span>Código do Processo</span><input id="pt-code" type="text" required placeholder="PRJ-XXXXX"></label>
-        <button type="submit" class="btn-dark" style="width:100%;padding:10px;">Entrar no Portal</button>
-        <p id="pt-err" style="color:#dc2626;font-size:0.84rem;margin:4px 0 0;" hidden></p>
+        <label class="field"><span>Email Autorizado</span><input id="pt-email" type="email" required placeholder="nome@empresa.pt"></label>
+        <label class="field"><span>Código da Proposta / Processo</span><input id="pt-code" type="text" required placeholder="PC-XXXXX ou PRJ-XXXXX"></label>
+        <button type="submit" class="btn-dark" style="width:100%;padding:11px;font-size:14px;">Entrar no Portal</button>
+        <p id="pt-err" style="color:#dc2626;font-size:0.85rem;margin:4px 0 0;" hidden></p>
       </form>
     </section>
 
+    <!-- PORTAL CONTENT -->
     <section id="portal-app" class="stack" hidden>
-      <div class="card" style="border-top:4px solid #0056b3;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <!-- HERO CARD -->
+      <div class="pt-card" style="border-top:4px solid #0056b3;display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:14px;">
         <div>
-          <h1 id="pt-title" style="margin:0;font-size:1.35rem;color:#0f172a;"></h1>
-          <p id="pt-meta" class="muted" style="margin:4px 0 0;"></p>
+          <span id="pt-code-pill" style="display:inline-block;background:#e0f2fe;color:#0369a1;padding:3px 10px;border-radius:12px;font-size:11.5px;font-weight:800;margin-bottom:6px;"></span>
+          <h1 id="pt-title" style="margin:0;font-size:1.45rem;color:#0f172a;"></h1>
+          <p id="pt-meta" class="muted" style="margin:5px 0 0;font-size:0.9rem;"></p>
         </div>
-        <button type="button" id="pt-logout" class="btn-secondary">Sair</button>
+        <div id="pt-hero-value" style="text-align:right;" hidden>
+          <div class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase;">Valor da Proposta (s/ IVA)</div>
+          <div id="pt-hero-amount" style="font-size:1.55rem;font-weight:900;color:#15803d;"></div>
+        </div>
       </div>
 
-      <div id="pt-proposals-wrap" class="card" hidden>
-        <h3 style="margin:0 0 10px;color:#15803d;">📑 Propostas Comerciais</h3>
+      <!-- ACTION REQUIRED: ADJUDICATION CARD -->
+      <div id="pt-adj-card" class="pt-action-banner" hidden>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+          <div>
+            <span style="display:inline-block;background:#fef3c7;color:#b45309;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:800;">⏳ AÇÃO NECESSÁRIA</span>
+            <h2 id="pt-adj-heading" style="margin:6px 0 0;font-size:1.15rem;color:#0f172a;">Confirmar e Adjudicar Proposta</h2>
+          </div>
+          <a id="pt-adj-pdf" href="#" target="_blank" rel="noopener" class="btn-secondary" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;" hidden>
+            <span class="material-symbols-outlined" style="font-size:17px;">picture_as_pdf</span> Consultar PDF da Proposta
+          </a>
+        </div>
+
+        <div class="stack" style="gap:14px;">
+          <div>
+            <div style="font-weight:700;font-size:13px;color:#0f172a;margin-bottom:8px;">1. Selecione / Confirme a Condição de Pagamento</div>
+            <div id="pt-pay-options" class="stack-sm"></div>
+          </div>
+
+          <div class="grid-2">
+            <label class="field">
+              <span>2. Nome do Responsável pela Adjudicação *</span>
+              <input id="pt-approver-name" type="text" placeholder="O seu nome completo" required>
+            </label>
+            <div style="display:flex;align-items:flex-end;">
+              <label style="display:inline-flex;flex-direction:row;align-items:flex-start;gap:8px;cursor:pointer;font-size:12.5px;color:#334155;line-height:1.4;padding-bottom:6px;">
+                <input id="pt-confirm-cb" type="checkbox" style="margin-top:2px;accent-color:#16a34a;">
+                <span>Confirmo a adjudicação desta proposta nas condições selecionadas.</span>
+              </label>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="button" id="btn-pt-adjudicate" class="btn-primary" style="background:#16a34a;border-color:#16a34a;padding:11px 24px;font-size:14px;font-weight:800;display:inline-flex;align-items:center;gap:8px;" disabled>
+              <span class="material-symbols-outlined" style="font-size:19px;">verified</span> Confirmar e Adjudicar Proposta
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- FULL PROCESS-TO-PROPOSAL TIMELINE -->
+      <div class="pt-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <h3 style="margin:0;color:#0056b3;display:inline-flex;align-items:center;gap:8px;">
+            <span class="material-symbols-outlined">timeline</span> Linha Temporal do Processo
+          </h3>
+          <span id="pt-timeline-count" style="font-size:11.5px;background:#e0f2fe;color:#0369a1;padding:3px 10px;border-radius:12px;font-weight:700;"></span>
+        </div>
+        <div id="pt-timeline-list" class="pt-timeline"></div>
+      </div>
+
+      <!-- PROPOSALS LIST -->
+      <div id="pt-proposals-wrap" class="pt-card" hidden>
+        <h3 style="margin:0 0 12px;color:#15803d;display:inline-flex;align-items:center;gap:8px;">
+          <span class="material-symbols-outlined">description</span> Propostas Comerciais
+        </h3>
         <div id="pt-proposals-list" class="stack-sm"></div>
       </div>
 
-      <div class="card">
-        <h3 style="margin:0 0 10px;color:#0056b3;">🏗️ Estado das Obras</h3>
+      <!-- OBRAS & DIÁRIOS -->
+      <div id="pt-obras-wrap" class="pt-card" hidden>
+        <h3 style="margin:0 0 12px;color:#0056b3;display:inline-flex;align-items:center;gap:8px;">
+          <span class="material-symbols-outlined">engineering</span> Estado das Obras &amp; Diários
+        </h3>
         <div id="pt-obras-list" class="stack-sm"></div>
-      </div>
-
-      <div class="card">
-        <h3 style="margin:0 0 10px;">⏱ Timeline &amp; Diários de Obra</h3>
-        <div id="pt-diarios-list" class="stack-sm"></div>
+        <div id="pt-diarios-list" class="stack-sm" style="margin-top:12px;"></div>
       </div>
     </section>
   </main>
 
+  <dialog id="dlg-pt-notice" class="erp-notice-dialog" closedby="any">
+    <div class="dlg-header"><h1 id="pt-notice-title">Aviso</h1></div>
+    <div class="dlg-body" style="padding:18px 22px;"><p id="pt-notice-msg" class="erp-notice-msg"></p></div>
+    <footer class="modal-foot">
+      <button type="button" id="pt-notice-cancel" class="btn-secondary" hidden>Cancelar</button>
+      <button type="button" id="pt-notice-ok" class="btn-dark">Confirmar</button>
+    </footer>
+  </dialog>
+
   <script type="module">
     import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
     const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     const eur = (v) => new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR" }).format(Number(v || 0));
+    const fmtDate = (d) => d ? new Date(d).toLocaleDateString("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+
     const params = new URLSearchParams(location.search);
-    if (params.get("portal")) $("pt-code").value = params.get("portal");
+    const urlPortalCode = (params.get("portal") || "").trim();
+    if (urlPortalCode) $("pt-code").value = urlPortalCode;
 
     let creds = null;
+    let activeProposalForAdj = null;
+
     async function callPortal(payload) {
       const r = await fetch(`${SUPABASE_URL}/functions/v1/client-portal`, {
         method: "POST",
@@ -68,62 +194,10 @@
       return r.json();
     }
 
-    function renderPortal(d) {
-      $("portal-login").hidden = true;
-      $("portal-app").hidden = false;
-      $("pt-title").textContent = `${d.process.process_code} — ${d.process.name}`;
-      $("pt-meta").textContent = `${d.process.client || ""} ${d.process.city ? "• " + d.process.city : ""} • Bem-vindo, ${d.viewerName}`;
-
-      if (d.canViewFinancials && d.proposals.length) {
-        $("pt-proposals-wrap").hidden = false;
-        $("pt-proposals-list").innerHTML = d.proposals.map((p) => `
-          <div class="alloc-row" style="flex-wrap:wrap;gap:8px;">
-            <span><strong>${p.proposal_code}</strong> — ${p.proposal_name || ""} • <strong style="color:#15803d;">${eur(p.total_value)}</strong></span>
-            <div style="display:flex;gap:6px;align-items:center;">
-              <span class="badge badge-neutral">${p.kanban_stage || p.status}</span>
-              ${p.status === "enviada" ? `<button type="button" class="btn-primary" style="background:#16a34a;font-size:12px;padding:4px 10px;" data-adj="${p.id}">✓ Adjudicar</button>` : ""}
-            </div>
-          </div>
-        `).join("");
-      }
-
-      $("pt-obras-list").innerHTML = d.obras.map((o) => `
-        <div class="alloc-row">
-          <span><strong>${o.obra_code}</strong> — ${o.project_name} (${o.status})</span>
-          <strong>${Math.round(Number(o.progress_pct || 0))}%</strong>
-        </div>
-      `).join("") || `<p class="muted">Sem obras iniciadas ainda.</p>`;
-
-      $("pt-diarios-list").innerHTML = d.diarios.map((x) => `
-        <div class="alloc-row">
-          <span><strong>${x.report_date}</strong> • ${x.occurrences || "Trabalhos em curso conforme planeado."}</span>
-          <span class="muted">${x.weather_morning || "sol"}</span>
-        </div>
-      `).join("") || `<p class="muted">Sem diários publicados ainda.</p>`;
-    }
-
-    $("form-portal-login").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      $("pt-err").hidden = true;
-      creds = { email: $("pt-email").value.trim(), processCode: $("pt-code").value.trim() };
-      const res = await callPortal({ action: "login", ...creds });
-      if (!res.ok) { $("pt-err").textContent = res.error || "Erro de acesso."; $("pt-err").hidden = false; return; }
-      renderPortal(res);
-    });
-
-    $("pt-proposals-list").addEventListener("click", async (e) => {
-      const btn = e.target.closest("[data-adj]");
-      if (!btn || !creds || !(await portalModal("Confirmar a adjudicação desta proposta?", true))) return;
-      const res = await callPortal({ action: "adjudicate", ...creds, proposalId: btn.dataset.adj });
-      await portalModal(res.message || res.error || "Operação concluída.", false);
-      const fresh = await callPortal({ action: "login", ...creds });
-      if (fresh.ok) renderPortal(fresh);
-    });
-
     function portalModal(msg, isConfirm) {
       return new Promise((resolve) => {
         const dlg = $("dlg-pt-notice");
-        $("pt-notice-title").textContent = isConfirm ? "Confirmar Ação" : "Aviso";
+        $("pt-notice-title").textContent = isConfirm ? "Confirmar Adjudicação" : "Informação";
         $("pt-notice-msg").textContent = String(msg || "");
         $("pt-notice-cancel").hidden = !isConfirm;
         const done = (v) => {
@@ -140,15 +214,239 @@
       });
     }
 
-    $("pt-logout").addEventListener("click", () => { $("portal-app").hidden = true; $("portal-login").hidden = false; });
+    function syncAdjButton() {
+      const ok = Boolean($("pt-confirm-cb")?.checked) && Boolean($("pt-approver-name")?.value?.trim());
+      if ($("btn-pt-adjudicate")) $("btn-pt-adjudicate").disabled = !ok;
+    }
+    $("pt-confirm-cb")?.addEventListener("change", syncAdjButton);
+    $("pt-approver-name")?.addEventListener("input", syncAdjButton);
+
+    function renderPortal(d) {
+      $("portal-login").hidden = true;
+      $("portal-app").hidden = false;
+      $("pt-header-user").style.display = "inline-flex";
+      $("pt-user-label").textContent = d.viewerName;
+
+      $("pt-code-pill").textContent = d.process.process_code;
+      $("pt-title").textContent = d.process.name;
+      $("pt-meta").textContent = [d.process.client, d.process.city, d.process.address].filter(Boolean).join(" • ");
+
+      const props = d.proposals || [];
+      const targetProp = props.find((p) => urlPortalCode && p.proposal_code.toLowerCase() === urlPortalCode.toLowerCase()) || props[0] || null;
+
+      if (targetProp && d.canViewFinancials) {
+        $("pt-hero-value").hidden = false;
+        $("pt-hero-amount").textContent = eur(targetProp.total_value);
+      } else {
+        $("pt-hero-value").hidden = true;
+      }
+
+      // 1. Build Chronological Process-to-Proposal Timeline
+      const steps = [];
+      steps.push({
+        state: "done",
+        icon: "folder_open",
+        title: "Processo Registado na ConcreteCare",
+        sub: `${d.process.process_code} — ${d.process.name}${d.process.created_at ? ` • ${fmtDate(d.process.created_at)}` : ""}`
+      });
+
+      if (d.vistorias?.length) {
+        const v = d.vistorias[0];
+        steps.push({
+          state: "done",
+          icon: "fact_check",
+          title: "Vistoria Técnica Efetuada",
+          sub: `${fmtDate(v.recorded_at)}${v.notes ? ` • ${v.notes.slice(0, 120)}` : ""}`
+        });
+      }
+
+      if (d.quotes?.length) {
+        const q = d.quotes[d.quotes.length - 1];
+        steps.push({
+          state: "done",
+          icon: "calculate",
+          title: "Estudo & Orçamento Técnico Concluído",
+          sub: `${q.quote_code}${q.quote_name ? ` (${q.quote_name})` : ""} • ${fmtDate(q.created_at)}`
+        });
+      }
+
+      if (targetProp) {
+        const pdfUrl = targetProp.documents?.drive_url || "";
+        const pdfTag = pdfUrl ? ` • <a href="${esc(pdfUrl)}" target="_blank" rel="noopener" style="color:#0056b3;font-weight:700;text-decoration:none;">📄 Abrir PDF</a>` : "";
+        steps.push({
+          state: "done",
+          icon: "send",
+          title: targetProp.status === "enviada" || targetProp.status === "adjudicada"
+            ? `Proposta Comercial ${targetProp.proposal_code} Enviada`
+            : `Proposta Comercial ${targetProp.proposal_code} Emitida`,
+          sub: `${targetProp.proposal_name || d.process.name} • ${fmtDate(targetProp.sent_at || targetProp.created_at)}${pdfTag}`,
+          rawHtml: true
+        });
+
+        if (targetProp.status === "adjudicada") {
+          steps.push({
+            state: "done",
+            icon: "verified",
+            title: "Proposta Adjudicada pelo Cliente",
+            sub: `${targetProp.adjudicated_by_name ? `Confirmada por ${targetProp.adjudicated_by_name}` : "Confirmada"}${targetProp.adjudicated_at ? ` • ${fmtDate(targetProp.adjudicated_at)}` : ""}`
+          });
+        } else {
+          steps.push({
+            state: "active",
+            icon: "how_to_reg",
+            title: "Aguarda Confirmação & Adjudicação do Cliente",
+            sub: "Revise o PDF da proposta, selecione a condição de pagamento pretendida e clique em Confirmar e Adjudicar acima."
+          });
+        }
+      }
+
+      if (d.obras?.length) {
+        const o = d.obras[0];
+        steps.push({
+          state: o.status === "concluida" || o.status === "pago" ? "done" : "active",
+          icon: "engineering",
+          title: `Obra ${o.obra_code} — ${o.status}`,
+          sub: `Progresso atual: ${Math.round(Number(o.progress_pct || 0))}%`
+        });
+      }
+
+      $("pt-timeline-count").textContent = `${steps.length} Etapas`;
+      $("pt-timeline-list").innerHTML = steps.map((st) => `
+        <div class="pt-step ${st.state}">
+          <div class="pt-step-icon"><span class="material-symbols-outlined" style="font-size:19px;">${st.icon}</span></div>
+          <div>
+            <div class="pt-step-title">${esc(st.title)}</div>
+            <div class="pt-step-sub">${st.rawHtml ? st.sub : esc(st.sub)}</div>
+          </div>
+        </div>
+      `).join("");
+
+      // 2. Render Adjudication Action Card if target proposal is not yet adjudicated
+      const canAdj = targetProp && d.canViewFinancials && !["adjudicada", "cancelada", "perdida"].includes(targetProp.status);
+      if (canAdj) {
+        activeProposalForAdj = targetProp;
+        $("pt-adj-card").hidden = false;
+        $("pt-adj-heading").textContent = `Confirmar e Adjudicar ${targetProp.proposal_code} — ${eur(targetProp.total_value)} (+ IVA)`;
+        const pdfUrl = targetProp.documents?.drive_url || "";
+        if (pdfUrl) { $("pt-adj-pdf").href = pdfUrl; $("pt-adj-pdf").hidden = false; }
+        else { $("pt-adj-pdf").hidden = true; }
+
+        const offeredCodes = Array.isArray(targetProp.payment_term_codes) && targetProp.payment_term_codes.length
+          ? targetProp.payment_term_codes
+          : [];
+        const matchedTerms = offeredCodes.length
+          ? (d.paymentTerms || []).filter((t) => offeredCodes.includes(t.code))
+          : [];
+
+        if (matchedTerms.length) {
+          $("pt-pay-options").innerHTML = matchedTerms.map((t, i) => `
+            <label class="pt-pay-option">
+              <input type="radio" name="pt-pay-choice" value="${esc(t.code)}" data-clause="${esc(t.long_clause_text || t.short_label)}" ${i === 0 ? "checked" : ""}>
+              <div>
+                <div style="font-weight:700;font-size:13px;color:#0f172a;">${esc(t.short_label)}</div>
+                ${t.long_clause_text ? `<div style="font-size:11.5px;color:#64748b;margin-top:2px;">${esc(t.long_clause_text)}</div>` : ""}
+              </div>
+            </label>
+          `).join("");
+        } else {
+          $("pt-pay-options").innerHTML = `
+            <div style="background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:10px 14px;font-size:12.5px;color:#334155;">
+              ${esc(targetProp.payment_terms_text || "Conforme condições de pagamento descritas na Proposta Comercial.")}
+            </div>`;
+        }
+
+        $("pt-approver-name").value = d.viewerName || "";
+        $("pt-confirm-cb").checked = false;
+        syncAdjButton();
+      } else {
+        activeProposalForAdj = null;
+        $("pt-adj-card").hidden = true;
+      }
+
+      // 3. Proposals Summary List
+      if (d.canViewFinancials && props.length) {
+        $("pt-proposals-wrap").hidden = false;
+        $("pt-proposals-list").innerHTML = props.map((p) => {
+          const pdfUrl = p.documents?.drive_url || "";
+          const badgeBg = p.status === "adjudicada" ? "#dcfce7" : (p.status === "enviada" ? "#fef3c7" : "#f1f5f9");
+          const badgeCol = p.status === "adjudicada" ? "#15803d" : (p.status === "enviada" ? "#b45309" : "#475569");
+          const badgeLbl = p.status === "adjudicada" ? "✓ Adjudicada" : (p.status === "enviada" ? "Enviada" : (p.kanban_stage || p.status));
+          return `<div class="alloc-row" style="flex-wrap:wrap;gap:8px;">
+            <span><strong>${esc(p.proposal_code)}</strong> — ${esc(p.proposal_name || "")} • <strong style="color:#15803d;">${eur(p.total_value)}</strong></span>
+            <div style="display:flex;gap:8px;align-items:center;">
+              ${pdfUrl ? `<a href="${esc(pdfUrl)}" target="_blank" rel="noopener" class="btn-secondary" style="padding:3px 9px;font-size:11.5px;text-decoration:none;">📄 PDF</a>` : ""}
+              <span style="background:${badgeBg};color:${badgeCol};padding:3px 10px;border-radius:12px;font-size:11.5px;font-weight:700;">${esc(badgeLbl)}</span>
+            </div>
+          </div>`;
+        }).join("");
+      } else {
+        $("pt-proposals-wrap").hidden = true;
+      }
+
+      // 4. Obras & Diários (only shown once an obra exists)
+      if (d.obras?.length) {
+        $("pt-obras-wrap").hidden = false;
+        $("pt-obras-list").innerHTML = d.obras.map((o) => `
+          <div class="alloc-row">
+            <span><strong>${esc(o.obra_code)}</strong> — ${esc(o.project_name)} (${esc(o.status)})</span>
+            <strong>${Math.round(Number(o.progress_pct || 0))}%</strong>
+          </div>
+        `).join("");
+        $("pt-diarios-list").innerHTML = (d.diarios || []).map((x) => `
+          <div class="alloc-row">
+            <span><strong>${esc(x.report_date)}</strong> • ${esc(x.occurrences || "Trabalhos em curso conforme planeado.")}</span>
+            <span class="muted">${esc(x.weather_morning || "sol")}</span>
+          </div>
+        `).join("");
+      } else {
+        $("pt-obras-wrap").hidden = true;
+      }
+    }
+
+    $("form-portal-login").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("pt-err").hidden = true;
+      creds = { email: $("pt-email").value.trim(), processCode: $("pt-code").value.trim() };
+      const res = await callPortal({ action: "login", ...creds });
+      if (!res.ok) { $("pt-err").textContent = res.error || "Erro de acesso."; $("pt-err").hidden = false; return; }
+      renderPortal(res);
+    });
+
+    $("btn-pt-adjudicate")?.addEventListener("click", async () => {
+      if (!activeProposalForAdj || !creds) return;
+      const approverName = $("pt-approver-name").value.trim();
+      const radio = document.querySelector('input[name="pt-pay-choice"]:checked');
+      const selectedPaymentTermCode = radio ? radio.value : "";
+      const selectedPaymentTermText = radio ? (radio.dataset.clause || "") : "";
+      if (!(await portalModal(`Confirmar a adjudicação da proposta ${activeProposalForAdj.proposal_code} (${eur(activeProposalForAdj.total_value)} + IVA)?`, true))) return;
+
+      const btn = $("btn-pt-adjudicate");
+      btn.disabled = true;
+      btn.textContent = "A registar adjudicação...";
+      try {
+        const res = await callPortal({
+          action: "adjudicate",
+          ...creds,
+          proposalId: activeProposalForAdj.id,
+          approverName,
+          selectedPaymentTermCode,
+          selectedPaymentTermText
+        });
+        await portalModal(res.message || res.error || "Operação concluída.", false);
+        const fresh = await callPortal({ action: "login", ...creds });
+        if (fresh.ok) renderPortal(fresh);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:19px;">verified</span> Confirmar e Adjudicar Proposta`;
+        syncAdjButton();
+      }
+    });
+
+    $("pt-logout").addEventListener("click", () => {
+      $("portal-app").hidden = true;
+      $("portal-login").hidden = false;
+      $("pt-header-user").style.display = "none";
+    });
   </script>
-  <dialog id="dlg-pt-notice" class="erp-notice-dialog" closedby="any">
-    <div class="dlg-header"><h1 id="pt-notice-title">Aviso</h1></div>
-    <div class="dlg-body" style="padding:18px 22px;"><p id="pt-notice-msg" class="erp-notice-msg"></p></div>
-    <footer class="modal-foot">
-      <button type="button" id="pt-notice-cancel" class="btn-secondary" hidden>Cancelar</button>
-      <button type="button" id="pt-notice-ok" class="btn-dark">Confirmar</button>
-    </footer>
-  </dialog>
 </body>
 </html>
