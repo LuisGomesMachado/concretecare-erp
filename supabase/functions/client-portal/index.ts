@@ -76,12 +76,23 @@ Deno.serve(async (req) => {
       if (!proposalId) return json({ ok: false, error: "MISSING_PROPOSAL_ID" }, 400);
       const approverName = String(body.approverName || contact?.full_name || email).trim();
       const selectedPayCode = String(body.selectedPaymentTermCode || "").trim();
+      const selectedPayLabel = String(body.selectedPaymentTermLabel || selectedPayCode).trim();
       const selectedPayText = String(body.selectedPaymentTermText || "").trim();
+
+      const lowPay = `${selectedPayLabel} ${selectedPayText}`.toLowerCase();
+      const needsUpfront = /adjudica|sinal|pronto|50%|30%|15%|20%|entrada/.test(lowPay);
+      const finInstruction = selectedPayLabel
+        ? (needsUpfront
+            ? `💰 Ação Financeira: Emitir fatura/auto inicial de adjudicação (${selectedPayLabel})`
+            : `📋 Condição confirmada: ${selectedPayLabel} — Avançar para Preparação de Obra`)
+        : `📋 Adjudicada no Portal por ${approverName}`;
+
       const patchBody: Record<string, unknown> = {
         status: "adjudicada",
         kanban_stage: "Adjudicadas",
         adjudicated_at: new Date().toISOString(),
-        adjudicated_by_name: approverName
+        adjudicated_by_name: approverName,
+        action_note: finInstruction
       };
       if (selectedPayCode) patchBody.payment_term_codes = [selectedPayCode];
       if (selectedPayText) patchBody.payment_terms_text = selectedPayText;
@@ -90,7 +101,27 @@ Deno.serve(async (req) => {
         method: "PATCH",
         body: patchBody
       });
-      return json({ ok: true, message: "Proposta adjudicada com sucesso! A nossa equipa técnica entrará em contacto para agendar o arranque." });
+
+      // Notify Financial Manager (office & admin) with the client's selected payment condition & next action
+      await sb("notifications", {
+        method: "POST",
+        body: [
+          {
+            recipient_role: "admin",
+            title: `🏆 Proposta Adjudicada — ${proc.name}`,
+            message: `${approverName} adjudicou a proposta no Portal do Cliente. ${finInstruction}.`,
+            action_route: "obras"
+          },
+          {
+            recipient_role: "office",
+            title: `💰 Nova Adjudicação — ${proc.name}`,
+            message: `${approverName} selecionou: ${selectedPayLabel || "condição da proposta"}. ${finInstruction}.`,
+            action_route: "financeiro"
+          }
+        ]
+      }).catch(() => {});
+
+      return json({ ok: true, message: "Proposta adjudicada com sucesso! A nossa equipa técnica e financeira foi notificada com a condição de pagamento escolhida." });
     }
 
     const [obras, proposals, quotes, vistorias, payTerms] = await Promise.all([

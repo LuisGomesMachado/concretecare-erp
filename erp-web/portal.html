@@ -215,11 +215,13 @@
     }
 
     function syncAdjButton() {
-      const ok = Boolean($("pt-confirm-cb")?.checked) && Boolean($("pt-approver-name")?.value?.trim());
+      const hasPayChoice = !document.querySelector('input[name="pt-pay-choice"]') || Boolean(document.querySelector('input[name="pt-pay-choice"]:checked'));
+      const ok = hasPayChoice && Boolean($("pt-confirm-cb")?.checked) && Boolean($("pt-approver-name")?.value?.trim());
       if ($("btn-pt-adjudicate")) $("btn-pt-adjudicate").disabled = !ok;
     }
     $("pt-confirm-cb")?.addEventListener("change", syncAdjButton);
     $("pt-approver-name")?.addEventListener("input", syncAdjButton);
+    $("pt-pay-options")?.addEventListener("change", syncAdjButton);
 
     function renderPortal(d) {
       $("portal-login").hidden = true;
@@ -310,6 +312,8 @@
         });
       }
 
+      // Newest first (reverse chronological order)
+      steps.reverse();
       $("pt-timeline-count").textContent = `${steps.length} Etapas`;
       $("pt-timeline-list").innerHTML = steps.map((st) => `
         <div class="pt-step ${st.state}">
@@ -332,16 +336,29 @@
         else { $("pt-adj-pdf").hidden = true; }
 
         const offeredCodes = Array.isArray(targetProp.payment_term_codes) && targetProp.payment_term_codes.length
-          ? targetProp.payment_term_codes
+          ? targetProp.payment_term_codes.map((c) => String(c).trim().toLowerCase())
           : [];
-        const matchedTerms = offeredCodes.length
-          ? (d.paymentTerms || []).filter((t) => offeredCodes.includes(t.code))
+        const allTerms = d.paymentTerms || [];
+        let matchedTerms = offeredCodes.length
+          ? allTerms.filter((t) => offeredCodes.includes(String(t.code || "").trim().toLowerCase()) || offeredCodes.includes(String(t.short_label || "").trim().toLowerCase()))
           : [];
 
-        if (matchedTerms.length) {
-          $("pt-pay-options").innerHTML = matchedTerms.map((t, i) => `
+        // Fallback: match from payment_terms_text lines if payment_term_codes wasn't populated
+        if (!matchedTerms.length && targetProp.payment_terms_text) {
+          const txtLow = targetProp.payment_terms_text.toLowerCase();
+          matchedTerms = allTerms.filter((t) =>
+            (t.short_label && txtLow.includes(t.short_label.toLowerCase())) ||
+            (t.long_clause_text && txtLow.includes(t.long_clause_text.toLowerCase()))
+          );
+        }
+
+        // If proposal has no specific terms saved yet, display all standard options so client can still choose one
+        const displayTerms = matchedTerms.length ? matchedTerms : allTerms;
+
+        if (displayTerms.length) {
+          $("pt-pay-options").innerHTML = displayTerms.map((t, i) => `
             <label class="pt-pay-option">
-              <input type="radio" name="pt-pay-choice" value="${esc(t.code)}" data-clause="${esc(t.long_clause_text || t.short_label)}" ${i === 0 ? "checked" : ""}>
+              <input type="radio" name="pt-pay-choice" value="${esc(t.code)}" data-label="${esc(t.short_label)}" data-clause="${esc(t.long_clause_text || t.short_label)}" ${displayTerms.length === 1 && i === 0 ? "checked" : ""}>
               <div>
                 <div style="font-weight:700;font-size:13px;color:#0f172a;">${esc(t.short_label)}</div>
                 ${t.long_clause_text ? `<div style="font-size:11.5px;color:#64748b;margin-top:2px;">${esc(t.long_clause_text)}</div>` : ""}
@@ -417,8 +434,9 @@
       const approverName = $("pt-approver-name").value.trim();
       const radio = document.querySelector('input[name="pt-pay-choice"]:checked');
       const selectedPaymentTermCode = radio ? radio.value : "";
+      const selectedPaymentTermLabel = radio ? (radio.dataset.label || radio.value) : "";
       const selectedPaymentTermText = radio ? (radio.dataset.clause || "") : "";
-      if (!(await portalModal(`Confirmar a adjudicação da proposta ${activeProposalForAdj.proposal_code} (${eur(activeProposalForAdj.total_value)} + IVA)?`, true))) return;
+      if (!(await portalModal(`Confirmar a adjudicação da proposta ${activeProposalForAdj.proposal_code} (${eur(activeProposalForAdj.total_value)} + IVA)?${selectedPaymentTermLabel ? `\n\nCondição escolhida: ${selectedPaymentTermLabel}` : ""}`, true))) return;
 
       const btn = $("btn-pt-adjudicate");
       btn.disabled = true;
@@ -430,6 +448,7 @@
           proposalId: activeProposalForAdj.id,
           approverName,
           selectedPaymentTermCode,
+          selectedPaymentTermLabel,
           selectedPaymentTermText
         });
         await portalModal(res.message || res.error || "Operação concluída.", false);
