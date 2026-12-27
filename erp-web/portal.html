@@ -352,13 +352,11 @@
           );
         }
 
-        // If proposal has no specific terms saved yet, display all standard options so client can still choose one
-        const displayTerms = matchedTerms.length ? matchedTerms : allTerms;
-
-        if (displayTerms.length) {
-          $("pt-pay-options").innerHTML = displayTerms.map((t, i) => `
+        // NEVER expose the full internal catalog — ONLY show the exact payment terms offered on this proposal
+        if (matchedTerms.length) {
+          $("pt-pay-options").innerHTML = matchedTerms.map((t, i) => `
             <label class="pt-pay-option">
-              <input type="radio" name="pt-pay-choice" value="${esc(t.code)}" data-label="${esc(t.short_label)}" data-clause="${esc(t.long_clause_text || t.short_label)}" ${displayTerms.length === 1 && i === 0 ? "checked" : ""}>
+              <input type="radio" name="pt-pay-choice" value="${esc(t.code)}" data-label="${esc(t.short_label)}" data-clause="${esc(t.long_clause_text || t.short_label)}" ${matchedTerms.length === 1 && i === 0 ? "checked" : ""}>
               <div>
                 <div style="font-weight:700;font-size:13px;color:#0f172a;">${esc(t.short_label)}</div>
                 ${t.long_clause_text ? `<div style="font-size:11.5px;color:#64748b;margin-top:2px;">${esc(t.long_clause_text)}</div>` : ""}
