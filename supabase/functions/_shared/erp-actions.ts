@@ -12,6 +12,7 @@ import {
   isConcreteCareWorkspaceEmail,
   WORKSPACE_WRITE_ACTIONS,
 } from "./google-workspace.ts";
+import { base64ToUint8Array, encodePcm16MonoToOggOpus } from "./ogg-opus.ts";
 
 export interface ErpCallerContext {
   employeeId?: string | null;
@@ -1426,47 +1427,65 @@ export async function executeErpAction(
     }
 
     if (asVoiceNote) {
-      // Generate TTS MP3 via Gemini 3.8 Flash-Lite TTS and upload to Meta Media API
+      // Generate native OGG/Opus voice note via Gemini 3.8 Flash-Lite TTS and upload to Meta Media API
       try {
         const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
         const spoken = `Olá ${target.full_name.split(" ")[0]}, aqui é a Emma da ConcreteCare com um recado de ${ctx.displayName}: ${msgText}`
           .replace(/[*_`#>\[\]]/g, "")
           .slice(0, 1800);
-        const ttsR = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-          body: JSON.stringify({
-            model: "gemini-3.8-flash-lite-tts",
-            input: [{
-              type: "user_input",
-              content: [{
-                type: "text",
-                text: spoken,
-                annotations: [{ type: "speech_metadata", style: "natural European Portuguese, clear, warm and professional" }],
+        let ttsJson: any = null;
+        for (const fmt of [
+          { type: "audio", mime_type: "audio/l16", sample_rate: 24000 },
+          { type: "audio", mime_type: "audio/mp3" },
+        ]) {
+          const ttsR = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+            body: JSON.stringify({
+              model: "gemini-3.8-flash-lite-tts",
+              input: [{
+                type: "user_input",
+                content: [{
+                  type: "text",
+                  text: spoken,
+                  annotations: [{ type: "speech_metadata", style: "natural European Portuguese, clear, warm and professional" }],
+                }],
               }],
-            }],
-            response_format: { type: "audio", mime_type: "audio/mp3" },
-            generation_config: { speech_config: [{ voice: "Kore" }] },
-            store: false,
-          }),
-        });
-        const ttsJson = await ttsR.json();
+              response_format: fmt,
+              generation_config: { speech_config: [{ voice: "Kore" }] },
+              store: false,
+            }),
+          });
+          if (ttsR.ok) {
+            ttsJson = await ttsR.json();
+            break;
+          }
+        }
         let audioB64 = "";
-        for (const step of ttsJson.steps || []) {
+        let audioMime = "audio/mp3";
+        for (const step of ttsJson?.steps || []) {
           if (step.type === "model_output") {
             for (const c of step.content || []) {
-              if (c.type === "audio" && c.data) audioB64 = c.data;
+              if (c.type === "audio" && c.data) {
+                audioB64 = c.data;
+                if (c.mime_type) audioMime = c.mime_type;
+              }
             }
           }
         }
         if (audioB64) {
-          const bin = atob(audioB64);
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          let bytes = base64ToUint8Array(audioB64);
+          let isOgg = audioMime.includes("ogg") || audioMime.includes("opus");
+          if (audioMime.includes("l16") || audioMime.includes("pcm")) {
+            bytes = encodePcm16MonoToOggOpus(bytes, 24000);
+            isOgg = true;
+          }
+          const waMime = isOgg ? "audio/ogg" : "audio/mpeg";
+          const ext = isOgg ? "ogg" : "mp3";
           const form = new FormData();
           form.append("messaging_product", "whatsapp");
-          form.append("type", "audio/mpeg");
-          form.append("file", new Blob([bytes], { type: "audio/mpeg" }), "emma_aviso.mp3");
+          form.append("type", waMime);
+          form.append("file", new Blob([bytes], { type: waMime }), `emma_aviso.${ext}`);
           const up = await fetch(`https://graph.facebook.com/v22.0/${phoneNumberId}/media`, {
             method: "POST",
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -1482,12 +1501,12 @@ export async function executeErpAction(
                 recipient_type: "individual",
                 to: toE164,
                 type: "audio",
-                audio: { id: upJson.id },
+                audio: isOgg ? { id: upJson.id, voice: true } : { id: upJson.id },
               }),
             });
             const sendAData = await sendA.json();
             if (sendA.ok) {
-              return { ok: true, action, employee: { id: target.id, full_name: target.full_name, phone: toE164 }, inAppNotified: true, whatsappSent: true, format: "audio", messageId: sendAData?.messages?.[0]?.id };
+              return { ok: true, action, employee: { id: target.id, full_name: target.full_name, phone: toE164 }, inAppNotified: true, whatsappSent: true, format: isOgg ? "voice_note_ogg" : "audio_mp3", messageId: sendAData?.messages?.[0]?.id };
             }
             const fb = await sendTemplateFallback();
             if (fb.ok) {

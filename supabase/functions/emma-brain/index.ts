@@ -18,6 +18,11 @@ import {
   sb,
   WRITE_ACTIONS,
 } from "../_shared/erp-actions.ts";
+import {
+  base64ToUint8Array,
+  encodePcm16MonoToOggOpus,
+  uint8ArrayToBase64,
+} from "../_shared/ogg-opus.ts";
 
 const GEMINI_MODEL = "gemini-4-hydrogen";
 const GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts";
@@ -337,7 +342,10 @@ function trimToSentence(text: string, maxChars: number): string {
   return lastEnd > maxChars * 0.5 ? slice.slice(0, lastEnd + 1).trim() : slice.trim();
 }
 
-async function generateVoiceReply(text: string): Promise<{ base64: string; mimeType: string } | null> {
+async function generateVoiceReply(
+  text: string,
+  preferOgg = false,
+): Promise<{ base64: string; mimeType: string } | null> {
   try {
     const stripped = text
       .replace(/[*_`#>\[\]]/g, "")
@@ -377,12 +385,19 @@ async function generateVoiceReply(text: string): Promise<{ base64: string; mimeT
         true,
       );
 
+    const formats = preferOgg
+      ? [
+          { type: "audio", mime_type: "audio/l16", sample_rate: 24000 },
+          { type: "audio", mime_type: "audio/mp3" },
+          { type: "audio" },
+        ]
+      : [
+          { type: "audio", mime_type: "audio/mp3" },
+          { type: "audio" },
+        ];
+
     let resp: any;
-    for (const fmt of [
-      { type: "audio", mime_type: "audio/mp3" },
-      { type: "audio", mime_type: "audio/ogg" },
-      { type: "audio" },
-    ]) {
+    for (const fmt of formats) {
       try {
         resp = await tryFormat(fmt);
         break;
@@ -396,7 +411,27 @@ async function generateVoiceReply(text: string): Promise<{ base64: string; mimeT
       if (step.type === "model_output" && Array.isArray(step.content)) {
         for (const item of step.content) {
           if (item.type === "audio" && item.data) {
-            return { base64: item.data, mimeType: item.mime_type || "audio/mp3" };
+            const rawMime = String(item.mime_type || "");
+            if (preferOgg && (rawMime.includes("l16") || rawMime.includes("pcm"))) {
+              try {
+                const pcm = base64ToUint8Array(item.data);
+                const ogg = encodePcm16MonoToOggOpus(pcm, 24000);
+                return { base64: uint8ArrayToBase64(ogg), mimeType: "audio/ogg; codecs=opus" };
+              } catch (encErr) {
+                console.error("Ogg/Opus encode failed, falling back to MP3:", encErr);
+                const mp3Resp = await tryFormat({ type: "audio", mime_type: "audio/mp3" });
+                for (const s2 of mp3Resp?.steps || []) {
+                  if (s2.type === "model_output" && Array.isArray(s2.content)) {
+                    for (const i2 of s2.content) {
+                      if (i2.type === "audio" && i2.data) {
+                        return { base64: i2.data, mimeType: i2.mime_type || "audio/mp3" };
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            return { base64: item.data, mimeType: rawMime || "audio/mp3" };
           }
         }
       }
@@ -584,7 +619,9 @@ Deno.serve(async (req) => {
             ],
           });
 
-          const voice = wantVoiceReply ? await generateVoiceReply(confirmReply) : null;
+          const voice = wantVoiceReply
+            ? await generateVoiceReply(confirmReply, caller.ctx.channel === "whatsapp")
+            : null;
           return json({
             ok: true,
             replyText: confirmReply,
@@ -771,7 +808,9 @@ Deno.serve(async (req) => {
       }),
     ]);
 
-    const voiceAudio = wantVoiceReply ? await generateVoiceReply(replyText) : null;
+    const voiceAudio = wantVoiceReply
+      ? await generateVoiceReply(replyText, caller.ctx.channel === "whatsapp")
+      : null;
 
     return json({
       ok: true,

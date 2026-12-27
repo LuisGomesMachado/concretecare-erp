@@ -131,8 +131,9 @@ async function sendWhatsAppAudio(
   mimeType: string,
 ) {
   try {
-    const waMime = mimeType.includes("ogg") ? "audio/ogg" : "audio/mpeg";
-    const ext = waMime === "audio/ogg" ? "ogg" : "mp3";
+    const isOgg = mimeType.includes("ogg") || mimeType.includes("opus");
+    const waMime = isOgg ? "audio/ogg" : "audio/mpeg";
+    const ext = isOgg ? "ogg" : "mp3";
     const bytes = base64ToBytes(audioBase64);
     const form = new FormData();
     form.append("messaging_product", "whatsapp");
@@ -161,7 +162,7 @@ async function sendWhatsAppAudio(
         recipient_type: "individual",
         to,
         type: "audio",
-        audio: { id: upJson.id },
+        audio: isOgg ? { id: upJson.id, voice: true } : { id: upJson.id },
       }),
     });
     if (!sendResp.ok) {
