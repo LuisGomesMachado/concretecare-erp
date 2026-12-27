@@ -397,11 +397,38 @@ serve(async (req: Request) => {
           Number(n || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const todayPt = new Intl.DateTimeFormat("pt-PT", { timeZone: "Europe/Lisbon" }).format(new Date());
 
-        const linesText = lines.length
-          ? lines.map((l: any, idx: number) =>
-              `${idx + 1}. ${l.activity_name}${l.structural_element ? ` (${l.structural_element})` : ""} — ${Number(l.quantity || 0)} ${l.unit || "m2"} × € ${fmtEur(l.unit_pvp)} = € ${fmtEur(l.line_total || Number(l.quantity || 0) * Number(l.unit_pvp || 0))}`
-            ).join("\n")
-          : (prop.proposal_name || projName);
+        const getExtenso = (num: number): string => {
+          const units = ["", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove"];
+          const teens = ["dez", "onze", "doze", "treze", "catorze", "quinze", "dezasseis", "dezassete", "dezoito", "dezanove"];
+          const tens = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"];
+          const hundreds = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"];
+          const toWords = (n: number): string => {
+            if (n === 0) return "";
+            if (n === 100) return "cem";
+            if (n < 10) return units[n];
+            if (n < 20) return teens[n - 10];
+            if (n < 100) return tens[Math.floor(n / 10)] + (n % 10 !== 0 ? " e " + units[n % 10] : "");
+            if (n < 1000) return hundreds[Math.floor(n / 100)] + (n % 100 !== 0 ? " e " + toWords(n % 100) : "");
+            if (n < 2000) return "mil" + (n % 1000 !== 0 ? " e " + toWords(n % 1000) : "");
+            if (n < 1000000) return toWords(Math.floor(n / 1000)) + " mil" + (n % 1000 !== 0 ? (n % 1000 < 100 ? " e " : " ") + toWords(n % 1000) : "");
+            return n.toString();
+          };
+          const val = Number(num || 0);
+          const euros = Math.floor(val);
+          const cents = Math.round((val - euros) * 100);
+          let ext = euros === 1 ? "Um euro" : (euros === 0 ? "Zero euros" : toWords(euros) + " euros");
+          if (cents > 0) ext += " e " + (cents === 1 ? "um cêntimo" : toWords(cents) + " cêntimos");
+          return ext.charAt(0).toUpperCase() + ext.slice(1);
+        };
+
+        const firstLine = lines[0] || {};
+        const linesText = lines.length === 1
+          ? `${firstLine.activity_name || prop.proposal_name || projName}${firstLine.structural_element ? ` (${firstLine.structural_element})` : ""}`
+          : lines.length > 1
+            ? lines.map((l: any, idx: number) =>
+                `${idx + 1}. ${l.activity_name}${l.structural_element ? ` (${l.structural_element})` : ""} (${Number(l.quantity || 0)} ${l.unit || "m2"})`
+              ).join("\n")
+            : (prop.proposal_name || projName);
 
         const med = (body.medicoes && typeof body.medicoes === "object") ? body.medicoes : {};
         const fmtMed = (el: string, unit: "m2" | "m3" | "ml") => {
@@ -409,7 +436,12 @@ serve(async (req: Request) => {
           return v > 0 ? v.toFixed(2) : "-";
         };
 
-        const firstLine = lines[0] || {};
+        const totalVal = Number(prop.total_value || 0);
+        const subtotalVal = Number(prop.subtotal_value || totalVal);
+        const discountAmt = Math.max(0, subtotalVal - totalVal);
+        const portalBaseUrl = String(body.portalBaseUrl || "https://concretecare-erp.luis-229.workers.dev/portal.html");
+        const portalUrl = `${portalBaseUrl}?portal=${encodeURIComponent(shortPc)}`;
+
         const replacements: Record<string, string> = {
           "{{PC_NUMBER}}": shortPc,
           "{{DIRECTOR}}": String(body.directorName || "A/C Direção"),
@@ -423,7 +455,13 @@ serve(async (req: Request) => {
           "{{TEO}}": String(prop.quotes?.teo_days ?? "-"),
           "{{Betonagens}}": String(prop.quotes?.concrete_pours_cnt ?? prop.concrete_pours_cnt ?? "-"),
           "{{OBSERVACOES}}": prop.notes || "",
+          "{{NOTAS}}": prop.notes || "-",
           "{{CONDICOES}}": prop.payment_terms_text || "Conforme condições acordadas.",
+          "{{SUBTOTAL}}": "€ " + fmtEur(subtotalVal),
+          "{{DESCONTO}}": discountAmt > 0 ? "€ " + fmtEur(discountAmt) : "-",
+          "{{TOTAL_PAGAR}}": "€ " + fmtEur(totalVal),
+          "{{TOTAL_EXTENSO}}": getExtenso(totalVal),
+          "{{LINK_PORTAL}}": "Adjudicar Proposta",
           "{{F_M2}}": fmtMed("Fundações", "m2"),
           "{{F_M3}}": fmtMed("Fundações", "m3"),
           "{{F_ML}}": fmtMed("Fundações", "ml"),
@@ -450,10 +488,10 @@ serve(async (req: Request) => {
           "{{DESC}}": linesText,
           "{{UN}}": lines.length === 1 ? (firstLine.unit || "m2") : "Glb",
           "{{QTD}}": lines.length === 1 ? String(firstLine.quantity || 1) : "1",
-          "{{PU}}": "€ " + fmtEur(lines.length === 1 ? firstLine.unit_pvp : prop.total_value),
+          "{{PU}}": "€ " + fmtEur(lines.length === 1 ? firstLine.unit_pvp : totalVal),
           "{{D_PERC}}": prop.discount_pct ? `${prop.discount_pct}%` : "-",
-          "{{TOTAL}}": "€ " + fmtEur(prop.total_value),
-          "{{TOTAL_FINAL}}": "€ " + fmtEur(prop.total_value)
+          "{{TOTAL}}": "€ " + fmtEur(totalVal),
+          "{{TOTAL_FINAL}}": "€ " + fmtEur(totalVal)
         };
 
         const requests = Object.entries(replacements).map(([placeholder, value]) => ({
@@ -475,6 +513,62 @@ serve(async (req: Request) => {
         if (!batchResp.ok) {
           throw new Error(`Google Docs API batchUpdate falhou: ${await batchResp.text()}`);
         }
+
+        // 2b. Style "Adjudicar Proposta" as clickable white bold button link (no underline)
+        try {
+          const docGetResp = await fetch(
+            `https://docs.googleapis.com/v1/documents/${encodeURIComponent(tempDoc.id)}`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          if (docGetResp.ok) {
+            const docJson = await docGetResp.json();
+            const styleReqs: any[] = [];
+            const walkElements = (elements: any[]) => {
+              for (const el of (elements || [])) {
+                if (el.paragraph?.elements) {
+                  for (const pe of el.paragraph.elements) {
+                    const txt = pe.textRun?.content || "";
+                    const pos = txt.indexOf("Adjudicar Proposta");
+                    if (pos !== -1 && pe.startIndex != null) {
+                      const s = pe.startIndex + pos;
+                      const e = s + "Adjudicar Proposta".length;
+                      styleReqs.push({
+                        updateTextStyle: {
+                          range: { startIndex: s, endIndex: e },
+                          textStyle: {
+                            link: { url: portalUrl },
+                            bold: true,
+                            underline: false,
+                            foregroundColor: { color: { rgbColor: { red: 1, green: 1, blue: 1 } } }
+                          },
+                          fields: "link,bold,underline,foregroundColor"
+                        }
+                      });
+                    }
+                  }
+                }
+                if (el.table?.tableRows) {
+                  for (const row of el.table.tableRows) {
+                    for (const cell of (row.tableCells || [])) {
+                      walkElements(cell.content || []);
+                    }
+                  }
+                }
+              }
+            };
+            walkElements(docJson.body?.content || []);
+            if (styleReqs.length) {
+              await fetch(
+                `https://docs.googleapis.com/v1/documents/${encodeURIComponent(tempDoc.id)}:batchUpdate`,
+                {
+                  method: "POST",
+                  headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                  body: JSON.stringify({ requests: styleReqs })
+                }
+              );
+            }
+          }
+        } catch {}
 
         // 3. Export filled Google Doc as PDF
         const pdfResp = await fetch(
