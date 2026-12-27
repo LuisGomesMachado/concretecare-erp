@@ -1467,13 +1467,16 @@
 
         <!-- TAB 5: PROPOSTAS ASSOCIADAS -->
         <div id="prj-tab-propostas" class="stack" hidden>
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <h4 style="margin:0;color:#15803d;">📑 Propostas Comerciais do Processo</h4>
-            <button type="button" id="btn-open-new-proposal" class="btn-primary" style="background:#28a745;font-size:12px;padding:6px 12px;">+ Nova Proposta</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h4 style="margin:0;color:#15803d;display:inline-flex;align-items:center;gap:6px;"><span class="material-symbols-outlined" style="font-size:20px;">description</span> Histórico de Propostas</h4>
+              <p class="muted" style="margin:2px 0 0;font-size:12px;">Gira as propostas comerciais para este processo.</p>
+            </div>
+            <button type="button" id="btn-open-new-proposal" class="btn-primary" style="background:#28a745;border-color:#28a745;font-size:12.5px;padding:7px 14px;">+ Nova Proposta</button>
           </div>
           <div class="table-wrapper">
             <table class="data-table">
-              <thead><tr><th>PC</th><th>Nome Proposta</th><th>Fase Pipeline</th><th>Valor (€)</th><th>Ações</th></tr></thead>
+              <thead><tr><th>PC</th><th>Nome / Identificação</th><th>Data</th><th>Estado</th><th>Valor (€)</th><th style="text-align:right;">Ações</th></tr></thead>
               <tbody id="prj-assoc-prop-tbody"></tbody>
             </table>
           </div>

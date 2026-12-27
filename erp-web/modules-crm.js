@@ -79,7 +79,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       supabase.from("contacts").select("id,contact_code,client_id,salutation,full_name,job_role,email,phone,linkedin_url,rating,clients(name)").order("full_name"),
       supabase.from("processes").select("id,process_code,client_id,primary_contact_id,site_manager_contact_id,name,country,district,zone_id,city,address,latitude,longitude,maps_url,phase,kanban_status,priority,source,is_urgent,is_suspended,promoter_name,promoter_contact,architecture_firm,architect_name,engineering_firm,engineer_name,supervision_firm,supervisor_name,notes,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
       supabase.from("quotes").select("id,quote_code,process_id,quote_name,status,option_code,revision_number,total_pvp,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,created_at,updated_at,clients(name),work_types(name),employees!quotes_author_id_fkey(full_name),processes(process_code,name,city,priority,clients(name))").order("created_at", { ascending: false }).limit(350),
-      supabase.from("proposals").select("id,proposal_code,process_id,proposal_name,status,kanban_stage,total_value,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("updated_at", { ascending: false }).limit(400),
+      supabase.from("proposals").select("id,proposal_code,process_id,proposal_name,status,kanban_stage,total_value,project_name,city,priority,sla_start_date,is_urgent,is_suspended,action_note,notes,created_at,updated_at,clients(name),processes(process_code,name,city,priority,clients(name))").order("created_at", { ascending: false }).limit(400),
       supabase.from("transport_guides").select("id,guide_code,status,dispatched_at,dispatched_by_name,received_by_name,origin:locations!transport_guides_origin_location_id_fkey(name),dest:locations!transport_guides_destination_location_id_fkey(name)").order("dispatched_at", { ascending: false }).limit(150),
       supabase.from("zones").select("id,name").order("name"),
       supabase.from("payment_terms").select("id,code,short_label").order("code"),
@@ -1329,16 +1329,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       $("prj-badge-prop").textContent = String(assocProps.length);
       $("prj-badge-prop").hidden = assocProps.length === 0;
       $("prj-assoc-orc-tbody").innerHTML = renderProcessQuotesRows(assocOrcs, p.id);
-      $("prj-assoc-prop-tbody").innerHTML = assocProps.map((pr) => `<tr>
-        <th><code>${esc(pr.proposal_code)}</code></th>
-        <td>${esc(pr.proposal_name || pr.project_name || "—")}</td>
-        <td><span class="badge badge-neutral">${esc(pr.kanban_stage || pr.status)}</span></td>
-        <td><strong>${fmtEur(pr.total_value)}</strong></td>
-        <td style="white-space:nowrap;">
-          <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-prop="${pr.id}">✎ Abrir</button>
-          <a class="btn-secondary" style="padding:3px 7px;font-size:11px;text-decoration:none;display:inline-flex;align-items:center;" href="?openProposal=${pr.id}&processId=${p.id}" target="_blank" rel="noopener" title="Abrir em nova janela">↗</a>
-        </td>
-      </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem propostas associadas.</td></tr>`;
+      $("prj-assoc-prop-tbody").innerHTML = renderProcessProposalsRows(assocProps, p.id);
 
       renderPortalAclPanel();
       switchPrjTab("detalhes");
@@ -1646,12 +1637,105 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     }
   });
 
-  $("prj-assoc-prop-tbody")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-open-prop]");
-    if (!btn) return;
+  function renderProcessProposalsRows(assocProps, pid) {
+    if (!assocProps.length) {
+      return `<tr><td colspan="6" class="muted" style="text-align:center;padding:18px;">Nenhuma proposta criada. Clique em "+ Nova Proposta".</td></tr>`;
+    }
+    const statusMap = {
+      adjudicada:          { label: "Adjudicada",                   bg: "#28a745", color: "#fff" },
+      enviada:             { label: "Aprovada - Enviada ao Cliente", bg: "#ffc107", color: "#1f2937" },
+      em_estudo_comercial: { label: "Em Estudo Comercial",          bg: "#0ea5e9", color: "#fff" },
+      rascunho:            { label: "Rascunho",                     bg: "#6c757d", color: "#fff" },
+      perdida:             { label: "Perdida",                      bg: "#dc3545", color: "#fff" },
+      cancelada:           { label: "Cancelada",                    bg: "#94a3b8", color: "#fff" }
+    };
+    return assocProps.map((pr) => {
+      const st = statusMap[pr.status] || { label: pr.kanban_stage || pr.status || "Rascunho", bg: "#6c757d", color: "#fff" };
+      const dateRaw = pr.created_at || pr.updated_at;
+      const dateStr = dateRaw ? new Date(dateRaw).toLocaleDateString("pt-PT") : "—";
+      const pName = (pr.proposal_name || "").trim();
+      const nameHtml = pName
+        ? `<button type="button" data-rename-prop="${pr.id}" style="background:none;border:0;padding:0;font-weight:600;color:#1e293b;cursor:pointer;display:inline-flex;align-items:center;gap:4px;" title="Clique para alterar o nome">${esc(pName)} <span class="material-symbols-outlined" style="font-size:14px;color:#94a3b8;">edit</span></button>`
+        : `<button type="button" data-rename-prop="${pr.id}" style="background:#f8fafc;border:1px dashed #cbd5e1;color:#64748b;border-radius:4px;padding:3px 8px;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;" title="Definir nome/identificação"><span class="material-symbols-outlined" style="font-size:13px;">label</span> + Nome</button>`;
+      return `<tr>
+        <td><strong style="color:#15803d;">${esc(pr.proposal_code)}</strong></td>
+        <td>${nameHtml}</td>
+        <td style="white-space:nowrap;">${dateStr}</td>
+        <td><span class="badge" style="background:${st.bg};color:${st.color};padding:4px 10px;border-radius:12px;font-weight:700;font-size:11px;white-space:nowrap;">${esc(st.label)}</span></td>
+        <td><strong>${fmtEur(pr.total_value)}</strong></td>
+        <td style="text-align:right;white-space:nowrap;">
+          <div style="display:inline-flex;gap:4px;align-items:center;">
+            <button type="button" class="btn-secondary" style="padding:4px 7px;" data-dup-prop="${pr.id}" title="Duplicar Proposta"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;">content_copy</span></button>
+            <button type="button" class="btn-secondary" style="padding:4px 7px;" data-open-prop="${pr.id}" title="Editar Proposta"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;">edit</span></button>
+            <a class="btn-secondary" style="padding:4px 7px;text-decoration:none;display:inline-flex;align-items:center;" href="?openProposal=${pr.id}&processId=${pid}" target="_blank" rel="noopener" title="Abrir em nova janela"><span class="material-symbols-outlined" style="font-size:16px;">open_in_new</span></a>
+            <button type="button" class="btn-secondary" style="padding:4px 7px;color:#dc3545;" data-del-prop="${pr.id}" title="Apagar Proposta"><span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;">delete</span></button>
+          </div>
+        </td>
+      </tr>`;
+    }).join("");
+  }
+
+  $("prj-assoc-prop-tbody")?.addEventListener("click", async (e) => {
     const pid = $("prj-id")?.value?.trim();
     const p = mod.processes.find((x) => x.id === pid);
-    window.openProposalBuilder?.({ processId: pid, proposalId: btn.dataset.openProp, processName: p?.name || "", clientId: p?.client_id || null, city: p?.city || "" });
+
+    const openBtn = e.target.closest("[data-open-prop]");
+    if (openBtn) {
+      window.openProposalBuilder?.({ processId: pid, proposalId: openBtn.dataset.openProp, processName: p?.name || "", clientId: p?.client_id || null, city: p?.city || "" });
+      return;
+    }
+
+    const renBtn = e.target.closest("[data-rename-prop]");
+    if (renBtn) {
+      const pr = mod.proposals.find((x) => x.id === renBtn.dataset.renameProp);
+      if (!pr) return;
+      const newName = await window.erpPrompt(`Identificação / Nome para a proposta ${pr.proposal_code}:`, pr.proposal_name || "", "Identificação da Proposta");
+      if (newName === null) return;
+      const { error } = await supabase.from("proposals").update({ proposal_name: newName.trim() || null }).eq("id", pr.id);
+      if (error) { alert("Erro ao atualizar nome: " + error.message); return; }
+      await loadCrmData();
+      window.refreshActiveProcessModal?.();
+      return;
+    }
+
+    const dupBtn = e.target.closest("[data-dup-prop]");
+    if (dupBtn) {
+      const prId = dupBtn.dataset.dupProp;
+      const [{ data: orig }, { data: origLines }] = await Promise.all([
+        supabase.from("proposals").select("*").eq("id", prId).single(),
+        supabase.from("proposal_lines").select("*").eq("proposal_id", prId).order("sort_order")
+      ]);
+      if (!orig) return;
+      const yr = new Date().getFullYear().toString().slice(-2);
+      const newCode = `PC-${yr}${Date.now().toString().slice(-4)}`;
+      const { id: _id, created_at: _c, updated_at: _u, proposal_code: _pc, pdf_document_id: _pdf, sent_at: _s, adjudicated_at: _a, adjudicated_by_name: _ab, adjudication_locked: _al, ...rest } = orig;
+      const { data: created, error } = await supabase
+        .from("proposals")
+        .insert({ ...rest, proposal_code: newCode, status: "em_estudo_comercial", kanban_stage: "Em Estudo Comercial", commercial_owner_id: coreState.employee?.id || orig.commercial_owner_id })
+        .select("id")
+        .single();
+      if (error) { alert("Erro ao duplicar proposta: " + error.message); return; }
+      if (origLines?.length) {
+        const clonedLines = origLines.map(({ id: _lid, line_total: _lt, proposal_id: _lpid, ...lRest }) => ({
+          ...lRest,
+          proposal_id: created.id
+        }));
+        await supabase.from("proposal_lines").insert(clonedLines);
+      }
+      await loadCrmData();
+      window.refreshActiveProcessModal?.();
+      return;
+    }
+
+    const delBtn = e.target.closest("[data-del-prop]");
+    if (delBtn) {
+      const pr = mod.proposals.find((x) => x.id === delBtn.dataset.delProp);
+      if (!pr || !(await window.erpConfirm(`Apagar a proposta "${pr.proposal_code}"?`))) return;
+      const { error } = await supabase.from("proposals").delete().eq("id", pr.id);
+      if (error) { alert("Não foi possível apagar a proposta (pode ter uma obra associada): " + error.message); return; }
+      await loadCrmData();
+      window.refreshActiveProcessModal?.();
+    }
   });
 
   window.refreshActiveProcessModal = () => {
@@ -1664,16 +1748,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     $("prj-badge-prop").textContent = String(assocProps.length);
     $("prj-badge-prop").hidden = assocProps.length === 0;
     $("prj-assoc-orc-tbody").innerHTML = renderProcessQuotesRows(assocOrcs, pid);
-    $("prj-assoc-prop-tbody").innerHTML = assocProps.map((pr) => `<tr>
-      <th><code>${esc(pr.proposal_code)}</code></th>
-      <td>${esc(pr.proposal_name || pr.project_name || "—")}</td>
-      <td><span class="badge badge-neutral">${esc(pr.kanban_stage || pr.status)}</span></td>
-      <td><strong>${fmtEur(pr.total_value)}</strong></td>
-      <td style="white-space:nowrap;">
-        <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-open-prop="${pr.id}">✎ Abrir</button>
-        <a class="btn-secondary" style="padding:3px 7px;font-size:11px;text-decoration:none;display:inline-flex;align-items:center;" href="?openProposal=${pr.id}&processId=${pid}" target="_blank" rel="noopener" title="Abrir em nova janela">↗</a>
-      </td>
-    </tr>`).join("") || `<tr><td colspan="5" class="muted">Sem propostas associadas.</td></tr>`;
+    $("prj-assoc-prop-tbody").innerHTML = renderProcessProposalsRows(assocProps, pid);
   };
 
   // Accessible Sortable Tables (modern-web-guidance: sortable-table)
