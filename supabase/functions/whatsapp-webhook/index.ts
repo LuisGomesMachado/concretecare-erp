@@ -217,10 +217,13 @@ async function handleIncomingMessage(msg: any, phoneNumberId: string) {
     }
     media = { ...dl, fileName: msg.document?.filename || "documento.pdf" };
   } else if (msgType === "location") {
-    const lat = msg.location?.latitude;
-    const lng = msg.location?.longitude;
-    const locName = [msg.location?.name, msg.location?.address].filter(Boolean).join(" — ");
-    text = `[LOCALIZAÇÃO GPS WHATSAPP] latitude=${lat}, longitude=${lng}${locName ? ` (${locName})` : ""}. Verifica a minha distância à obra com verifySiteLocation e regista o ponto GPS.`;
+    await sendWhatsAppText(
+      phoneNumberId,
+      accessToken,
+      from,
+      "📍 Para garantir selfie + GPS ao vivo, o ponto de entrada/saída é registado exclusivamente na app **Terreno**:\nhttps://concretecare-terreno.luis-229.workers.dev\n\nDepois de picares o ponto na app, envia-me aqui a **foto inicial** da zona de trabalho!",
+    );
+    return;
   } else {
     await sendWhatsAppText(
       phoneNumberId,

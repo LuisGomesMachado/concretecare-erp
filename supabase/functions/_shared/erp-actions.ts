@@ -80,7 +80,6 @@ export const WRITE_ACTIONS = new Set([
   "saveKnowledgeEntry",
   "startFieldTask",
   "finishFieldTask",
-  "verifySiteLocation",
   ...WORKSPACE_WRITE_ACTIONS,
 ]);
 
@@ -135,7 +134,6 @@ const ACTION_REQUIRED_MODULES: Record<string, string[]> = {
   getDailyForemanBriefing: ["obras", "terreno"],
   startFieldTask: ["obras", "terreno"],
   finishFieldTask: ["obras", "terreno"],
-  verifySiteLocation: ["obras", "terreno", "assiduidade"],
   getDailyForemanSummary: ["obras", "dashboard"],
   listSiteInspections: ["projetos", "obras", "terreno"],
   listLocations: ["inventario", "inventario-obra", "armazem", "guia-transporte"],
@@ -1488,6 +1486,38 @@ export async function executeErpAction(
       }
     }
 
+    // Cross-check live Terreno PWA attendance punch (selfie + live GPS) for today
+    let terrenoPunchStatus: {
+      hasEntradaToday: boolean;
+      recordedAt: string | null;
+      gpsStatus: string | null;
+      distanceMeters: number | null;
+      terrenoAppUrl: string;
+    } = {
+      hasEntradaToday: false,
+      recordedAt: null,
+      gpsStatus: null,
+      distanceMeters: null,
+      terrenoAppUrl: "https://concretecare-terreno.luis-229.workers.dev",
+    };
+    try {
+      const todayStart = `${workDate}T00:00:00Z`;
+      const punches = await sb(
+        `attendance_punches?select=id,event_type,gps_status,distance_meters,recorded_at&employee_id=eq.${ctx.employeeId}&event_type=eq.entrada&recorded_at=gte.${encodeURIComponent(todayStart)}&order=recorded_at.desc&limit=1`,
+      );
+      if (punches?.[0]) {
+        terrenoPunchStatus = {
+          hasEntradaToday: true,
+          recordedAt: punches[0].recorded_at,
+          gpsStatus: punches[0].gps_status,
+          distanceMeters: punches[0].distance_meters,
+          terrenoAppUrl: "https://concretecare-terreno.luis-229.workers.dev",
+        };
+      }
+    } catch (e) {
+      console.warn("terrenoPunchStatus check skipped:", e);
+    }
+
     return {
       ok: true,
       action,
@@ -1502,9 +1532,7 @@ export async function executeErpAction(
       photoArchived: Boolean(photoDoc),
       photoDriveUrl: photoDoc?.driveUrl || null,
       exifGps,
-      gpsCheckTip: exifGps
-        ? null
-        : "WhatsApp remove o GPS EXIF das fotos comprimidas; se quiseres confirmar a localização GPS na obra, partilha a tua Localização (📎 → Localização → Enviar localização atual).",
+      terrenoPunchStatus,
     };
   }
 
@@ -1765,115 +1793,13 @@ export async function executeErpAction(
     };
   }
 
-  if (action === "verifySiteLocation") {
-    const lat = Number(p.latitude);
-    const lng = Number(p.longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-      return { ok: false, error: "INVALID_COORDINATES", message: "Coordenadas GPS inválidas." };
-    }
-    if (!ctx.employeeId) {
-      return { ok: false, error: "MISSING_EMPLOYEE_ID", message: "Não consegui identificar a tua ficha de colaborador." };
-    }
-
-    let obraId = String(p.obraId || "").trim();
-    if (!obraId && p.obraCode) {
-      const oRows = await sb(`obras?select=id&obra_code=eq.${encodeURIComponent(p.obraCode)}&limit=1`);
-      obraId = oRows?.[0]?.id || "";
-    }
-    if (!obraId) {
-      const workDate = getLisbonDateStr();
-      const allocs = await sb(
-        `obra_allocations?select=obra_id,start_date,end_date,obras(status)&employee_id=eq.${ctx.employeeId}&limit=10`,
-      );
-      const active = (allocs || []).find(
-        (a: any) =>
-          a.obras &&
-          a.obras.status !== "concluida" &&
-          a.obras.status !== "cancelada" &&
-          (!a.start_date || a.start_date <= workDate) &&
-          (!a.end_date || a.end_date >= workDate),
-      );
-      if (active) obraId = active.obra_id;
-    }
-
-    let obra: any = null;
-    if (obraId) {
-      const oRows = await sb(`obras?select=id,obra_code,project_name,latitude,longitude,address,city&id=eq.${obraId}&limit=1`);
-      obra = oRows?.[0] || null;
-    }
-
-    const hasObraGps = obra && obra.latitude != null && obra.longitude != null;
-    const distanceMeters = hasObraGps
-      ? haversineMeters(lat, lng, Number(obra.latitude), Number(obra.longitude))
-      : null;
-    const RADIUS_METERS = 250;
-    const gpsStatus = !obra
-      ? "remoto_sede"
-      : distanceMeters === null
-        ? "obra_sem_gps"
-        : distanceMeters <= RADIUS_METERS
-          ? "valido"
-          : "fora_do_raio";
-    const isFlagged = gpsStatus === "fora_do_raio";
-
-    // Auto-detect entrada vs saida if not explicitly supplied
-    let eventType: "entrada" | "saida" = p.eventType === "saida" ? "saida" : "entrada";
-    if (!p.eventType) {
-      const todayStart = `${getLisbonDateStr()}T00:00:00Z`;
-      const prev = await sb(
-        `attendance_punches?select=event_type&employee_id=eq.${ctx.employeeId}&recorded_at=gte.${encodeURIComponent(todayStart)}&order=recorded_at.desc&limit=1`,
-      );
-      if (prev?.[0]?.event_type === "entrada") eventType = "saida";
-    }
-
-    const punched = await sb("attendance_punches", {
-      method: "POST",
-      prefer: "return=representation",
-      body: [
-        {
-          employee_id: ctx.employeeId,
-          obra_id: obra?.id || null,
-          is_hq_or_remote: !obra,
-          event_type: eventType,
-          latitude: Number(lat.toFixed(7)),
-          longitude: Number(lng.toFixed(7)),
-          distance_meters: distanceMeters,
-          gps_status: gpsStatus,
-          is_flagged: isFlagged,
-          daily_allocation: obra ? `${obra.obra_code} — ${obra.project_name}` : "Sede / Remoto",
-          recorded_at: new Date().toISOString(),
-        },
-      ],
-    });
-
-    return {
-      ok: true,
-      action,
-      punchId: punched?.[0]?.id,
-      eventType,
-      obraCode: obra?.obra_code || null,
-      projectName: obra?.project_name || null,
-      distanceMeters,
-      allowedRadiusMeters: RADIUS_METERS,
-      gpsStatus,
-      isFlagged,
-      message:
-        gpsStatus === "valido"
-          ? `Localização confirmada a ${distanceMeters} m da obra ${obra.obra_code} (${eventType} registada).`
-          : gpsStatus === "fora_do_raio"
-            ? `Atenção: estás a ${distanceMeters} m da obra ${obra.obra_code} (limite ${RADIUS_METERS} m). Registo assinalado para verificação.`
-            : gpsStatus === "obra_sem_gps"
-              ? `Localização registada (${lat.toFixed(5)}, ${lng.toFixed(5)}), mas a obra ${obra.obra_code} ainda não tem coordenadas GPS preenchidas no ERP.`
-              : `Ponto de ${eventType} registado (Sede / Remoto).`,
-    };
-  }
-
   if (action === "getDailyForemanSummary") {
     if (ctx.appRole !== "admin" && ctx.appRole !== "office" && ctx.appRole !== "coordenador") {
       return { ok: false, error: "FORBIDDEN", message: "Apenas Administração, Escritório ou Coordenadores podem ver o resumo global das obras." };
     }
     const workDate = String(p.date || getLisbonDateStr());
-    const [logs, allocs, reports] = await Promise.all([
+    const todayStart = `${workDate}T00:00:00Z`;
+    const [logs, allocs, reports, punches] = await Promise.all([
       sb(
         `field_work_logs?select=id,obra_id,employee_id,area_name,activity_name,status,duration_hours,qty_produced,progress_pct,photo_before_doc_id,photo_after_doc_id,notes,obras(obra_code,project_name),employees!field_work_logs_employee_id_fkey(full_name)&work_date=eq.${workDate}&order=created_at.desc&limit=100`,
       ),
@@ -1883,6 +1809,9 @@ export async function executeErpAction(
       sb(
         `daily_site_reports?select=obra_id,occurrences,stoppage_reason,obras(obra_code,project_name)&report_date=eq.${workDate}&limit=50`,
       ),
+      sb(
+        `attendance_punches?select=employee_id,obra_id,event_type,gps_status,distance_meters,is_flagged,recorded_at,employees!attendance_punches_employee_id_fkey(full_name)&recorded_at=gte.${encodeURIComponent(todayStart)}&order=recorded_at.desc&limit=100`,
+      ),
     ]);
 
     const activeAllocs = (allocs || []).filter((a: any) => {
@@ -1890,6 +1819,7 @@ export async function executeErpAction(
       return (!a.start_date || a.start_date <= workDate) && (!a.end_date || a.end_date >= workDate);
     });
     const loggedEmpKeys = new Set((logs || []).map((l: any) => `${l.obra_id}:${l.employee_id}`));
+    const punchedEmpIds = new Set((punches || []).filter((x: any) => x.event_type === "entrada").map((x: any) => x.employee_id));
     const missingCheckins = activeAllocs
       .filter((a: any) => !loggedEmpKeys.has(`${a.obra_id}:${a.employee_id}`))
       .map((a: any) => ({
@@ -1897,6 +1827,13 @@ export async function executeErpAction(
         role: a.role,
         obraCode: a.obras?.obra_code,
         projectName: a.obras?.project_name,
+        hasTerrenoPunch: punchedEmpIds.has(a.employee_id),
+      }));
+    const missingTerrenoPunch = activeAllocs
+      .filter((a: any) => !punchedEmpIds.has(a.employee_id))
+      .map((a: any) => ({
+        employee: a.employees?.full_name,
+        obraCode: a.obras?.obra_code,
       }));
 
     return {
@@ -1907,6 +1844,9 @@ export async function executeErpAction(
       withPhotoBefore: (logs || []).filter((l: any) => Boolean(l.photo_before_doc_id)).length,
       withPhotoAfter: (logs || []).filter((l: any) => Boolean(l.photo_after_doc_id)).length,
       stillOpenTasks: (logs || []).filter((l: any) => l.status === "em_curso").length,
+      terrenoPunchesToday: (punches || []).length,
+      flaggedGpsPunches: (punches || []).filter((x: any) => x.is_flagged).length,
+      missingTerrenoPunch,
       logs: logs || [],
       missingCheckins,
       dailyReports: reports || [],
@@ -2821,22 +2761,6 @@ export function buildGeminiTools(ctx: ErpCallerContext) {
           occurrences: { type: "string", description: "Any site occurrences or extra work notes for the Diário de Obra" },
           stoppageReason: { type: "string", description: "Reason for any work stoppage (e.g. chuva, falta de frente)" },
         },
-      },
-    },
-    {
-      type: "function",
-      name: "verifySiteLocation",
-      description: "Verify an employee's GPS coordinates (e.g. from a WhatsApp Location Pin) against their allocated Obra's coordinates (250m radius) and record an attendance punch (entrada/saida) in attendance_punches.",
-      parameters: {
-        type: "object",
-        properties: {
-          latitude: { type: "number", description: "GPS latitude" },
-          longitude: { type: "number", description: "GPS longitude" },
-          obraId: { type: "string", description: "Optional Obra UUID" },
-          obraCode: { type: "string", description: "Optional Obra code" },
-          eventType: { type: "string", enum: ["entrada", "saida"], description: "Optional punch type (auto-detected if omitted)" },
-        },
-        required: ["latitude", "longitude"],
       },
     },
     {
