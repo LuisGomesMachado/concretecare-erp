@@ -80,6 +80,7 @@ export const WRITE_ACTIONS = new Set([
   "saveKnowledgeEntry",
   "startFieldTask",
   "finishFieldTask",
+  "verifySiteLocation",
   ...WORKSPACE_WRITE_ACTIONS,
 ]);
 
@@ -134,6 +135,7 @@ const ACTION_REQUIRED_MODULES: Record<string, string[]> = {
   getDailyForemanBriefing: ["obras", "terreno"],
   startFieldTask: ["obras", "terreno"],
   finishFieldTask: ["obras", "terreno"],
+  verifySiteLocation: ["obras", "terreno", "assiduidade"],
   getDailyForemanSummary: ["obras", "dashboard"],
   listSiteInspections: ["projetos", "obras", "terreno"],
   listLocations: ["inventario", "inventario-obra", "armazem", "guia-transporte"],
@@ -480,10 +482,94 @@ function getLisbonDateStr(): string {
 
 function isTeamLeaderRole(allocRole?: string | null, ctx?: ErpCallerContext): boolean {
   const r = String(allocRole || "").toLowerCase();
-  if (r === "lider" || r === "coordenador" || r === "encarregado") return true;
+  if (r === "lider_equipa" || r === "lider" || r === "coordenador" || r === "encarregado") return true;
   if (ctx?.appRole === "admin" || ctx?.appRole === "coordenador") return true;
   const cargo = String(ctx?.jobTitleName || "").toLowerCase();
   return cargo.includes("encarregado") || cargo.includes("chefe") || cargo.includes("coordenador");
+}
+
+function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+// Lightweight JPEG EXIF GPS reader (extracts lat/lng if the image wasn't stripped by WhatsApp compression)
+function extractJpegExifGps(bytes: Uint8Array): { latitude: number; longitude: number } | null {
+  try {
+    if (bytes.length < 16 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let offset = 2;
+    while (offset + 4 < bytes.length) {
+      if (bytes[offset] !== 0xff) break;
+      const marker = bytes[offset + 1];
+      if (marker === 0xda || marker === 0xd9) break;
+      const segLen = view.getUint16(offset + 2, false);
+      if (marker === 0xe1 && offset + 10 < bytes.length) {
+        // Check "Exif\0\0"
+        if (
+          bytes[offset + 4] === 0x45 &&
+          bytes[offset + 5] === 0x78 &&
+          bytes[offset + 6] === 0x69 &&
+          bytes[offset + 7] === 0x66
+        ) {
+          const tiffStart = offset + 10;
+          const le = bytes[tiffStart] === 0x49 && bytes[tiffStart + 1] === 0x49;
+          const ifd0Offset = tiffStart + view.getUint32(tiffStart + 4, le);
+          const numEntries = view.getUint16(ifd0Offset, le);
+          let gpsIfdOffset = 0;
+          for (let i = 0; i < numEntries; i++) {
+            const eOff = ifd0Offset + 2 + i * 12;
+            if (view.getUint16(eOff, le) === 0x8825) {
+              gpsIfdOffset = tiffStart + view.getUint32(eOff + 8, le);
+              break;
+            }
+          }
+          if (!gpsIfdOffset) return null;
+          const gpsEntries = view.getUint16(gpsIfdOffset, le);
+          let latRef = "N",
+            lonRef = "E";
+          let latVals: number[] | null = null,
+            lonVals: number[] | null = null;
+          const readRationals = (valOff: number) => {
+            const arr: number[] = [];
+            for (let k = 0; k < 3; k++) {
+              const num = view.getUint32(valOff + k * 8, le);
+              const den = view.getUint32(valOff + k * 8 + 4, le) || 1;
+              arr.push(num / den);
+            }
+            return arr;
+          };
+          for (let i = 0; i < gpsEntries; i++) {
+            const eOff = gpsIfdOffset + 2 + i * 12;
+            const tag = view.getUint16(eOff, le);
+            if (tag === 1) latRef = String.fromCharCode(bytes[eOff + 8]);
+            if (tag === 3) lonRef = String.fromCharCode(bytes[eOff + 8]);
+            if (tag === 2) latVals = readRationals(tiffStart + view.getUint32(eOff + 8, le));
+            if (tag === 4) lonVals = readRationals(tiffStart + view.getUint32(eOff + 8, le));
+          }
+          if (latVals && lonVals) {
+            let lat = latVals[0] + latVals[1] / 60 + latVals[2] / 3600;
+            let lon = lonVals[0] + lonVals[1] / 60 + lonVals[2] / 3600;
+            if (latRef === "S") lat = -lat;
+            if (lonRef === "W") lon = -lon;
+            if (Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0)) {
+              return { latitude: Number(lat.toFixed(7)), longitude: Number(lon.toFixed(7)) };
+            }
+          }
+        }
+      }
+      offset += 2 + segLen;
+    }
+  } catch {
+    // Ignore malformed EXIF
+  }
+  return null;
 }
 
 // =============================================================================
@@ -1269,6 +1355,20 @@ export async function executeErpAction(
 
   if (action === "startFieldTask") {
     const workDate = String(p.workDate || getLisbonDateStr());
+    const photoMatchStatus = String(p.photoMatchStatus || "valid").toLowerCase();
+    const photoVerificationNote = p.photoVerificationNote ? String(p.photoVerificationNote).trim() : null;
+    const allowOverride = Boolean(p.allowTestOverride) && ctx.appRole === "admin";
+    if (ctx.pendingMedia?.base64 && photoMatchStatus === "mismatch" && !allowOverride) {
+      return {
+        ok: false,
+        error: "PHOTO_TASK_MISMATCH",
+        photoMatchStatus,
+        message:
+          photoVerificationNote ||
+          "A foto enviada não corresponde à tarefa/frente de obra esperada. Por favor envia uma foto real da zona de trabalho antes de abrir a tarefa.",
+      };
+    }
+
     let obraId = String(p.obraId || "").trim();
     let obraZoneId = p.obraZoneId ? String(p.obraZoneId).trim() : null;
 
@@ -1300,7 +1400,7 @@ export async function executeErpAction(
     }
 
     const [obraRows, allocRows] = await Promise.all([
-      sb(`obras?select=id,obra_code,project_name,processes(drive_folder_id)&id=eq.${obraId}&limit=1`),
+      sb(`obras?select=id,obra_code,project_name,latitude,longitude,processes(drive_folder_id)&id=eq.${obraId}&limit=1`),
       sb(`obra_allocations?select=role&obra_id=eq.${obraId}&employee_id=eq.${ctx.employeeId}&limit=1`),
     ]);
     const obra = obraRows?.[0];
@@ -1308,6 +1408,36 @@ export async function executeErpAction(
     const isLeader = isTeamLeaderRole(allocRows?.[0]?.role, ctx);
     const activityName = String(p.activityName || zoneRow?.activity_name || "Execução em Obra").trim();
     const areaName = String(p.areaName || zoneRow?.area_name || "Zona Geral").trim();
+
+    // Check EXIF GPS if present in the uploaded photo (WhatsApp strips EXIF on compressed photos, but keeps it on Documents/PWA)
+    let exifGps: { latitude: number; longitude: number; distanceMeters: number | null; status: string } | null = null;
+    if (ctx.pendingMedia?.base64) {
+      const rawB64 = ctx.pendingMedia.base64.includes("base64,")
+        ? ctx.pendingMedia.base64.split("base64,")[1]
+        : ctx.pendingMedia.base64;
+      const coords = extractJpegExifGps(base64ToUint8Array(rawB64));
+      if (coords) {
+        const hasObraGps = obra?.latitude != null && obra?.longitude != null;
+        const dist = hasObraGps
+          ? haversineMeters(coords.latitude, coords.longitude, Number(obra.latitude), Number(obra.longitude))
+          : null;
+        exifGps = {
+          ...coords,
+          distanceMeters: dist,
+          status: dist === null ? "obra_sem_gps" : dist <= 250 ? "valido" : "fora_do_raio",
+        };
+      }
+    }
+
+    const mergedNotes = [
+      p.notes || null,
+      photoVerificationNote ? `[QA Visual: ${photoMatchStatus} — ${photoVerificationNote}]` : null,
+      exifGps
+        ? `[GPS EXIF: ${exifGps.status}${exifGps.distanceMeters !== null ? ` (${exifGps.distanceMeters}m)` : ""}]`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" | ");
 
     // Create field_work_logs row
     const createdRows = await sb("field_work_logs", {
@@ -1324,7 +1454,7 @@ export async function executeErpAction(
           started_at: new Date().toISOString(),
           status: "em_curso",
           progress_pct: Number(zoneRow?.progress_pct || 0),
-          notes: p.notes || null,
+          notes: mergedNotes || null,
         },
       ],
     });
@@ -1368,13 +1498,32 @@ export async function executeErpAction(
       activityName,
       isTeamLeader: isLeader,
       photoRole: isLeader ? "team_leader_primary" : "crew_cross_reference",
+      photoMatchStatus,
       photoArchived: Boolean(photoDoc),
       photoDriveUrl: photoDoc?.driveUrl || null,
+      exifGps,
+      gpsCheckTip: exifGps
+        ? null
+        : "WhatsApp remove o GPS EXIF das fotos comprimidas; se quiseres confirmar a localização GPS na obra, partilha a tua Localização (📎 → Localização → Enviar localização atual).",
     };
   }
 
   if (action === "finishFieldTask") {
     const workDate = String(p.workDate || getLisbonDateStr());
+    const photoMatchStatus = String(p.photoMatchStatus || "valid").toLowerCase();
+    const photoVerificationNote = p.photoVerificationNote ? String(p.photoVerificationNote).trim() : null;
+    const allowOverride = Boolean(p.allowTestOverride) && ctx.appRole === "admin";
+    if (ctx.pendingMedia?.base64 && photoMatchStatus === "mismatch" && !allowOverride) {
+      return {
+        ok: false,
+        error: "PHOTO_TASK_MISMATCH",
+        photoMatchStatus,
+        message:
+          photoVerificationNote ||
+          "A foto final enviada não corresponde à tarefa/frente de obra esperada. Por favor envia uma foto real do trabalho executado para eu fechar a tarefa.",
+      };
+    }
+
     if (!ctx.employeeId) {
       return { ok: false, error: "MISSING_EMPLOYEE_ID", message: "Não consegui identificar a tua ficha de colaborador." };
     }
@@ -1408,7 +1557,7 @@ export async function executeErpAction(
     }
 
     const [obraRows, allocRows, zoneRows] = await Promise.all([
-      sb(`obras?select=id,obra_code,project_name,processes(drive_folder_id)&id=eq.${obraId}&limit=1`),
+      sb(`obras?select=id,obra_code,project_name,latitude,longitude,processes(drive_folder_id)&id=eq.${obraId}&limit=1`),
       sb(`obra_allocations?select=role&obra_id=eq.${obraId}&employee_id=eq.${ctx.employeeId}&limit=1`),
       obraZoneId ? sb(`obra_zones?select=*&id=eq.${obraZoneId}&limit=1`) : Promise.resolve([]),
     ]);
@@ -1430,6 +1579,36 @@ export async function executeErpAction(
     const qtyProduced = p.qtyProduced !== undefined && p.qtyProduced !== null ? Number(p.qtyProduced) : 0;
     const explicitPct = p.progressPct !== undefined && p.progressPct !== null ? Number(p.progressPct) : null;
 
+    // Check EXIF GPS if present in the uploaded photo
+    let exifGps: { latitude: number; longitude: number; distanceMeters: number | null; status: string } | null = null;
+    if (ctx.pendingMedia?.base64) {
+      const rawB64 = ctx.pendingMedia.base64.includes("base64,")
+        ? ctx.pendingMedia.base64.split("base64,")[1]
+        : ctx.pendingMedia.base64;
+      const coords = extractJpegExifGps(base64ToUint8Array(rawB64));
+      if (coords) {
+        const hasObraGps = obra?.latitude != null && obra?.longitude != null;
+        const dist = hasObraGps
+          ? haversineMeters(coords.latitude, coords.longitude, Number(obra.latitude), Number(obra.longitude))
+          : null;
+        exifGps = {
+          ...coords,
+          distanceMeters: dist,
+          status: dist === null ? "obra_sem_gps" : dist <= 250 ? "valido" : "fora_do_raio",
+        };
+      }
+    }
+
+    const finishNotes = [
+      p.notes || null,
+      photoVerificationNote ? `[QA Final: ${photoMatchStatus} — ${photoVerificationNote}]` : null,
+      exifGps
+        ? `[GPS Final EXIF: ${exifGps.status}${exifGps.distanceMeters !== null ? ` (${exifGps.distanceMeters}m)` : ""}]`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" | ");
+
     if (!workLog) {
       const created = await sb("field_work_logs", {
         method: "POST",
@@ -1445,11 +1624,11 @@ export async function executeErpAction(
             started_at: now.toISOString(),
             finished_at: now.toISOString(),
             duration_hours: durationHours || 8,
-            status: "concluido",
+            status: "concluida",
             qty_produced: qtyProduced,
             progress_pct: explicitPct ?? Number(zoneRow?.progress_pct || 0),
             materials_notes: p.materialsNotes || null,
-            notes: p.notes || null,
+            notes: finishNotes || null,
           },
         ],
       });
@@ -1461,11 +1640,11 @@ export async function executeErpAction(
         body: {
           finished_at: now.toISOString(),
           duration_hours: durationHours || workLog.duration_hours || 0,
-          status: "concluido",
+          status: "concluida",
           qty_produced: qtyProduced || workLog.qty_produced || 0,
           progress_pct: explicitPct ?? workLog.progress_pct ?? 0,
           materials_notes: p.materialsNotes || workLog.materials_notes || null,
-          notes: p.notes ? [workLog.notes, p.notes].filter(Boolean).join(" | ") : workLog.notes,
+          notes: finishNotes ? [workLog.notes, finishNotes].filter(Boolean).join(" | ") : workLog.notes,
         },
       });
       workLog = patched?.[0] || workLog;
@@ -1575,12 +1754,117 @@ export async function executeErpAction(
       qtyProduced,
       isTeamLeader: isLeader,
       photoRole: isLeader ? "team_leader_primary" : "crew_cross_reference",
+      photoMatchStatus,
       photoArchived: Boolean(photoDoc),
       photoDriveUrl: photoDoc?.driveUrl || null,
+      exifGps,
       zoneUpdated: updatedZone
         ? { executed_qty: updatedZone.executed_qty, progress_pct: updatedZone.progress_pct }
         : null,
       dailyReportUpdated,
+    };
+  }
+
+  if (action === "verifySiteLocation") {
+    const lat = Number(p.latitude);
+    const lng = Number(p.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return { ok: false, error: "INVALID_COORDINATES", message: "Coordenadas GPS inválidas." };
+    }
+    if (!ctx.employeeId) {
+      return { ok: false, error: "MISSING_EMPLOYEE_ID", message: "Não consegui identificar a tua ficha de colaborador." };
+    }
+
+    let obraId = String(p.obraId || "").trim();
+    if (!obraId && p.obraCode) {
+      const oRows = await sb(`obras?select=id&obra_code=eq.${encodeURIComponent(p.obraCode)}&limit=1`);
+      obraId = oRows?.[0]?.id || "";
+    }
+    if (!obraId) {
+      const workDate = getLisbonDateStr();
+      const allocs = await sb(
+        `obra_allocations?select=obra_id,start_date,end_date,obras(status)&employee_id=eq.${ctx.employeeId}&limit=10`,
+      );
+      const active = (allocs || []).find(
+        (a: any) =>
+          a.obras &&
+          a.obras.status !== "concluida" &&
+          a.obras.status !== "cancelada" &&
+          (!a.start_date || a.start_date <= workDate) &&
+          (!a.end_date || a.end_date >= workDate),
+      );
+      if (active) obraId = active.obra_id;
+    }
+
+    let obra: any = null;
+    if (obraId) {
+      const oRows = await sb(`obras?select=id,obra_code,project_name,latitude,longitude,address,city&id=eq.${obraId}&limit=1`);
+      obra = oRows?.[0] || null;
+    }
+
+    const hasObraGps = obra && obra.latitude != null && obra.longitude != null;
+    const distanceMeters = hasObraGps
+      ? haversineMeters(lat, lng, Number(obra.latitude), Number(obra.longitude))
+      : null;
+    const RADIUS_METERS = 250;
+    const gpsStatus = !obra
+      ? "remoto_sede"
+      : distanceMeters === null
+        ? "obra_sem_gps"
+        : distanceMeters <= RADIUS_METERS
+          ? "valido"
+          : "fora_do_raio";
+    const isFlagged = gpsStatus === "fora_do_raio";
+
+    // Auto-detect entrada vs saida if not explicitly supplied
+    let eventType: "entrada" | "saida" = p.eventType === "saida" ? "saida" : "entrada";
+    if (!p.eventType) {
+      const todayStart = `${getLisbonDateStr()}T00:00:00Z`;
+      const prev = await sb(
+        `attendance_punches?select=event_type&employee_id=eq.${ctx.employeeId}&recorded_at=gte.${encodeURIComponent(todayStart)}&order=recorded_at.desc&limit=1`,
+      );
+      if (prev?.[0]?.event_type === "entrada") eventType = "saida";
+    }
+
+    const punched = await sb("attendance_punches", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [
+        {
+          employee_id: ctx.employeeId,
+          obra_id: obra?.id || null,
+          is_hq_or_remote: !obra,
+          event_type: eventType,
+          latitude: Number(lat.toFixed(7)),
+          longitude: Number(lng.toFixed(7)),
+          distance_meters: distanceMeters,
+          gps_status: gpsStatus,
+          is_flagged: isFlagged,
+          daily_allocation: obra ? `${obra.obra_code} — ${obra.project_name}` : "Sede / Remoto",
+          recorded_at: new Date().toISOString(),
+        },
+      ],
+    });
+
+    return {
+      ok: true,
+      action,
+      punchId: punched?.[0]?.id,
+      eventType,
+      obraCode: obra?.obra_code || null,
+      projectName: obra?.project_name || null,
+      distanceMeters,
+      allowedRadiusMeters: RADIUS_METERS,
+      gpsStatus,
+      isFlagged,
+      message:
+        gpsStatus === "valido"
+          ? `Localização confirmada a ${distanceMeters} m da obra ${obra.obra_code} (${eventType} registada).`
+          : gpsStatus === "fora_do_raio"
+            ? `Atenção: estás a ${distanceMeters} m da obra ${obra.obra_code} (limite ${RADIUS_METERS} m). Registo assinalado para verificação.`
+            : gpsStatus === "obra_sem_gps"
+              ? `Localização registada (${lat.toFixed(5)}, ${lng.toFixed(5)}), mas a obra ${obra.obra_code} ainda não tem coordenadas GPS preenchidas no ERP.`
+              : `Ponto de ${eventType} registado (Sede / Remoto).`,
     };
   }
 
@@ -2491,23 +2775,30 @@ export function buildGeminiTools(ctx: ErpCallerContext) {
     {
       type: "function",
       name: "startFieldTask",
-      description: "Open/start a daily jobsite task in field_work_logs and automatically archive any attached WhatsApp initial photo (photo_before) to Google Drive Vault. Works for both Team Leaders (primary log) and crew members (cross-reference photo).",
+      description: "Open/start a daily jobsite task in field_work_logs and automatically archive any attached WhatsApp initial photo (photo_before) to Google Drive Vault (also extracts EXIF GPS if present). ALWAYS evaluate photoMatchStatus visually first!",
       parameters: {
         type: "object",
         properties: {
           obraId: { type: "string", description: "Obra UUID (optional if employee has a single active allocation)" },
-          obraCode: { type: "string", description: "Optional Obra code (e.g. OB-2601)" },
+          obraCode: { type: "string", description: "Optional Obra code (e.g. OBRA-26453)" },
           obraZoneId: { type: "string", description: "Optional obra_zones UUID from getDailyForemanBriefing" },
-          areaName: { type: "string", description: "Zone/area name (e.g. 'Muro Norte', 'Cave Piso -2')" },
-          activityName: { type: "string", description: "Activity name (e.g. 'Aplicação Krystaline K1')" },
-          notes: { type: "string", description: "Optional start notes or visual QA observations" },
+          areaName: { type: "string", description: "Zone/area name (e.g. 'Muro Norte', 'Zona Única')" },
+          activityName: { type: "string", description: "Activity name (e.g. 'Reparação de Fissuras')" },
+          photoMatchStatus: {
+            type: "string",
+            enum: ["valid", "mismatch", "unclear"],
+            description: "Visual QA check: 'valid' if photo genuinely shows the concrete/jobsite task surface, 'mismatch' if unrelated (e.g. laptop, office, car, selfie), 'unclear' if too blurry/dark.",
+          },
+          photoVerificationNote: { type: "string", description: "Short technical visual observation of the photo (what is visible, substrate condition, or why it mismatches)." },
+          allowTestOverride: { type: "boolean", description: "Admin ONLY: set true ONLY if an Admin explicitly says this is a test photo override." },
+          notes: { type: "string", description: "Optional start notes" },
         },
       },
     },
     {
       type: "function",
       name: "finishFieldTask",
-      description: "Close/finish today's open jobsite task in field_work_logs, archive any attached final photo (photo_after) to Google Drive Vault, and (for Team Leaders) update obra_zones executed_qty/progress_pct and the Diário de Obra (daily_site_reports).",
+      description: "Close/finish today's open jobsite task in field_work_logs (status='concluida'), archive any attached final photo (photo_after) to Google Drive Vault, and (for Team Leaders) update obra_zones executed_qty/progress_pct and the Diário de Obra (daily_site_reports). ALWAYS evaluate photoMatchStatus visually first!",
       parameters: {
         type: "object",
         properties: {
@@ -2519,10 +2810,33 @@ export function buildGeminiTools(ctx: ErpCallerContext) {
           progressPct: { type: "number", description: "Optional updated total zone completion percentage (0-100)" },
           durationHours: { type: "number", description: "Optional hours worked (auto-calculated from start time minus 1h lunch if omitted)" },
           materialsNotes: { type: "string", description: "Materials/products consumed today" },
+          photoMatchStatus: {
+            type: "string",
+            enum: ["valid", "mismatch", "unclear"],
+            description: "Visual QA check: 'valid' if photo genuinely shows the completed concrete/jobsite work, 'mismatch' if unrelated, 'unclear' if too blurry/dark.",
+          },
+          photoVerificationNote: { type: "string", description: "Short technical visual observation of the completed work or mismatch reason." },
+          allowTestOverride: { type: "boolean", description: "Admin ONLY: set true ONLY if an Admin explicitly says this is a test photo override." },
           notes: { type: "string", description: "End-of-day completion notes" },
           occurrences: { type: "string", description: "Any site occurrences or extra work notes for the Diário de Obra" },
           stoppageReason: { type: "string", description: "Reason for any work stoppage (e.g. chuva, falta de frente)" },
         },
+      },
+    },
+    {
+      type: "function",
+      name: "verifySiteLocation",
+      description: "Verify an employee's GPS coordinates (e.g. from a WhatsApp Location Pin) against their allocated Obra's coordinates (250m radius) and record an attendance punch (entrada/saida) in attendance_punches.",
+      parameters: {
+        type: "object",
+        properties: {
+          latitude: { type: "number", description: "GPS latitude" },
+          longitude: { type: "number", description: "GPS longitude" },
+          obraId: { type: "string", description: "Optional Obra UUID" },
+          obraCode: { type: "string", description: "Optional Obra code" },
+          eventType: { type: "string", enum: ["entrada", "saida"], description: "Optional punch type (auto-detected if omitted)" },
+        },
+        required: ["latitude", "longitude"],
       },
     },
     {

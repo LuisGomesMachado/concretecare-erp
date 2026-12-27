@@ -216,12 +216,17 @@ async function handleIncomingMessage(msg: any, phoneNumberId: string) {
       return;
     }
     media = { ...dl, fileName: msg.document?.filename || "documento.pdf" };
+  } else if (msgType === "location") {
+    const lat = msg.location?.latitude;
+    const lng = msg.location?.longitude;
+    const locName = [msg.location?.name, msg.location?.address].filter(Boolean).join(" — ");
+    text = `[LOCALIZAÇÃO GPS WHATSAPP] latitude=${lat}, longitude=${lng}${locName ? ` (${locName})` : ""}. Verifica a minha distância à obra com verifySiteLocation e regista o ponto GPS.`;
   } else {
     await sendWhatsAppText(
       phoneNumberId,
       accessToken,
       from,
-      "Ainda só processo texto, notas de voz, fotos e documentos PDF.",
+      "Ainda só processo texto, notas de voz, fotos, documentos PDF e localização GPS.",
     );
     return;
   }
