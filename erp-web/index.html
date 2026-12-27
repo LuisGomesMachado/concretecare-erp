@@ -1994,62 +1994,155 @@
     </form>
   </dialog>
 
-  <!-- MODAL: COMMERCIAL PROPOSAL BUILDER (PROPOSTAS) -->
+  <!-- MODAL: COMMERCIAL PROPOSAL BUILDER (PROPOSTAS — 1-TO-1 GAS LAYOUT) -->
   <dialog id="dlg-proposal-builder" class="modal modal-fullscreen" closedby="any">
     <form id="form-proposal-builder" method="dialog">
-      <header class="modal-head">
+      <header class="modal-head" style="background:#fff;border-bottom:2px solid #e2e8f0;border-left:5px solid #16a34a;padding:14px 24px;">
         <div>
-          <h3><span class="material-symbols-outlined" style="color:#15803d;">description</span> <span id="pb-title">Nova Proposta Comercial</span></h3>
-          <p id="pb-sub" class="muted" style="margin:2px 0 0;font-size:12px;"></p>
+          <h3 style="margin:0;color:#1e293b;font-size:1.2rem;font-weight:800;" id="pb-title">Nova Proposta Comercial</h3>
+          <p id="pb-sub" class="muted" style="margin:3px 0 0;font-size:12.5px;">Orçamento Base: <strong id="pb-base-quote-code" style="color:#0056b3;">—</strong></p>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <button type="button" id="btn-pb-popout" class="btn-secondary" style="font-size:12px;padding:5px 10px;display:inline-flex;align-items:center;gap:4px;" title="Abrir esta proposta numa nova janela para comparar lado a lado">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="pb-badge-status" style="display:inline-block;padding:5px 12px;background:#e9ecef;color:#334155;border-radius:15px;font-size:11.5px;font-weight:800;">Rascunho</span>
+          <button type="button" id="btn-pb-popout" class="btn-secondary" style="font-size:12px;padding:6px 10px;display:inline-flex;align-items:center;gap:4px;" title="Abrir esta proposta numa nova janela para comparar lado a lado">
             <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span> Nova Janela
           </button>
           <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
         </div>
       </header>
-      <div class="modal-body">
+
+      <div class="modal-body" style="background:#f8fafc;gap:16px;padding:18px 24px;">
         <input id="pb-id" type="hidden">
         <input id="pb-process-id" type="hidden">
-        <div class="grid-4">
-          <label>Código PC *<input id="pb-code" type="text" placeholder="PC-26701" required></label>
-          <label>Nome da Proposta *<input id="pb-name" type="text" placeholder="Proposta Impermeabilização" required></label>
-          <label>Cliente<select id="pb-client"></select></label>
-          <label>Importar de Orçamento<select id="pb-quote"><option value="">— Manual / Sem Orçamento —</option></select></label>
-        </div>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
-          <h4 class="dlg-subhead" style="margin:0;border:0;padding:0;">Artigos da Proposta Comercial</h4>
-          <button type="button" id="btn-pb-add-line" class="btn-primary" style="font-size:12px;padding:5px 10px;">+ Adicionar Linha</button>
-        </div>
-
-        <div class="table-wrapper" style="max-height:250px;">
-          <table class="data-table">
-            <thead><tr><th>Atividade / Artigo</th><th>Elemento</th><th>Un</th><th>Qtd</th><th>PVP Unit (€)</th><th>Total (€)</th><th></th></tr></thead>
-            <tbody id="pb-lines-tbody"></tbody>
-          </table>
-        </div>
-
-        <div class="grid-4" style="align-items:end;">
-          <label>Desconto (%)<input id="pb-disc" type="number" step="0.1" min="0" max="100" value="0"></label>
-          <label>Transporte / Logística (€)<input id="pb-ship" type="number" step="0.01" min="0" value="0"></label>
-          <label style="flex-direction:row;align-items:center;gap:6px;padding-bottom:8px;cursor:pointer;">
-            <input id="pb-vmo" type="checkbox" checked> Aplicar VMO (€1.800)
+        <!-- CARD 1: DADOS COMERCIAIS -->
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:16px 18px;">
+          <h4 style="margin:0 0 12px;color:#15803d;font-size:14px;font-weight:800;display:flex;align-items:center;gap:6px;">
+            <span class="material-symbols-outlined" style="font-size:18px;">payments</span> Dados Comerciais
+          </h4>
+          <div class="pb-comm-grid">
+            <label class="field">
+              <span>Nome / Identificação (Opcional)</span>
+              <input id="pb-name" type="text" placeholder="Ex: PE Edifício Central" required>
+            </label>
+            <label class="field">
+              <span>Cliente Final</span>
+              <select id="pb-client"></select>
+            </label>
+            <label class="field">
+              <span>Contacto / A/C</span>
+              <select id="pb-contact"><option value="">-- Selecione Contacto --</option></select>
+            </label>
+            <label class="field">
+              <span>Tempo (TEO)</span>
+              <div id="pb-teo-pill" style="height:38px;display:flex;align-items:center;justify-content:center;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:6px;font-weight:800;color:#0284c7;font-size:13.5px;">0 Dias</div>
+            </label>
+          </div>
+          <div class="grid-4" style="margin-top:10px;">
+            <label class="field"><span>Código PC *</span><input id="pb-code" type="text" placeholder="PC-26701" required></label>
+            <label class="field"><span>Orçamento Base</span><select id="pb-quote"><option value="">— Manual / Sem Orçamento —</option></select></label>
+            <label class="field"><span>Validade (Data)</span><input id="pb-valid" type="date"></label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <label class="field"><span>Desconto (%)</span><input id="pb-disc" type="number" step="0.1" min="0" max="100" value="0"></label>
+              <label class="field"><span>Transporte (€)</span><input id="pb-ship" type="number" step="0.01" min="0" value="0"></label>
+            </div>
+          </div>
+          <label class="field" style="margin-top:10px;">
+            <span>Observações Comerciais (Visível no PDF)</span>
+            <textarea id="pb-notes" rows="2" placeholder="Condições de pagamento, prazos de validade, etc..."></textarea>
           </label>
-          <div style="text-align:right;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 12px;">
-            <span class="muted" style="font-size:11px;font-weight:700;">TOTAL PROPOSTA (s/ IVA)</span>
-            <div id="pb-tot-final" style="font-size:1.25rem;font-weight:900;color:#15803d;">0,00 €</div>
+        </div>
+
+        <!-- CARD 2: PAINEL DE REVISÃO FINANCEIRA (EXCLUSIVO GESTÃO) -->
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:16px 18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+            <h4 style="margin:0;color:#0056b3;font-size:14px;font-weight:800;display:flex;align-items:center;gap:6px;">
+              <span class="material-symbols-outlined" style="font-size:18px;">monitoring</span> Painel de Revisão Financeira (Exclusivo Gestão)
+            </h4>
+            <button type="button" id="btn-pb-add-line" class="btn-secondary" style="font-size:12px;padding:4px 10px;">+ Adicionar Linha Manual</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="qb-lines-table">
+              <thead>
+                <tr>
+                  <th style="min-width:190px;text-align:left;">Atividade</th>
+                  <th style="width:46px;">Un</th>
+                  <th style="width:58px;">Qtd</th>
+                  <th style="width:68px;">Tempo (d)</th>
+                  <th style="width:82px;">CD Unit Base</th>
+                  <th style="width:84px;color:#0056b3;">VD Unit Base</th>
+                  <th style="width:52px;">FERC</th>
+                  <th style="width:76px;">CD UNIT</th>
+                  <th style="width:76px;">VD UNIT</th>
+                  <th style="width:70px;color:#0056b3;">Ajuste %</th>
+                  <th style="width:86px;color:#0056b3;">VD Unit Prop</th>
+                  <th style="width:68px;">Dif. €</th>
+                  <th style="width:60px;">Dif. %</th>
+                  <th style="width:78px;">CD</th>
+                  <th style="width:84px;color:#0056b3;">VD PROP</th>
+                  <th style="width:88px;color:#15803d;">Margem €</th>
+                  <th style="width:32px;"></th>
+                </tr>
+              </thead>
+              <tbody id="pb-lines-tbody"></tbody>
+            </table>
+          </div>
+          <div style="margin-top:12px;background:#f1f5f9;border-radius:6px;padding:10px 14px;">
+            <div style="font-size:11.5px;font-weight:700;color:#475569;margin-bottom:2px;">Custo Total Produção</div>
+            <strong id="pb-prod-cost" style="font-size:14px;color:#1e293b;">0.00 €</strong>
           </div>
         </div>
 
-        <div class="grid-2">
-          <label>Condições de Pagamento<select id="pb-pay-sel"><option value="">— Selecionar Condição —</option></select></label>
-          <label>Validade (Data)<input id="pb-valid" type="date"></label>
+        <!-- CARD 3: 2-COLUMN X-RAY (CUSTOS DIRETOS BOM | CUSTOS INDIRETOS & ESTRUTURAIS) -->
+        <div class="pb-xray-grid">
+          <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;">
+            <h4 style="margin:0 0 10px;font-size:13.5px;font-weight:800;color:#1e293b;border-bottom:1px solid #e2e8f0;padding-bottom:6px;">Custos Diretos (BOM)</h4>
+            <div id="pb-xray-direct" style="flex:1;font-size:12px;color:#334155;"></div>
+            <div style="margin-top:10px;padding-top:8px;border-top:1px solid #e2e8f0;text-align:right;font-weight:800;font-size:13px;">
+              Total Diretos: <span id="pb-xray-direct-tot" style="color:#15803d;">0.00 €</span>
+            </div>
+          </div>
+
+          <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;">
+            <h4 style="margin:0 0 10px;font-size:13.5px;font-weight:800;color:#1e293b;border-bottom:1px solid #e2e8f0;padding-bottom:6px;">Custos Indiretos &amp; Estruturais</h4>
+            <div style="flex:1;font-size:12px;color:#334155;display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;justify-content:space-between;"><span>Logística &amp; Deslocações</span><strong id="pb-xray-log">0.00 €</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>Transporte / Shipment</span><strong id="pb-xray-ship">0.00 €</strong></div>
+              <div style="display:flex;justify-content:space-between;color:#94a3b8;"><span>Custos Financeiros (Futuro)</span><span>0.00 €</span></div>
+              <div style="display:flex;justify-content:space-between;color:#94a3b8;"><span>Custos de Sede (Futuro)</span><span>0.00 €</span></div>
+            </div>
+            <div style="margin-top:10px;padding-top:8px;border-top:1px solid #e2e8f0;text-align:right;font-weight:800;font-size:13px;">
+              Total Indiretos: <span id="pb-xray-ind-tot" style="color:#dc2626;">0.00 €</span>
+            </div>
+          </div>
         </div>
-        <label>Cláusula de Pagamento (texto na proposta)<textarea id="pb-pay-text" rows="2"></textarea></label>
+
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:11px 16px;text-align:right;font-weight:800;font-size:13.5px;color:#0056b3;">
+          Custo Total de Execução (X-Ray): <span id="pb-xray-grand-tot">0.00 €</span>
+        </div>
+
+        <!-- CARD 4: VMO + MARGEM BRUTA GLOBAL + PVP FINAL PROPOSTA -->
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:16px 20px;text-align:right;">
+          <label style="display:inline-flex;flex-direction:row;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:700;color:#1e293b;">
+            <input id="pb-vmo" type="checkbox" checked> Aplicar Valor Mínimo de Obra (1.800€)
+          </label>
+          <div style="margin-top:8px;font-size:14px;color:#475569;">
+            Margem Bruta Global: <strong id="pb-global-margin" style="color:#15803d;">0.00 %</strong>
+          </div>
+          <div style="margin-top:4px;font-size:22px;font-weight:900;color:#0056b3;">
+            PVP Final Proposta: <span id="pb-tot-final">0,00 €</span>
+          </div>
+        </div>
+
+        <!-- CARD 5: CONDIÇÕES DE PAGAMENTO (3-COLUMN CHECKBOX GRID) -->
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:16px 18px;">
+          <h4 style="margin:0 0 12px;font-size:13.5px;font-weight:800;color:#1e293b;">Condições de Pagamento</h4>
+          <div id="pb-pay-grid" class="pb-pay-grid"></div>
+          <textarea id="pb-pay-text" rows="2" style="margin-top:10px;width:100%;" placeholder="Texto das cláusulas de pagamento selecionadas (editável)..."></textarea>
+        </div>
       </div>
-      <footer class="modal-foot" style="justify-content:space-between;flex-wrap:wrap;">
+
+      <footer class="modal-foot" style="justify-content:space-between;flex-wrap:wrap;background:#f8fafc;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button>
           <select id="pb-tpl-sel" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;" title="Template Google Docs">
@@ -2058,7 +2151,7 @@
             <option value="TEMPLATE_DOC_Restore">Restore</option>
             <option value="TEMPLATE_DOC_Seal">Seal</option>
           </select>
-          <button type="button" id="btn-pb-drive-pdf" class="btn-dark" style="font-size:12px;">📄 Gerar PDF (Drive)</button>
+          <button type="button" id="btn-pb-drive-pdf" class="btn-primary" style="background:#0ea5e9;border-color:#0ea5e9;font-size:12px;">📄 Gerar PDF (Visualizar)</button>
           <button type="button" id="btn-pb-preview" class="btn-secondary" style="font-size:12px;">🖨️ Pré-visualizar</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">

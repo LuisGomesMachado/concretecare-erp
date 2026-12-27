@@ -16,6 +16,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     indirectTypes: [],
     checklistQuestions: [],
     clients: [],
+    contacts: [],
     paymentTerms: [],
     qbLines: [],
     qbIndirects: [],
@@ -29,12 +30,14 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     qbDirtyAfterSave: false,
     qbHasSavedOnce: false,
     pbLines: [],
+    pbQuoteMeta: null,
+    pbSelectedPayCodes: new Set(),
     loaded: false
   };
 
   async function ensureCatalogLoaded() {
     if (b.loaded) return;
-    const [wtRes, actRes, recRes, resRes, elRes, indRes, chkRes, clRes, ptRes] = await Promise.all([
+    const [wtRes, actRes, recRes, resRes, elRes, indRes, chkRes, clRes, cntRes, ptRes] = await Promise.all([
       supabase.from("work_types").select("id,code,name").eq("is_active", true).order("sort_order"),
       supabase.from("activities").select("id,activity_code,work_type_id,name,unit,cost_direct_total,pvp_base").eq("is_active", true).order("activity_code"),
       supabase.from("activity_recipes").select("activity_id,resource_id,qty_per_unit,resources(id,name,unit,unit_cost,category)").limit(2500),
@@ -43,6 +46,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       supabase.from("indirect_cost_types").select("id,code,name,unit,unit_cost,calc_type").eq("is_active", true).order("name"),
       supabase.from("checklist_questions").select("id,question_text,answer_type,phase,work_type_id,sort_order").eq("is_active", true).order("sort_order"),
       supabase.from("clients").select("id,name,nif,city").order("name"),
+      supabase.from("contacts").select("id,client_id,full_name,job_role").order("full_name"),
       supabase.from("payment_terms").select("id,code,short_label,long_clause_text").order("code")
     ]);
     b.workTypes = wtRes.data || [];
@@ -53,6 +57,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     b.indirectTypes = indRes.data || [];
     b.checklistQuestions = chkRes.data || [];
     b.clients = clRes.data || [];
+    b.contacts = cntRes.data || [];
     b.paymentTerms = ptRes.data || [];
     b.loaded = true;
   }
@@ -967,42 +972,228 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
   });
 
   // =========================================================================
-  // 2. COMMERCIAL PROPOSAL BUILDER (PROPOSTAS)
+  // 2. COMMERCIAL PROPOSAL BUILDER (PROPOSTAS — 1-TO-1 GAS LAYOUT)
   // =========================================================================
+  function fillPbContactSelect(clientId, selectedContactId = "") {
+    const el = $("pb-contact");
+    if (!el) return;
+    const list = clientId ? b.contacts.filter((c) => c.client_id === clientId) : b.contacts;
+    el.innerHTML = `<option value="">-- Selecione Contacto --</option>` +
+      list.map((c) => `<option value="${c.id}">${esc(c.full_name)}${c.job_role ? ` (${esc(c.job_role)})` : ""}</option>`).join("");
+    el.value = selectedContactId || (list[0]?.id || "");
+  }
+
+  function renderPbPaymentCheckboxes() {
+    const grid = $("pb-pay-grid");
+    if (!grid) return;
+    grid.innerHTML = b.paymentTerms.map((pt) => {
+      const checked = b.pbSelectedPayCodes.has(pt.code) ? "checked" : "";
+      return `<label><input type="checkbox" class="pb-pay-cb" value="${esc(pt.code)}" ${checked}> ${esc(pt.short_label)}</label>`;
+    }).join("") || `<span class="muted">Sem condições de pagamento configuradas.</span>`;
+  }
+
+  function computePbLineMetrics(ln) {
+    const qty = Number(ln.quantity || 0);
+    const ferc = Number(ln.ferc_factor || 1);
+    const cdUnitBase = Number(ln.cd_unit_base || 0);
+    const vdUnitBase = Number(ln.vd_unit_base != null ? ln.vd_unit_base : (ln.unit_pvp || 0));
+    const cdUnit = cdUnitBase * ferc;
+    const vdUnit = vdUnitBase * ferc;
+    const ajustePct = Number(ln.ajuste_pct || 0);
+    const vdUnitProp = ln._manualPvp ? Number(ln.unit_pvp || 0) : Number((vdUnit * (1 + ajustePct / 100)).toFixed(2));
+    const difUnit = vdUnitProp - vdUnit;
+    const difPct = vdUnit > 0 ? ((difUnit / vdUnit) * 100) : 0;
+    const cdTotal = qty * cdUnit;
+    const vdProp = qty * vdUnitProp;
+    const marginEur = vdProp - cdTotal;
+    const teamSize = Math.max(1, Number(b.pbQuoteMeta?.team_size || 1));
+    const hours = Number(ln.estimated_hours || 0);
+    const days = hours > 0 ? (hours / teamSize / 8) : 0;
+    return { qty, ferc, cdUnitBase, vdUnitBase, cdUnit, vdUnit, ajustePct, vdUnitProp, difUnit, difPct, cdTotal, vdProp, marginEur, days };
+  }
+
   function calcPbTotals() {
-    const subtotal = b.pbLines.reduce((s, l) => s + Number(l.quantity || 0) * Number(l.unit_pvp || 0), 0);
+    let subtotal = 0, totalDirect = 0;
+    const matMap = new Map(), moMap = new Map();
+    const savedBoms = Array.isArray(b.pbQuoteMeta?.logistics_json?.lineBoms) ? b.pbQuoteMeta.logistics_json.lineBoms : [];
+
+    b.pbLines.forEach((ln, idx) => {
+      const m = computePbLineMetrics(ln);
+      subtotal += m.vdProp;
+      totalDirect += m.cdTotal;
+
+      const tr = document.querySelector(`#pb-lines-tbody tr[data-pb-idx="${idx}"]`);
+      if (tr) {
+        const set = (k, txt, color) => {
+          const el = tr.querySelector(`[data-pb-cell="${k}"]`);
+          if (el) { el.textContent = txt; if (color) el.style.color = color; }
+        };
+        set("vdUnitProp", `€ ${m.vdUnitProp.toFixed(2)}`);
+        set("difUnit", `€ ${m.difUnit.toFixed(2)}`);
+        set("difPct", `${m.difPct.toFixed(2)}%`);
+        set("cdTotal", `€ ${m.cdTotal.toFixed(2)}`);
+        set("vdProp", `€ ${m.vdProp.toFixed(2)}`);
+        set("marginEur", `${m.marginEur >= 0 ? "+ " : ""}€ ${m.marginEur.toFixed(2)}`, m.marginEur >= 0 ? "#15803d" : "#dc2626");
+      }
+
+      const bomItems = Array.isArray(ln.bomItems) ? ln.bomItems : (Array.isArray(savedBoms[idx]) ? savedBoms[idx] : buildDefaultBomForActivity(ln.activity_id));
+      for (const it of bomItems) {
+        const totQty = m.qty * Number(it.qty_per_unit || 0) * m.ferc;
+        const totCost = totQty * Number(it.unit_cost || 0);
+        const map = it.type === "mo" ? moMap : matMap;
+        const key = `${it.name}|${it.unit || ""}`;
+        const cur = map.get(key) || { name: it.name, unit: it.unit || (it.type === "mo" ? "h" : "un"), qty: 0, cost: 0 };
+        cur.qty += totQty;
+        cur.cost += totCost;
+        map.set(key, cur);
+      }
+    });
+
     const discPct = Number($("pb-disc")?.value || 0);
     const ship = Number($("pb-ship")?.value || 0);
+    const indItems = Array.isArray(b.pbQuoteMeta?.logistics_json?.custosIndiretos) ? b.pbQuoteMeta.logistics_json.custosIndiretos : [];
+    const logCost = indItems.reduce((s, c) => s + Number(c.qtd || 0) * Number(c.precoUnit ?? c.preco ?? c.unit_cost ?? 0), 0);
+    const totalIndirect = logCost + ship;
+    const totalXRay = totalDirect + totalIndirect;
+
     const afterDisc = subtotal * (1 - discPct / 100) + ship;
     const useVmo = Boolean($("pb-vmo")?.checked);
     const vmo = useVmo && afterDisc > 0 && afterDisc < 1800 ? Number((1800 - afterDisc).toFixed(2)) : 0;
     const total = Number((afterDisc + vmo).toFixed(2));
+    const globalMarginPct = total > 0 ? ((total - totalXRay) / total) * 100 : 0;
+
+    if ($("pb-prod-cost")) $("pb-prod-cost").textContent = `${totalDirect.toFixed(2)} €`;
+    if ($("pb-xray-direct-tot")) $("pb-xray-direct-tot").textContent = `${totalDirect.toFixed(2)} €`;
+    if ($("pb-xray-log")) $("pb-xray-log").textContent = `${logCost.toFixed(2)} €`;
+    if ($("pb-xray-ship")) $("pb-xray-ship").textContent = `${ship.toFixed(2)} €`;
+    if ($("pb-xray-ind-tot")) $("pb-xray-ind-tot").textContent = `${totalIndirect.toFixed(2)} €`;
+    if ($("pb-xray-grand-tot")) $("pb-xray-grand-tot").textContent = `${totalXRay.toFixed(2)} €`;
     if ($("pb-tot-final")) $("pb-tot-final").textContent = fmtEur(total);
+    if ($("pb-global-margin")) {
+      $("pb-global-margin").textContent = `${globalMarginPct.toFixed(2)} %`;
+      $("pb-global-margin").style.color = globalMarginPct >= 20 ? "#15803d" : "#dc2626";
+    }
+
+    const renderGroup = (title, map) => {
+      const arr = Array.from(map.values()).sort((a, c) => c.cost - a.cost);
+      if (!arr.length) return "";
+      return `<div style="margin-bottom:10px;"><div style="font-weight:700;color:#0056b3;margin-bottom:4px;">${title}</div>` +
+        arr.map((x) => `<div style="display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px dotted #f1f5f9;"><span>${esc(x.name)} (${x.qty.toFixed(2)} ${esc(x.unit)})</span><strong>${x.cost.toFixed(2)} €</strong></div>`).join("") +
+        `</div>`;
+    };
+    const directHtml = renderGroup("Materiais", matMap) + renderGroup("Mão de Obra", moMap);
+    if ($("pb-xray-direct")) $("pb-xray-direct").innerHTML = directHtml || `<span class="muted">Selecione um Orçamento Base para ver o X-Ray BOM.</span>`;
+
     return { subtotal: Number(subtotal.toFixed(2)), discPct, ship, vmo, total };
   }
 
   function renderPbLines() {
     $("pb-lines-tbody").innerHTML = b.pbLines.map((ln, idx) => {
-      const tot = Number(ln.quantity || 0) * Number(ln.unit_pvp || 0);
+      const m = computePbLineMetrics(ln);
+      const isManual = !ln.quote_line_id && !ln.activity_id;
+      const actCell = isManual
+        ? `<input class="pb-inp" data-k="activity_name" value="${esc(ln.activity_name || "")}" placeholder="Descrição do trabalho...">`
+        : `<div style="font-weight:700;color:#1e293b;">${esc(ln.activity_name || "Atividade")}</div>
+           <div style="font-size:10.5px;color:#64748b;">Elem: ${esc(ln.structural_element || "-")} · Notas: ${esc(ln.notes || "-")}</div>`;
+      const unitCell = isManual
+        ? `<input class="pb-inp" data-k="unit" value="${esc(ln.unit || "m2")}" style="text-align:center;">`
+        : `<span style="color:#475569;">${esc(ln.unit || "m2")}</span>`;
+      const qtyCell = isManual
+        ? `<input class="pb-inp" data-k="quantity" type="number" step="0.01" value="${m.qty}" style="text-align:center;">`
+        : `<span>${m.qty}</span>`;
+      const vdPropCell = isManual
+        ? `<input class="pb-inp" data-k="unit_pvp" type="number" step="0.01" value="${m.vdUnitProp}" style="text-align:right;color:#0056b3;font-weight:700;">`
+        : `<span data-pb-cell="vdUnitProp" style="color:#0056b3;font-weight:700;">€ ${m.vdUnitProp.toFixed(2)}</span>`;
+
       return `<tr data-pb-idx="${idx}">
-        <td><input class="pb-inp" data-k="activity_name" value="${esc(ln.activity_name || "")}" placeholder="Descrição do trabalho..." style="width:240px;padding:4px 6px;font-size:12px;"></td>
-        <td><input class="pb-inp" data-k="structural_element" value="${esc(ln.structural_element || "")}" placeholder="Elemento..." style="width:110px;padding:4px 6px;font-size:12px;"></td>
-        <td><input class="pb-inp" data-k="unit" value="${esc(ln.unit || "m2")}" style="width:52px;padding:4px 6px;font-size:12px;"></td>
-        <td><input class="pb-inp" data-k="quantity" type="number" step="0.01" value="${Number(ln.quantity || 0)}" style="width:74px;padding:4px 6px;font-size:12px;"></td>
-        <td><input class="pb-inp" data-k="unit_pvp" type="number" step="0.01" value="${Number(ln.unit_pvp || 0)}" style="width:82px;padding:4px 6px;font-size:12px;"></td>
-        <td><strong>${fmtEur(tot)}</strong></td>
-        <td><button type="button" class="icon-action icon-del" data-pb-del="${idx}" title="Remover"><span class="material-symbols-outlined">delete</span></button></td>
+        <td style="text-align:left;">${actCell}</td>
+        <td style="text-align:center;">${unitCell}</td>
+        <td style="text-align:center;">${qtyCell}</td>
+        <td style="text-align:center;color:#0284c7;font-weight:700;">${m.days.toFixed(1)} d</td>
+        <td class="qb-num">€ ${m.cdUnitBase.toFixed(2)}</td>
+        <td class="qb-num" style="color:#0056b3;">€ ${m.vdUnitBase.toFixed(2)}</td>
+        <td style="text-align:center;">${m.ferc.toFixed(2)}</td>
+        <td class="qb-num" style="font-weight:700;">€ ${m.cdUnit.toFixed(2)}</td>
+        <td class="qb-num">€ ${m.vdUnit.toFixed(2)}</td>
+        <td><input class="pb-inp" data-k="ajuste_pct" type="number" step="1" value="${m.ajustePct}" style="text-align:center;width:62px;"></td>
+        <td class="qb-num">${vdPropCell}</td>
+        <td class="qb-num" data-pb-cell="difUnit">€ ${m.difUnit.toFixed(2)}</td>
+        <td class="qb-num" data-pb-cell="difPct">${m.difPct.toFixed(2)}%</td>
+        <td class="qb-num" data-pb-cell="cdTotal" style="font-weight:700;">€ ${m.cdTotal.toFixed(2)}</td>
+        <td class="qb-num" data-pb-cell="vdProp" style="color:#0056b3;font-weight:800;">€ ${m.vdProp.toFixed(2)}</td>
+        <td class="qb-num" data-pb-cell="marginEur" style="color:${m.marginEur >= 0 ? "#15803d" : "#dc2626"};font-weight:800;">${m.marginEur >= 0 ? "+ " : ""}€ ${m.marginEur.toFixed(2)}</td>
+        <td style="text-align:center;"><button type="button" class="icon-action icon-del" data-pb-del="${idx}" title="Remover"><span class="material-symbols-outlined">delete</span></button></td>
       </tr>`;
-    }).join("") || `<tr><td colspan="7" class="muted" style="text-align:center;padding:14px;">Selecione um Orçamento Base ou clique em "+ Adicionar Linha".</td></tr>`;
+    }).join("") || `<tr><td colspan="17" class="muted" style="text-align:center;padding:16px;">Selecione um Orçamento Base ou clique em "+ Adicionar Linha Manual".</td></tr>`;
     calcPbTotals();
+  }
+
+  async function loadQuoteForProposal(qid, overwriteLines = true) {
+    if (!qid) {
+      b.pbQuoteMeta = null;
+      if ($("pb-base-quote-code")) $("pb-base-quote-code").textContent = "—";
+      if ($("pb-teo-pill")) $("pb-teo-pill").textContent = "0 Dias";
+      calcPbTotals();
+      return;
+    }
+    const [{ data: q }, { data: qLines }] = await Promise.all([
+      supabase.from("quotes").select("id,quote_code,quote_name,teo_days,team_size,total_cost,logistics_json").eq("id", qid).single(),
+      supabase.from("quote_lines").select("*").eq("quote_id", qid).order("sort_order")
+    ]);
+    b.pbQuoteMeta = q || null;
+    if ($("pb-base-quote-code")) $("pb-base-quote-code").textContent = q?.quote_code || "—";
+    if ($("pb-teo-pill")) $("pb-teo-pill").textContent = `${Number(q?.teo_days || 0)} Dias`;
+
+    const savedBoms = Array.isArray(q?.logistics_json?.lineBoms) ? q.logistics_json.lineBoms : [];
+    if (overwriteLines && qLines?.length) {
+      b.pbLines = qLines.map((l, i) => ({
+        quote_line_id: l.id,
+        activity_id: l.activity_id,
+        activity_name: l.activity_name,
+        structural_element: l.structural_element || "",
+        notes: l.notes || "",
+        unit: l.unit || "m2",
+        quantity: Number(l.quantity || 0),
+        ferc_factor: Number(l.ferc_factor || 1),
+        estimated_hours: Number(l.estimated_hours || 0),
+        cd_unit_base: Number(l.unit_cost || 0),
+        vd_unit_base: Number(l.unit_pvp || 0),
+        ajuste_pct: 0,
+        unit_pvp: Number((Number(l.unit_pvp || 0) * Number(l.ferc_factor || 1)).toFixed(2)),
+        bomItems: Array.isArray(savedBoms[i]) ? savedBoms[i] : buildDefaultBomForActivity(l.activity_id)
+      }));
+      renderPbLines();
+    } else if (!overwriteLines && qLines?.length) {
+      // Enrich existing proposal_lines with CD/FERC/hours/BOM from linked quote_lines
+      const qById = new Map(qLines.map((ql, i) => [ql.id, { ql, i }]));
+      b.pbLines = b.pbLines.map((pl, idx) => {
+        const hit = pl.quote_line_id ? qById.get(pl.quote_line_id) : (qLines[idx] ? { ql: qLines[idx], i: idx } : null);
+        if (!hit) return pl;
+        const { ql, i } = hit;
+        const ferc = Number(ql.ferc_factor || 1);
+        const vdUnit = Number(ql.unit_pvp || 0) * ferc;
+        const ajuste = vdUnit > 0 ? Number((((Number(pl.unit_pvp || 0) - vdUnit) / vdUnit) * 100).toFixed(2)) : 0;
+        return {
+          ...pl,
+          notes: ql.notes || pl.notes || "",
+          ferc_factor: ferc,
+          estimated_hours: Number(ql.estimated_hours || 0),
+          cd_unit_base: Number(ql.unit_cost || 0),
+          vd_unit_base: Number(ql.unit_pvp || 0),
+          ajuste_pct: ajuste,
+          bomItems: Array.isArray(savedBoms[i]) ? savedBoms[i] : buildDefaultBomForActivity(pl.activity_id || ql.activity_id)
+        };
+      });
+      renderPbLines();
+    } else {
+      calcPbTotals();
+    }
   }
 
   async function openProposalBuilder({ processId, proposalId = null, quoteId = null, processName = "", clientId = null, city = "" }) {
     await ensureCatalogLoaded();
     $("pb-client").innerHTML = `<option value="">— Selecionar Cliente —</option>` +
       b.clients.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
-    $("pb-pay-sel").innerHTML = `<option value="">— Selecionar Condição —</option>` +
-      b.paymentTerms.map((pt) => `<option value="${pt.code}">${esc(pt.short_label)}</option>`).join("");
 
     // Load process quotes for import dropdown
     const qQuery = processId
@@ -1010,81 +1201,98 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       : supabase.from("quotes").select("id,quote_code,quote_name,total_pvp").order("created_at", { ascending: false }).limit(40);
     const { data: qList } = await qQuery;
     $("pb-quote").innerHTML = `<option value="">— Manual / Sem Orçamento —</option>` +
-      (qList || []).map((q) => `<option value="${q.id}">${esc(q.quote_code)} — ${esc(q.quote_name || "")} (${fmtEur(q.total_pvp)})</option>`).join("");
+      (qList || []).map((q) => `<option value="${q.id}">${esc(q.quote_code)} — ${esc(q.quote_name || "")}</option>`).join("");
 
     $("pb-id").value = proposalId || "";
     $("pb-process-id").value = processId || "";
-    $("pb-sub").textContent = processName ? `Processo: ${processName}` : "";
+    b.pbQuoteMeta = null;
+    b.pbSelectedPayCodes = new Set();
+
+    const pbStatusMap = {
+      em_estudo_comercial: { label: "Em Estudo Comercial", bg: "#e9ecef", color: "#334155" },
+      rascunho:            { label: "Rascunho",            bg: "#e9ecef", color: "#334155" },
+      enviada:             { label: "Aprovada - Enviada ao Cliente", bg: "#ffc107", color: "#1f2937" },
+      adjudicada:          { label: "Adjudicada",          bg: "#28a745", color: "#fff" }
+    };
 
     if (proposalId) {
       const [{ data: pr }, { data: lines }] = await Promise.all([
         supabase.from("proposals").select("*").eq("id", proposalId).single(),
         supabase.from("proposal_lines").select("*").eq("proposal_id", proposalId).order("sort_order")
       ]);
-      $("pb-title").textContent = `Editar Proposta — ${pr?.proposal_code || ""}`;
+      const st = pbStatusMap[pr?.status] || pbStatusMap.rascunho;
+      $("pb-title").textContent = "Editar Proposta Comercial";
+      $("pb-badge-status").textContent = st.label;
+      $("pb-badge-status").style.background = st.bg;
+      $("pb-badge-status").style.color = st.color;
       $("pb-code").value = pr?.proposal_code || "";
       $("pb-name").value = pr?.proposal_name || "";
       $("pb-client").value = pr?.client_id || clientId || "";
+      fillPbContactSelect(pr?.client_id || clientId || "");
       $("pb-quote").value = pr?.quote_id || "";
       $("pb-disc").value = pr?.discount_pct || 0;
       $("pb-ship").value = pr?.shipment_cost || 0;
       $("pb-vmo").checked = Number(pr?.vmo_cod500_value || 0) > 0;
       $("pb-valid").value = pr?.valid_until ? String(pr.valid_until).slice(0, 10) : "";
+      $("pb-notes").value = pr?.notes || "";
       $("pb-pay-text").value = pr?.payment_terms_text || "";
-      b.pbLines = (lines || []).map((l) => ({ ...l }));
+      (pr?.payment_term_codes || []).forEach((c) => b.pbSelectedPayCodes.add(c));
+      b.pbLines = (lines || []).map((l) => ({ ...l, vd_unit_base: Number(l.unit_pvp || 0), ajuste_pct: 0, ferc_factor: 1 }));
+      renderPbPaymentCheckboxes();
+      if (pr?.quote_id) await loadQuoteForProposal(pr.quote_id, false);
+      else renderPbLines();
     } else {
       const yr = new Date().getFullYear().toString().slice(-2);
       $("pb-title").textContent = "Nova Proposta Comercial";
+      $("pb-badge-status").textContent = "Rascunho";
+      $("pb-badge-status").style.background = "#e9ecef";
+      $("pb-badge-status").style.color = "#334155";
       $("pb-code").value = `PC-${yr}${Date.now().toString().slice(-3)}`;
-      $("pb-name").value = processName ? `Proposta ${processName}` : "";
+      $("pb-name").value = processName ? `PE ${processName}` : "";
       $("pb-client").value = clientId || "";
+      fillPbContactSelect(clientId || "");
       $("pb-quote").value = "";
       $("pb-disc").value = 0;
       $("pb-ship").value = 0;
       $("pb-vmo").checked = true;
       const d30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
       $("pb-valid").value = d30;
+      $("pb-notes").value = "";
       $("pb-pay-text").value = "";
+      if ($("pb-base-quote-code")) $("pb-base-quote-code").textContent = "—";
+      if ($("pb-teo-pill")) $("pb-teo-pill").textContent = "0 Dias";
       b.pbLines = [];
+      renderPbPaymentCheckboxes();
+      renderPbLines();
+      if (quoteId && $("pb-quote")) {
+        $("pb-quote").value = quoteId;
+        await loadQuoteForProposal(quoteId, true);
+      }
     }
 
     b.activePropContext = { processId, processName, clientId, city };
-    renderPbLines();
-    if (!proposalId && quoteId && $("pb-quote")) {
-      $("pb-quote").value = quoteId;
-      $("pb-quote").dispatchEvent(new Event("change"));
-    }
     $("dlg-proposal-builder").showModal();
   }
 
-  $("pb-quote")?.addEventListener("change", async (e) => {
-    const qid = e.target.value;
-    if (!qid) return;
-    const { data: lines } = await supabase.from("quote_lines").select("*").eq("quote_id", qid).order("sort_order");
-    if (lines?.length) {
-      b.pbLines = lines.map((l) => ({
-        quote_line_id: l.id,
-        activity_id: l.activity_id,
-        activity_name: l.activity_name,
-        structural_element: l.structural_element || "",
-        unit: l.unit || "m2",
-        quantity: Number(l.quantity || 0),
-        unit_pvp: Number((Number(l.unit_pvp || 0) * Number(l.ferc_factor || 1)).toFixed(2))
-      }));
-      renderPbLines();
-    }
-  });
+  $("pb-client")?.addEventListener("change", (e) => fillPbContactSelect(e.target.value));
+  $("pb-quote")?.addEventListener("change", (e) => loadQuoteForProposal(e.target.value, true));
 
-  $("pb-pay-sel")?.addEventListener("change", (e) => {
-    const pt = b.paymentTerms.find((x) => x.code === e.target.value);
-    if (pt) $("pb-pay-text").value = pt.long_clause_text;
+  $("pb-pay-grid")?.addEventListener("change", (e) => {
+    if (!e.target.classList.contains("pb-pay-cb")) return;
+    const code = e.target.value;
+    if (e.target.checked) b.pbSelectedPayCodes.add(code);
+    else b.pbSelectedPayCodes.delete(code);
+    const clauses = b.paymentTerms
+      .filter((pt) => b.pbSelectedPayCodes.has(pt.code))
+      .map((pt) => pt.long_clause_text || pt.short_label);
+    $("pb-pay-text").value = clauses.join("\n");
   });
 
   ["pb-disc", "pb-ship", "pb-vmo"].forEach((id) => $(id)?.addEventListener("input", calcPbTotals));
   $("pb-vmo")?.addEventListener("change", calcPbTotals);
 
   $("btn-pb-add-line")?.addEventListener("click", () => {
-    b.pbLines.push({ activity_name: "", structural_element: "", unit: "m2", quantity: 1, unit_pvp: 0 });
+    b.pbLines.push({ activity_name: "", structural_element: "", unit: "m2", quantity: 1, unit_pvp: 0, vd_unit_base: 0, cd_unit_base: 0, ferc_factor: 1, ajuste_pct: 0, _manualPvp: true });
     renderPbLines();
   });
 
@@ -1094,8 +1302,16 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     if (!tr) return;
     const idx = Number(tr.dataset.pbIdx);
     const k = e.target.dataset.k;
-    b.pbLines[idx][k] = e.target.type === "number" ? Number(e.target.value || 0) : e.target.value;
-    tr.cells[5].innerHTML = `<strong>${fmtEur(Number(b.pbLines[idx].quantity || 0) * Number(b.pbLines[idx].unit_pvp || 0))}</strong>`;
+    const val = e.target.type === "number" ? Number(e.target.value || 0) : e.target.value;
+    b.pbLines[idx][k] = val;
+    if (k === "unit_pvp") {
+      b.pbLines[idx]._manualPvp = true;
+      b.pbLines[idx].vd_unit_base = val;
+    } else if (k === "ajuste_pct") {
+      b.pbLines[idx]._manualPvp = false;
+      const m = computePbLineMetrics(b.pbLines[idx]);
+      b.pbLines[idx].unit_pvp = m.vdUnitProp;
+    }
     calcPbTotals();
   });
 
@@ -1111,7 +1327,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       const status = btn.dataset.pbSave;
       const editId = $("pb-id").value.trim();
       const code = $("pb-code").value.trim();
-      const name = $("pb-name").value.trim();
+      const name = $("pb-name").value.trim() || (b.activePropContext?.processName ? `PE ${b.activePropContext.processName}` : "");
       if (!code || !name) { alert("Indique o código PC e o nome da proposta."); return; }
 
       const { subtotal, discPct, ship, vmo, total } = calcPbTotals();
@@ -1135,7 +1351,9 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
         vmo_cod500_value: vmo,
         shipment_cost: ship,
         total_value: total,
+        payment_term_codes: Array.from(b.pbSelectedPayCodes),
         payment_terms_text: $("pb-pay-text").value.trim() || null,
+        notes: $("pb-notes").value.trim() || null,
         valid_until: $("pb-valid").value || null,
         commercial_owner_id: coreState.employee?.id || null
       };
@@ -1153,17 +1371,20 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
 
       const validLines = b.pbLines.filter((l) => (l.activity_name || "").trim());
       if (validLines.length) {
-        const rows = validLines.map((l, i) => ({
-          proposal_id: propId,
-          quote_line_id: l.quote_line_id || null,
-          sort_order: i + 1,
-          activity_id: l.activity_id || null,
-          activity_name: l.activity_name.trim(),
-          structural_element: l.structural_element || null,
-          unit: l.unit || "m2",
-          quantity: Number(l.quantity || 0),
-          unit_pvp: Number(l.unit_pvp || 0)
-        }));
+        const rows = validLines.map((l, i) => {
+          const m = computePbLineMetrics(l);
+          return {
+            proposal_id: propId,
+            quote_line_id: l.quote_line_id || null,
+            sort_order: i + 1,
+            activity_id: l.activity_id || null,
+            activity_name: l.activity_name.trim(),
+            structural_element: l.structural_element || null,
+            unit: l.unit || "m2",
+            quantity: Number(l.quantity || 0),
+            unit_pvp: Number(m.vdUnitProp || 0)
+          };
+        });
         await supabase.from("proposal_lines").insert(rows);
       }
 
