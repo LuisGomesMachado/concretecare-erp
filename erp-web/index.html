@@ -1785,65 +1785,201 @@
     </form>
   </dialog>
 
-  <!-- MODAL: TECHNICAL QUOTE BUILDER (ORÇAMENTOS) -->
-  <dialog id="dlg-quote-builder" class="modal" closedby="any" style="width:min(1040px,96vw);">
+  <!-- MODAL: TECHNICAL QUOTE BUILDER (ORÇAMENTOS — 1-TO-1 GAS LAYOUT) -->
+  <dialog id="dlg-quote-builder" class="modal" closedby="any" style="width:min(1320px,97vw);">
     <form id="form-quote-builder" method="dialog">
-      <header class="modal-head">
+      <header class="modal-head" style="background:#fff;border-bottom:2px solid #f0f0f0;padding:16px 24px;">
         <div>
-          <h3><span class="material-symbols-outlined">calculate</span> <span id="qb-title">Novo Orçamento Técnico</span></h3>
-          <p id="qb-sub" class="muted" style="margin:2px 0 0;font-size:12px;"></p>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h3 id="qb-title" style="margin:0;color:#0056b3;font-size:1.15rem;font-weight:800;">Novo Orçamento Técnico</h3>
+            <span id="qb-code-display" style="font-weight:700;font-size:0.98rem;color:#15803d;"></span>
+          </div>
+          <p id="qb-sub" class="muted" style="margin:4px 0 0;font-size:12.5px;">Preencha o âmbito e as quantidades (A componente financeira é calculada na Proposta).</p>
         </div>
-        <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+            <span id="qb-badge-status" style="display:inline-block;padding:4px 12px;background:#e9ecef;color:#334155;border-radius:15px;font-size:11px;font-weight:800;letter-spacing:0.5px;">RASCUNHO</span>
+            <button type="button" class="btn-secondary" style="font-size:12px;padding:5px 12px;" onclick="this.closest('dialog').close()">Voltar à Lista</button>
+          </div>
+          <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar" style="align-self:flex-start;">✕</button>
+        </div>
       </header>
-      <div class="modal-body">
+
+      <div class="modal-body" style="background:#f8fafc;gap:16px;padding:18px 24px;">
         <input id="qb-id" type="hidden">
         <input id="qb-process-id" type="hidden">
-        <div class="grid-4">
-          <label>Nome do Orçamento *<input id="qb-name" type="text" placeholder="Ex: Impermeabilização Laje Piso -1" required></label>
-          <label>Work Type<select id="qb-wt"></select></label>
-          <label>Opção<input id="qb-opt" type="text" value="A" maxlength="4"></label>
-          <label>Revisão<input id="qb-rev" type="number" min="1" value="1"></label>
-        </div>
-        <div class="grid-4">
-          <label>Equipa (Nº)<input id="qb-team" type="number" min="1" value="2"></label>
-          <label>TEO (Dias)<input id="qb-teo" type="number" step="0.5" min="0" value="0"></label>
-          <label>TEE (Dias)<input id="qb-tee" type="number" step="0.5" min="0" value="0"></label>
-          <label>Nº Betonagens<input id="qb-pours" type="number" min="0" value="0"></label>
-        </div>
+        <input id="qb-opt" type="hidden" value="A">
+        <input id="qb-rev" type="hidden" value="1">
 
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:4px;">
-          <h4 class="dlg-subhead" style="margin:0;border:0;padding:0;">Linhas do Orçamento (Atividades &amp; FERC)</h4>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" id="btn-qb-import-boq" class="btn-secondary" style="font-size:12px;padding:5px 10px;">📋 Importar do Mapa (BOQ)</button>
-            <button type="button" id="btn-qb-add-line" class="btn-primary" style="font-size:12px;padding:5px 10px;">+ Adicionar Atividade</button>
+        <!-- TOP 2-COLUMN: NOME + TIPO DE OBRA | CONDIÇÕES DE OBRA & VISTORIA -->
+        <div class="qb-top-grid">
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <label class="field">
+              <span style="font-weight:700;color:#1f2937;">Nome / Identificação do Orçamento</span>
+              <input id="qb-name" type="text" placeholder="Ex: Villa 1, Lote B, Edifício Norte..." required>
+              <small class="muted" style="font-size:11px;font-weight:400;">Permite distinguir múltiplos orçamentos dentro do mesmo processo (ex: por moradia/zona).</small>
+            </label>
+            <label class="field">
+              <span style="font-weight:700;color:#1f2937;">Tipo de Obra</span>
+              <select id="qb-wt"><option value="">-- Selecione o Tipo de Obra --</option></select>
+              <small class="muted" style="font-size:11px;font-weight:400;">Altera as condições de obra visíveis ao lado.</small>
+            </label>
+          </div>
+
+          <div style="background:#f8fbff;border:1px solid #b8daff;border-radius:8px;padding:12px 14px;box-shadow:inset 0 1px 3px rgba(0,0,0,0.04);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <span style="font-weight:700;color:#0056b3;font-size:13px;">📋 Condições de Obra &amp; Vistoria</span>
+              <select id="qb-vistoria-select" style="padding:4px 8px;border:1px solid #93c5fd;border-radius:4px;font-size:11.5px;background:#fff;max-width:240px;font-weight:500;">
+                <option value="">Nenhuma Vistoria Gravada</option>
+              </select>
+            </div>
+            <div id="qb-checklist-container" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div style="font-size:11.5px;color:#64748b;grid-column:span 2;">Selecione o Tipo de Obra para ver as condições.</div>
+            </div>
           </div>
         </div>
 
-        <div class="table-wrapper" style="max-height:280px;">
-          <table class="data-table">
-            <thead><tr><th>Atividade</th><th>Elemento</th><th>Un</th><th>Qtd</th><th>FERC</th><th>CD Unit (€)</th><th>PVP Unit (€)</th><th>Total PVP (€)</th><th></th></tr></thead>
-            <tbody id="qb-lines-tbody"></tbody>
+        <!-- ÂMBITO DOS TRABALHOS TÉCNICOS -->
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid #eee;padding-bottom:8px;margin-bottom:10px;">
+            <h4 style="margin:0;color:#334155;font-size:14px;font-weight:800;">Âmbito dos Trabalhos Técnicos</h4>
+            <div style="display:flex;gap:12px;align-items:center;">
+              <button type="button" id="btn-qb-import-boq" class="btn-secondary" style="font-size:12px;padding:4px 10px;">📋 Importar BOQ</button>
+              <button type="button" id="btn-qb-add-line" style="background:transparent;border:none;color:#0056b3;cursor:pointer;font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:4px;">
+                <span class="material-symbols-outlined" style="font-size:18px;">add_circle</span> Adicionar Linha
+              </button>
+            </div>
+          </div>
+
+          <div style="overflow-x:auto;">
+            <table class="qb-lines-table">
+              <thead>
+                <tr>
+                  <th style="min-width:230px;">Atividade</th>
+                  <th style="min-width:130px;">Elemento</th>
+                  <th style="min-width:140px;">Notas / Observações</th>
+                  <th style="width:82px;" title="Código do Artigo do Mapa de Quantidades">Artigo</th>
+                  <th style="width:46px;">Un</th>
+                  <th style="width:68px;">Qtd</th>
+                  <th style="width:76px;" title="Custo Direto Base por Unidade">CD Unit Base</th>
+                  <th style="width:62px;">FERC</th>
+                  <th style="width:72px;" title="Custo Direto Final por Unidade">CD UNIT</th>
+                  <th style="width:64px;color:#0056b3;">Dif. €</th>
+                  <th style="width:74px;" title="Custo Direto Base Total">CD Base</th>
+                  <th style="width:74px;" title="Custo Direto Final Total">CD</th>
+                  <th style="width:68px;color:#0056b3;">Dif. €</th>
+                  <th style="width:32px;"></th>
+                </tr>
+              </thead>
+              <tbody id="qb-lines-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- RESUMO GLOBAL CUSTOS DIRETOS (3 COLUMNS ALWAYS VISIBLE) -->
+        <div style="background:#fff;border-radius:8px;border:1px solid #cbd5e1;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+          <div style="background:#f4f6f9;padding:10px 15px;border-bottom:1px solid #cbd5e1;">
+            <h4 style="margin:0;color:#333;font-size:13.5px;font-weight:800;">📊 Resumo Global Custos Diretos</h4>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;">
+            <div style="flex:1;min-width:240px;border-right:1px solid #eee;padding:12px 15px;display:flex;flex-direction:column;">
+              <h5 style="margin:0 0 8px;color:#17a2b8;font-size:12.5px;border-bottom:2px solid #17a2b8;padding-bottom:4px;">🧱 Materiais</h5>
+              <div id="qb-bom-mat-list" style="flex:1;font-size:11.5px;color:#475569;max-height:170px;overflow-y:auto;"></div>
+              <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;text-align:right;font-weight:700;font-size:13px;color:#17a2b8;">
+                Total: <span id="qb-sum-mat">0.00 €</span>
+              </div>
+            </div>
+            <div style="flex:1;min-width:240px;border-right:1px solid #eee;padding:12px 15px;display:flex;flex-direction:column;">
+              <h5 style="margin:0 0 8px;color:#6f42c1;font-size:12.5px;border-bottom:2px solid #6f42c1;padding-bottom:4px;">🚜 Equipamentos</h5>
+              <div id="qb-bom-eqp-list" style="flex:1;font-size:11.5px;color:#475569;max-height:170px;overflow-y:auto;"></div>
+              <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;text-align:right;font-weight:700;font-size:13px;color:#6f42c1;">
+                Total: <span id="qb-sum-eqp">0.00 €</span>
+              </div>
+            </div>
+            <div style="flex:1;min-width:240px;padding:12px 15px;display:flex;flex-direction:column;">
+              <h5 style="margin:0 0 8px;color:#fd7e14;font-size:12.5px;border-bottom:2px solid #fd7e14;padding-bottom:4px;">👷 Mão de Obra</h5>
+              <div id="qb-bom-mo-list" style="flex:1;font-size:11.5px;color:#475569;max-height:170px;overflow-y:auto;"></div>
+              <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;text-align:right;font-weight:700;font-size:13px;color:#fd7e14;">
+                <span id="qb-sum-mo-hours" style="font-size:11px;margin-right:5px;color:#64748b;">(0.0 h)</span>
+                Total: <span id="qb-sum-mo">0.00 €</span>
+              </div>
+            </div>
+          </div>
+          <div style="background:#e9ecef;padding:10px 15px;border-top:1px solid #cbd5e1;text-align:right;">
+            <span style="font-size:13.5px;color:#475569;margin-right:8px;">Custo Direto Total (BOM):</span>
+            <strong id="qb-tot-cost" style="font-size:17px;color:#1e293b;">0.00 €</strong>
+          </div>
+        </div>
+
+        <!-- VARIÁVEIS DO PROJETO (TRABALHADORES / TEO / TEE / BETONAGENS) -->
+        <div style="display:flex;gap:15px;flex-wrap:wrap;background:#fff;padding:14px 18px;border-radius:8px;border:1px solid #e1e4e8;border-left:4px solid #0056b3;box-shadow:0 1px 3px rgba(0,0,0,0.04);align-items:flex-end;">
+          <div style="flex:1;min-width:160px;">
+            <label style="display:block;font-size:11px;color:#6c757d;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:4px;">Nº Trabalh. Assignados</label>
+            <input id="qb-team" type="number" min="1" value="1" style="height:38px;width:100%;padding:8px 12px;border:1px solid #ced4da;border-radius:6px;font-size:14px;font-weight:700;color:#495057;">
+          </div>
+          <div style="flex:1;min-width:160px;">
+            <label style="display:block;font-size:11px;color:#6c757d;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:4px;">TEO (Dias Execução)</label>
+            <input id="qb-teo" type="number" step="0.5" min="0" placeholder="Calculado" style="height:38px;width:100%;padding:8px 12px;border:1px solid #ced4da;border-radius:6px;font-size:14px;font-weight:700;color:#0056b3;background:#f8f9fa;">
+          </div>
+          <div style="flex:1;min-width:160px;">
+            <label style="display:block;font-size:11px;color:#6c757d;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:4px;">TEE (Dias Estimados)</label>
+            <input id="qb-tee" type="number" step="0.5" min="0" value="15" placeholder="Ex: 15" style="height:38px;width:100%;padding:8px 12px;border:1px solid #ced4da;border-radius:6px;font-size:14px;font-weight:700;color:#495057;">
+          </div>
+          <div id="qb-group-pours" style="flex:1;min-width:160px;display:none;">
+            <label style="display:block;font-size:11px;color:#6c757d;text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:4px;">Nº Betonagens</label>
+            <input id="qb-pours" type="number" min="0" value="0" placeholder="Ex: 3" style="height:38px;width:100%;padding:8px 12px;border:1px solid #ced4da;border-radius:6px;font-size:14px;font-weight:700;color:#495057;">
+          </div>
+        </div>
+
+        <!-- CUSTOS INDIRETOS (BOM) -->
+        <div style="background:#fff;padding:14px 18px;border-radius:8px;border:1px solid #dee2e6;border-left:4px solid #d35400;">
+          <h5 style="margin:0 0 12px;color:#d35400;font-size:13.5px;border-bottom:1px solid #e2e8f0;padding-bottom:8px;display:flex;align-items:center;gap:6px;">
+            <span class="material-symbols-outlined" style="font-size:18px;">local_shipping</span> Custos Indiretos (BOM)
+          </h5>
+          <div style="display:flex;gap:10px;margin-bottom:12px;align-items:center;flex-wrap:wrap;">
+            <select id="qb-ind-select" style="flex:2;min-width:220px;padding:8px;border:1px solid #ced4da;border-radius:6px;font-size:13px;">
+              <option value="">-- Selecione Custo Indireto --</option>
+            </select>
+            <input id="qb-ind-qtd" type="number" step="0.5" min="0" placeholder="Qtd" style="flex:1;min-width:90px;padding:8px;border:1px solid #ced4da;border-radius:6px;font-size:13px;">
+            <button type="button" id="btn-qb-add-ind" class="btn-primary" style="padding:8px 16px;background:#d35400;border-color:#d35400;">+ Adicionar</button>
+          </div>
+          <table style="width:100%;font-size:12.5px;text-align:left;border-collapse:collapse;">
+            <thead style="background:#f4f7f6;border-bottom:2px solid #dee2e6;">
+              <tr>
+                <th style="padding:8px;">Nome do Custo</th>
+                <th style="padding:8px;">Unidade</th>
+                <th style="padding:8px;text-align:center;">Qtd</th>
+                <th style="padding:8px;text-align:right;">Preço Un.</th>
+                <th style="padding:8px;text-align:right;">Total (€)</th>
+                <th style="padding:8px;width:36px;"></th>
+              </tr>
+            </thead>
+            <tbody id="qb-ind-tbody">
+              <tr><td colspan="6" style="text-align:center;padding:12px;color:#888;">Nenhum custo indireto adicionado.</td></tr>
+            </tbody>
           </table>
         </div>
 
-        <div class="grid-3" id="qb-summary-bar" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;">
-          <div><span class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase;">Custo Direto Total</span><div id="qb-tot-cost" style="font-size:1.15rem;font-weight:800;color:#b91c1c;">0,00 €</div></div>
-          <div><span class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase;">PVP Total Orçamento</span><div id="qb-tot-pvp" style="font-size:1.15rem;font-weight:800;color:#0056b3;">0,00 €</div></div>
-          <div><span class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase;">Margem Bruta Estimada</span><div id="qb-tot-margin" style="font-size:1.15rem;font-weight:800;color:#15803d;">0%</div></div>
+        <!-- RESUMO DE CUSTOS ADICIONAIS -->
+        <div style="background:#fff;border:1px solid #dee2e6;padding:16px 20px;border-radius:8px;text-align:right;">
+          <h4 style="margin:0 0 10px;color:#495057;font-size:14.5px;border-bottom:1px solid #eee;padding-bottom:8px;">Resumo de Custos Adicionais</h4>
+          <p style="margin:6px 0;color:#6c757d;font-size:14px;">
+            Logística e Deslocações: <strong id="qb-display-logistica" style="color:#212529;display:inline-block;width:120px;">0.00 €</strong>
+          </p>
+          <p style="margin:6px 0;color:#6c757d;font-size:14px;">
+            Transporte / Shipment: <strong id="qb-display-shipment" style="color:#212529;display:inline-block;width:120px;">0.00 €</strong>
+          </p>
+          <h3 style="margin:12px 0 0;color:#28a745;font-size:20px;font-weight:800;">
+            Custo Total Estimado: <span id="qb-grand-total">0.00 €</span>
+          </h3>
         </div>
-
-        <details class="card" style="padding:10px 12px;">
-          <summary style="cursor:pointer;font-weight:700;font-size:0.86rem;color:#334155;">🧱 Ver Breakdown BOM Estimado (Materiais / Equipamentos / Mão de Obra)</summary>
-          <div id="qb-bom-preview" style="margin-top:8px;font-size:0.82rem;"></div>
-        </details>
       </div>
-      <footer class="modal-foot" style="justify-content:space-between;flex-wrap:wrap;">
-        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn-secondary" data-qb-save="em_estudo">💾 Guardar Em Estudo</button>
-          <button type="button" class="btn-primary" style="background:#fd7e14;" data-qb-save="pendente_aprovacao">📤 Submeter p/ Aprovação</button>
-          <button type="button" class="btn-primary" style="background:#28a745;" data-qb-save="aprovado_tecnico">✓ Aprovar Técnico</button>
-        </div>
+
+      <footer class="modal-foot" style="justify-content:flex-end;flex-wrap:wrap;gap:8px;background:#f8fafc;">
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="button" class="btn-secondary" data-qb-save="rascunho">💾 Guardar Rascunho</button>
+        <button type="button" class="btn-primary" style="background:#ffc107;color:#1f2937;border-color:#ffc107;" data-qb-save="pendente_aprovacao">📤 Submeter p/ Aprovação</button>
+        <button type="button" class="btn-primary" style="background:#28a745;border-color:#28a745;" data-qb-save="aprovado_tecnico">✅ Aprovar Internamente</button>
       </footer>
     </form>
   </dialog>

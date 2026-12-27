@@ -11,65 +11,223 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     workTypes: [],
     activities: [],
     recipes: [],
+    elements: [],
+    indirectTypes: [],
+    checklistQuestions: [],
     clients: [],
     paymentTerms: [],
     qbLines: [],
+    qbIndirects: [],
+    qbChecklist: {},
+    qbExpanded: new Set(),
+    qbVistorias: [],
     pbLines: [],
     loaded: false
   };
 
   async function ensureCatalogLoaded() {
     if (b.loaded) return;
-    const [wtRes, actRes, recRes, clRes, ptRes] = await Promise.all([
+    const [wtRes, actRes, recRes, elRes, indRes, chkRes, clRes, ptRes] = await Promise.all([
       supabase.from("work_types").select("id,code,name").eq("is_active", true).order("sort_order"),
       supabase.from("activities").select("id,activity_code,work_type_id,name,unit,cost_direct_total,pvp_base").eq("is_active", true).order("activity_code"),
       supabase.from("activity_recipes").select("activity_id,qty_per_unit,resources(name,unit,unit_cost,category)").limit(2500),
+      supabase.from("structural_elements").select("id,name").order("name"),
+      supabase.from("indirect_cost_types").select("id,code,name,unit,unit_cost,calc_type").eq("is_active", true).order("name"),
+      supabase.from("checklist_questions").select("id,question_text,answer_type,phase,work_type_id,sort_order").eq("is_active", true).order("sort_order"),
       supabase.from("clients").select("id,name,nif,city").order("name"),
       supabase.from("payment_terms").select("id,code,short_label,long_clause_text").order("code")
     ]);
     b.workTypes = wtRes.data || [];
     b.activities = actRes.data || [];
     b.recipes = recRes.data || [];
+    b.elements = elRes.data || [];
+    b.indirectTypes = indRes.data || [];
+    b.checklistQuestions = chkRes.data || [];
     b.clients = clRes.data || [];
     b.paymentTerms = ptRes.data || [];
     b.loaded = true;
   }
 
   // =========================================================================
-  // 1. TECHNICAL QUOTE BUILDER (ORÇAMENTOS)
+  // 1. TECHNICAL QUOTE BUILDER (ORÇAMENTOS — 1-TO-1 GAS LAYOUT)
   // =========================================================================
+  const fmtPlain = (v) => `${Number(v || 0).toFixed(2)} €`;
+  const fmtNum2 = (v) => Number(v || 0).toFixed(2);
+
   function getFilteredActivities() {
     const wtId = $("qb-wt")?.value || "";
     return wtId ? b.activities.filter((a) => a.work_type_id === wtId) : b.activities;
   }
 
+  function isLaborCategory(cat) {
+    const c = String(cat || "").toLowerCase();
+    return c.includes("labor") || c.includes("mao") || c.includes("mão") || c.includes("obra") || c === "mo";
+  }
+
+  function isEquipCategory(cat) {
+    const c = String(cat || "").toLowerCase();
+    return c.includes("equip") || c.includes("eqp") || c.includes("maq") || c.includes("ferr");
+  }
+
+  function computeLineMetrics(ln, teamSize) {
+    const qty = Number(ln.quantity || 0);
+    const ferc = Number(ln.ferc_factor || 1);
+    const recs = ln.activity_id ? b.recipes.filter((x) => x.activity_id === ln.activity_id) : [];
+
+    let recBaseUnitCost = 0;
+    let laborHoursPerUnit = 0;
+    let laborItemsCount = 0;
+    const detailMat = [], detailEqp = [], detailMo = [];
+
+    for (const r of recs) {
+      const qpu = Number(r.qty_per_unit || 0);
+      const uCost = Number(r.resources?.unit_cost || 0);
+      const cat = r.resources?.category || "material";
+      const rName = r.resources?.name || "Recurso";
+      const rUnit = r.resources?.unit || "un";
+      recBaseUnitCost += qpu * uCost;
+      const totQty = qty * qpu * ferc;
+      const totCost = totQty * uCost;
+      if (isLaborCategory(cat)) {
+        laborHoursPerUnit += qpu;
+        laborItemsCount++;
+        detailMo.push({ name: rName, unit: rUnit, qty: totQty, cost: totCost });
+      } else if (isEquipCategory(cat)) {
+        detailEqp.push({ name: rName, unit: rUnit, qty: totQty, cost: totCost });
+      } else {
+        detailMat.push({ name: rName, unit: rUnit, qty: totQty, cost: totCost });
+      }
+    }
+
+    const cdUnitBase = Number(ln.unit_cost || 0) > 0 ? Number(ln.unit_cost) : recBaseUnitCost;
+    const cdUnit = cdUnitBase * ferc;
+    const difUnit = cdUnit - cdUnitBase;
+    const cdBase = qty * cdUnitBase;
+    const cdTotal = qty * cdUnit;
+    const difTotal = cdTotal - cdBase;
+    const rowHours = qty * laborHoursPerUnit * ferc;
+    const effTeam = Math.max(teamSize || 1, laborItemsCount || 1);
+    const rowDurationHours = rowHours / effTeam;
+    const rowDays = rowDurationHours > 0 ? Math.ceil(rowDurationHours / 8) : 0;
+
+    return { cdUnitBase, cdUnit, difUnit, cdBase, cdTotal, difTotal, rowHours, rowDurationHours, rowDays, detailMat, detailEqp, detailMo };
+  }
+
+  function renderQbChecklist() {
+    const container = $("qb-checklist-container");
+    if (!container) return;
+    const wtId = $("qb-wt")?.value || "";
+    const qs = b.checklistQuestions.filter((q) => !q.work_type_id || !wtId || q.work_type_id === wtId);
+    if (!qs.length) {
+      container.innerHTML = `<div style="font-size:11.5px;color:#64748b;grid-column:span 2;">Nenhuma condição configurada para este Tipo de Obra.</div>`;
+      return;
+    }
+    container.innerHTML = qs.map((q) => {
+      const cur = b.qbChecklist[q.question_text] || "";
+      const safeQ = esc(q.question_text);
+      if (q.answer_type === "boolean") {
+        return `<div style="display:flex;flex-direction:column;gap:2px;">
+          <label style="font-weight:700;color:#475569;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${safeQ}">${safeQ}</label>
+          <select class="qb-chk-inp" data-q="${safeQ}" style="width:100%;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:11.5px;background:#fff;">
+            <option value="">-- Selecione --</option>
+            <option value="Sim" ${cur === "Sim" ? "selected" : ""}>Sim</option>
+            <option value="Não" ${cur === "Não" ? "selected" : ""}>Não</option>
+          </select>
+        </div>`;
+      }
+      return `<div style="display:flex;flex-direction:column;gap:2px;">
+        <label style="font-weight:700;color:#475569;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${safeQ}">${safeQ}</label>
+        <input type="text" class="qb-chk-inp" data-q="${safeQ}" value="${esc(cur)}" placeholder="..." style="width:100%;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;font-size:11.5px;background:#fff;">
+      </div>`;
+    }).join("");
+  }
+
+  function syncWorkTypeUi() {
+    const wtId = $("qb-wt")?.value || "";
+    const wt = b.workTypes.find((w) => w.id === wtId);
+    const isTanking = wt && String(wt.name || "").toLowerCase().includes("tanking");
+    const poursGroup = $("qb-group-pours");
+    if (poursGroup) poursGroup.style.display = isTanking ? "block" : "none";
+    renderQbChecklist();
+    renderQbLines();
+  }
+
+  function renderQbIndirects() {
+    const tbody = $("qb-ind-tbody");
+    if (!tbody) return;
+    if (!b.qbIndirects.length) {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:12px;color:#888;">Nenhum custo indireto adicionado.</td></tr>`;
+    } else {
+      tbody.innerHTML = b.qbIndirects.map((c, idx) => {
+        const unitPrice = Number(c.precoUnit ?? c.preco ?? c.unit_cost ?? 0);
+        const qty = Number(c.qtd || 0);
+        const tot = qty * unitPrice;
+        return `<tr style="border-bottom:1px solid #f1f5f9;">
+          <td style="padding:8px;font-weight:700;color:#1e293b;">${esc(c.nome || "Custo Indireto")}</td>
+          <td style="padding:8px;"><span style="background:#f1f5f9;padding:2px 7px;border-radius:4px;font-size:11px;">${esc(c.unidade || "un")}</span></td>
+          <td style="padding:8px;text-align:center;">${qty}</td>
+          <td style="padding:8px;text-align:right;">${fmtPlain(unitPrice)}</td>
+          <td style="padding:8px;text-align:right;font-weight:700;color:#d35400;">${fmtPlain(tot)}</td>
+          <td style="padding:8px;text-align:center;"><button type="button" data-qb-ind-del="${idx}" style="background:none;border:none;color:#dc3545;cursor:pointer;" title="Remover">🗑️</button></td>
+        </tr>`;
+      }).join("");
+    }
+    recalcQbTotals();
+  }
+
   function renderQbLines() {
     const acts = getFilteredActivities();
-    const actOpts = `<option value="">— Selecionar Atividade —</option>` +
+    const actOpts = `<option value="">-- Selecione Atividade --</option>` +
       acts.map((a) => `<option value="${a.id}">${esc(a.activity_code || "")} ${esc(a.name)}</option>`).join("");
+    const elNames = b.elements.map((e) => e.name);
+    const teamSize = Math.max(1, Number($("qb-team")?.value || 1));
 
     $("qb-lines-tbody").innerHTML = b.qbLines.map((ln, idx) => {
-      const qty = Number(ln.quantity || 0);
+      const m = computeLineMetrics(ln, teamSize);
+      const isExp = b.qbExpanded.has(idx);
+      const curEl = String(ln.structural_element || "").trim();
+      const rowEls = curEl && !elNames.includes(curEl) ? [...elNames, curEl] : elNames;
+      const elOpts = `<option value="">-- Selecione --</option>` +
+        rowEls.map((n) => `<option value="${esc(n)}" ${n === curEl ? "selected" : ""}>${esc(n)}</option>`).join("");
       const ferc = Number(ln.ferc_factor || 1);
-      const linePvp = qty * Number(ln.unit_pvp || 0) * ferc;
-      return `<tr data-qb-idx="${idx}">
-        <td style="min-width:220px;">
-          <select class="qb-act-sel" style="width:100%;padding:4px 6px;font-size:12px;">
-            ${actOpts}
-          </select>
-        </td>
-        <td><input class="qb-inp" data-k="structural_element" value="${esc(ln.structural_element || "")}" placeholder="Laje, Muro..." style="width:110px;padding:4px 6px;font-size:12px;"></td>
-        <td><input class="qb-inp" data-k="unit" value="${esc(ln.unit || "m2")}" style="width:52px;padding:4px 6px;font-size:12px;"></td>
-        <td><input class="qb-inp" data-k="quantity" type="number" step="0.01" value="${qty}" style="width:74px;padding:4px 6px;font-size:12px;"></td>
-        <td><input class="qb-inp" data-k="ferc_factor" type="number" step="0.05" value="${ferc}" style="width:64px;padding:4px 6px;font-size:12px;"></td>
-        <td><input class="qb-inp" data-k="unit_cost" type="number" step="0.01" value="${Number(ln.unit_cost || 0)}" style="width:78px;padding:4px 6px;font-size:12px;"></td>
-        <td><input class="qb-inp" data-k="unit_pvp" type="number" step="0.01" value="${Number(ln.unit_pvp || 0)}" style="width:78px;padding:4px 6px;font-size:12px;"></td>
-        <td><strong>${fmtEur(linePvp)}</strong></td>
-        <td><button type="button" class="icon-action icon-del" data-qb-del="${idx}" title="Remover"><span class="material-symbols-outlined">delete</span></button></td>
-      </tr>`;
-    }).join("") || `<tr><td colspan="9" class="muted" style="text-align:center;padding:14px;">Clique em "+ Adicionar Atividade" ou "Importar do Mapa (BOQ)".</td></tr>`;
+      const fercBg = ferc !== 1 ? "background:#fff3cd;" : "";
 
-    // Set selected activity value on each row
+      let html = `<tr data-qb-idx="${idx}">
+        <td>
+          <div style="display:flex;align-items:center;gap:4px;">
+            <button type="button" class="qb-expand-btn" data-qb-toggle="${idx}" title="Ver composição BOM">${isExp ? "[-]" : "[+]"}</button>
+            <select class="qb-act-sel" style="flex:1;min-width:140px;">${actOpts}</select>
+            <span class="qb-days-pill" data-qb-days="${idx}">⏱ ${m.rowDays} d</span>
+          </div>
+        </td>
+        <td><select class="qb-inp" data-k="structural_element">${elOpts}</select></td>
+        <td><input class="qb-inp" data-k="notes" value="${esc(ln.notes || "")}" placeholder=""></td>
+        <td><input class="qb-inp" data-k="article_ref" value="${esc(ln.article_ref || "")}" placeholder="ex: 01.02"></td>
+        <td><input class="qb-inp" data-k="unit" value="${esc(ln.unit || "")}" readonly style="background:#f1f5f9;text-align:center;"></td>
+        <td><input class="qb-inp" data-k="quantity" type="number" step="0.01" min="0" value="${Number(ln.quantity ?? 1)}" style="text-align:center;"></td>
+        <td class="qb-num" data-qb-cell="cdUnitBase">${fmtNum2(m.cdUnitBase)}</td>
+        <td><input class="qb-inp" data-k="ferc_factor" type="number" step="0.05" min="0.1" value="${ferc.toFixed(2)}" style="text-align:center;${fercBg}"></td>
+        <td class="qb-num" data-qb-cell="cdUnit">${fmtNum2(m.cdUnit)}</td>
+        <td class="qb-num" data-qb-cell="difUnit" style="color:${m.difUnit > 0 ? "#dc2626" : "#64748b"};">${fmtNum2(m.difUnit)}</td>
+        <td class="qb-num" data-qb-cell="cdBase">${fmtNum2(m.cdBase)}</td>
+        <td class="qb-num" data-qb-cell="cdTotal">${fmtNum2(m.cdTotal)}</td>
+        <td class="qb-num" data-qb-cell="difTotal" style="color:${m.difTotal > 0 ? "#dc2626" : "#64748b"};">${fmtNum2(m.difTotal)}</td>
+        <td style="text-align:center;"><button type="button" class="icon-action icon-del" data-qb-del="${idx}" title="Remover"><span class="material-symbols-outlined">delete</span></button></td>
+      </tr>`;
+
+      if (isExp) {
+        const fmtSub = (arr, label, color) => arr.length
+          ? `<div style="margin-bottom:4px;"><strong style="color:${color};">${label}:</strong> ` +
+            arr.map((x) => `${esc(x.name)} (${x.qty.toFixed(2)} ${esc(x.unit)} — ${fmtPlain(x.cost)})`).join(" · ") + `</div>`
+          : "";
+        const body = fmtSub(m.detailMat, "🧱 Materiais", "#17a2b8") +
+          fmtSub(m.detailEqp, "🚜 Equipamentos", "#6f42c1") +
+          fmtSub(m.detailMo, "👷 Mão de Obra", "#fd7e14");
+        html += `<tr class="qb-detail-row"><td colspan="14">${body || "<span class=\"muted\">Sem receita BOM associada a esta atividade.</span>"}</td></tr>`;
+      }
+      return html;
+    }).join("") || `<tr><td colspan="14" class="muted" style="text-align:center;padding:16px;">Clique em "+ Adicionar Linha" ou "Importar BOQ".</td></tr>`;
+
     document.querySelectorAll("#qb-lines-tbody tr[data-qb-idx]").forEach((tr) => {
       const idx = Number(tr.dataset.qbIdx);
       const sel = tr.querySelector(".qb-act-sel");
@@ -79,87 +237,222 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     recalcQbTotals();
   }
 
-  function recalcQbTotals() {
-    let totCost = 0, totPvp = 0;
-    const bomByRes = new Map();
+  function recalcQbTotals(updateTeo = true) {
+    const teamSize = Math.max(1, Number($("qb-team")?.value || 1));
+    let totDirect = 0, totMat = 0, totEqp = 0, totMo = 0, totMoHours = 0, totDurationHours = 0;
+    const matMap = new Map(), eqpMap = new Map(), moMap = new Map();
 
-    for (const ln of b.qbLines) {
-      const qty = Number(ln.quantity || 0);
-      const ferc = Number(ln.ferc_factor || 1);
-      totCost += qty * Number(ln.unit_cost || 0) * ferc;
-      totPvp += qty * Number(ln.unit_pvp || 0) * ferc;
+    b.qbLines.forEach((ln, idx) => {
+      const m = computeLineMetrics(ln, teamSize);
+      totDirect += m.cdTotal;
+      totMoHours += m.rowHours;
+      totDurationHours += m.rowDurationHours;
 
-      if (ln.activity_id && qty > 0) {
-        for (const r of b.recipes.filter((x) => x.activity_id === ln.activity_id)) {
-          const rName = r.resources?.name || "Recurso";
-          const rKey = `${r.resources?.category || "material"}|${rName}|${r.resources?.unit || "un"}`;
-          const cur = bomByRes.get(rKey) || { cat: r.resources?.category || "material", name: rName, unit: r.resources?.unit || "un", qty: 0, cost: 0 };
-          const addQty = qty * Number(r.qty_per_unit || 0) * ferc;
-          cur.qty += addQty;
-          cur.cost += addQty * Number(r.resources?.unit_cost || 0);
-          bomByRes.set(rKey, cur);
-        }
+      const tr = document.querySelector(`#qb-lines-tbody tr[data-qb-idx="${idx}"]`);
+      if (tr) {
+        const setCell = (k, val, color) => {
+          const el = tr.querySelector(`[data-qb-cell="${k}"]`);
+          if (el) { el.textContent = fmtNum2(val); if (color) el.style.color = color; }
+        };
+        setCell("cdUnitBase", m.cdUnitBase);
+        setCell("cdUnit", m.cdUnit);
+        setCell("difUnit", m.difUnit, m.difUnit > 0 ? "#dc2626" : "#64748b");
+        setCell("cdBase", m.cdBase);
+        setCell("cdTotal", m.cdTotal);
+        setCell("difTotal", m.difTotal, m.difTotal > 0 ? "#dc2626" : "#64748b");
+        const pill = tr.querySelector(`[data-qb-days="${idx}"]`);
+        if (pill) pill.textContent = `⏱ ${m.rowDays} d`;
       }
+
+      const addTo = (map, arr) => {
+        for (const x of arr) {
+          const key = `${x.name}|${x.unit}`;
+          const cur = map.get(key) || { name: x.name, unit: x.unit, qty: 0, cost: 0 };
+          cur.qty += x.qty;
+          cur.cost += x.cost;
+          map.set(key, cur);
+        }
+      };
+      addTo(matMap, m.detailMat);
+      addTo(eqpMap, m.detailEqp);
+      addTo(moMap, m.detailMo);
+    });
+
+    const renderBomCol = (map) => {
+      const rows = Array.from(map.values()).sort((a, c) => c.cost - a.cost);
+      const sum = rows.reduce((s, x) => s + x.cost, 0);
+      const html = rows.map((x) =>
+        `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dotted #e2e8f0;">
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(x.name)}">${esc(x.name)} <small class="muted">(${x.qty.toFixed(2)} ${esc(x.unit)})</small></span>
+          <strong style="white-space:nowrap;">${fmtPlain(x.cost)}</strong>
+        </div>`
+      ).join("") || `<div class="muted" style="padding:6px 0;">—</div>`;
+      return { sum, html };
+    };
+
+    const rMat = renderBomCol(matMap);
+    const rEqp = renderBomCol(eqpMap);
+    const rMo = renderBomCol(moMap);
+    totMat = rMat.sum; totEqp = rEqp.sum; totMo = rMo.sum;
+
+    if ($("qb-bom-mat-list")) $("qb-bom-mat-list").innerHTML = rMat.html;
+    if ($("qb-bom-eqp-list")) $("qb-bom-eqp-list").innerHTML = rEqp.html;
+    if ($("qb-bom-mo-list")) $("qb-bom-mo-list").innerHTML = rMo.html;
+    if ($("qb-sum-mat")) $("qb-sum-mat").textContent = fmtPlain(totMat);
+    if ($("qb-sum-eqp")) $("qb-sum-eqp").textContent = fmtPlain(totEqp);
+    if ($("qb-sum-mo")) $("qb-sum-mo").textContent = fmtPlain(totMo);
+    if ($("qb-sum-mo-hours")) $("qb-sum-mo-hours").textContent = `(${totMoHours.toFixed(1)} h)`;
+    if ($("qb-tot-cost")) $("qb-tot-cost").textContent = fmtPlain(totDirect);
+
+    if (updateTeo && $("qb-teo")) {
+      $("qb-teo").value = totDurationHours > 0 ? String(Math.ceil(totDurationHours / 8)) : "";
     }
 
-    const margin = totPvp > 0 ? Math.round(((totPvp - totCost) / totPvp) * 100) : 0;
-    $("qb-tot-cost").textContent = fmtEur(totCost);
-    $("qb-tot-pvp").textContent = fmtEur(totPvp);
-    $("qb-tot-margin").textContent = `${margin}%`;
+    const totIndirect = b.qbIndirects.reduce((s, c) => s + Number(c.qtd || 0) * Number(c.precoUnit ?? c.preco ?? c.unit_cost ?? 0), 0);
+    if ($("qb-display-logistica")) $("qb-display-logistica").textContent = fmtPlain(totIndirect);
+    if ($("qb-display-shipment")) $("qb-display-shipment").textContent = "0.00 €";
+    if ($("qb-grand-total")) $("qb-grand-total").textContent = fmtPlain(totDirect + totIndirect);
 
-    const bomRows = Array.from(bomByRes.values()).sort((a, c) => c.cost - a.cost);
-    $("qb-bom-preview").innerHTML = bomRows.length
-      ? `<table class="data-table"><thead><tr><th>Categoria</th><th>Recurso</th><th>Qtd Estimada</th><th>Custo Est.</th></tr></thead><tbody>` +
-        bomRows.slice(0, 40).map((r) => `<tr><td>${esc(r.cat)}</td><th>${esc(r.name)}</th><td>${r.qty.toFixed(2)} ${esc(r.unit)}</td><td>${fmtEur(r.cost)}</td></tr>`).join("") +
-        `</tbody></table>`
-      : `<span class="muted">Adicione atividades com receita (BOM) para ver o cálculo de materiais/equipamentos/mão de obra.</span>`;
+    return { totDirect, totIndirect, totMoHours };
   }
 
   async function openQuoteBuilder({ processId, quoteId = null, processName = "", clientId = null, city = "" }) {
     await ensureCatalogLoaded();
-    $("qb-wt").innerHTML = `<option value="">— Todos os Work Types —</option>` +
-      b.workTypes.map((wt) => `<option value="${wt.id}">${esc(wt.code)} — ${esc(wt.name)}</option>`).join("");
+    $("qb-wt").innerHTML = `<option value="">-- Selecione o Tipo de Obra --</option>` +
+      b.workTypes.map((wt) => `<option value="${wt.id}">${esc(wt.name)}</option>`).join("");
+    $("qb-ind-select").innerHTML = `<option value="">-- Selecione Custo Indireto --</option>` +
+      b.indirectTypes.map((it) => `<option value="${it.id}">${esc(it.name)} (${esc(it.unit)} — ${fmtPlain(it.unit_cost)})</option>`).join("");
+
+    // Load process vistorias for the Condições de Obra & Vistoria dropdown
+    b.qbVistorias = [];
+    if (processId) {
+      const { data: vists } = await supabase
+        .from("checklist_submissions")
+        .select("id,recorded_at,notes,work_type_id")
+        .eq("process_id", processId)
+        .eq("phase", "vistoria")
+        .order("recorded_at", { ascending: false });
+      b.qbVistorias = vists || [];
+    }
+    $("qb-vistoria-select").innerHTML = b.qbVistorias.length
+      ? `<option value="">-- Carregar Vistoria (${b.qbVistorias.length}) --</option>` +
+        b.qbVistorias.map((v) => `<option value="${v.id}">${new Date(v.recorded_at).toLocaleDateString("pt-PT")} ${esc((v.notes || "").slice(0, 32))}</option>`).join("")
+      : `<option value="">Nenhuma Vistoria Gravada</option>`;
 
     $("qb-id").value = quoteId || "";
     $("qb-process-id").value = processId || "";
-    $("qb-sub").textContent = processName ? `Processo: ${processName}` : "";
+    b.qbExpanded = new Set();
+
+    const statusBadgeMap = {
+      rascunho: { label: "RASCUNHO", bg: "#e9ecef", color: "#334155" },
+      em_estudo: { label: "EM ESTUDO", bg: "#dbeafe", color: "#1d4ed8" },
+      pendente_aprovacao: { label: "PENDENTE APROVAÇÃO", bg: "#fef3c7", color: "#b45309" },
+      aprovado_tecnico: { label: "APROVADO (TÉCNICO)", bg: "#dcfce7", color: "#15803d" }
+    };
 
     if (quoteId) {
       const [{ data: q }, { data: lines }] = await Promise.all([
         supabase.from("quotes").select("*").eq("id", quoteId).single(),
         supabase.from("quote_lines").select("*").eq("quote_id", quoteId).order("sort_order")
       ]);
-      $("qb-title").textContent = `Editar Orçamento — ${q?.quote_code || ""}`;
+      const st = statusBadgeMap[q?.status] || statusBadgeMap.rascunho;
+      $("qb-title").textContent = processName ? `Editar Orçamento Técnico | ${processName}` : "Editar Orçamento Técnico";
+      $("qb-code-display").textContent = q?.quote_code ? `(${q.quote_code})` : "";
+      $("qb-badge-status").textContent = st.label;
+      $("qb-badge-status").style.background = st.bg;
+      $("qb-badge-status").style.color = st.color;
       $("qb-name").value = q?.quote_name || "";
       $("qb-wt").value = q?.work_type_id || "";
       $("qb-opt").value = q?.option_code || "A";
       $("qb-rev").value = q?.revision_number || 1;
-      $("qb-team").value = q?.team_size || 2;
-      $("qb-teo").value = q?.teo_days || 0;
-      $("qb-tee").value = q?.tee_days || 0;
+      $("qb-team").value = q?.team_size || 1;
+      $("qb-teo").value = q?.teo_days ? String(q.teo_days) : "";
+      $("qb-tee").value = q?.tee_days != null ? String(q.tee_days) : "15";
       $("qb-pours").value = q?.concrete_pours_cnt || 0;
       b.qbLines = (lines || []).map((l) => ({ ...l }));
+      b.qbIndirects = Array.isArray(q?.logistics_json?.custosIndiretos) ? q.logistics_json.custosIndiretos.map((x) => ({ ...x })) : [];
+      b.qbChecklist = (q?.logistics_json?.checklist && typeof q.logistics_json.checklist === "object") ? { ...q.logistics_json.checklist } : {};
     } else {
-      $("qb-title").textContent = "Novo Orçamento Técnico";
-      $("qb-name").value = processName ? `Orçamento ${processName}` : "";
+      const yr = new Date().getFullYear().toString().slice(-2);
+      const previewCode = `O-${yr}${Date.now().toString().slice(-3)}.00.A.1`;
+      $("qb-title").textContent = processName ? `Novo Orçamento Técnico | ${processName}` : "Novo Orçamento Técnico";
+      $("qb-code-display").textContent = `(Novo: ${previewCode})`;
+      $("qb-badge-status").textContent = "RASCUNHO";
+      $("qb-badge-status").style.background = "#e9ecef";
+      $("qb-badge-status").style.color = "#334155";
+      $("qb-name").value = "";
       $("qb-wt").value = "";
       $("qb-opt").value = "A";
       $("qb-rev").value = 1;
-      $("qb-team").value = 2;
-      $("qb-teo").value = 0;
-      $("qb-tee").value = 0;
+      $("qb-team").value = 1;
+      $("qb-teo").value = "";
+      $("qb-tee").value = 15;
       $("qb-pours").value = 0;
-      b.qbLines = [{ activity_id: "", activity_name: "", structural_element: "", unit: "m2", quantity: 0, ferc_factor: 1, unit_cost: 0, unit_pvp: 0 }];
+      b.qbLines = [{ activity_id: "", activity_name: "", structural_element: "", notes: "", article_ref: "", unit: "", quantity: 1, ferc_factor: 1, unit_cost: 0, unit_pvp: 0 }];
+      b.qbIndirects = [];
+      b.qbChecklist = {};
     }
 
     b.activeContext = { processId, processName, clientId, city };
-    renderQbLines();
+    syncWorkTypeUi();
+    renderQbIndirects();
     $("dlg-quote-builder").showModal();
   }
 
-  $("qb-wt")?.addEventListener("change", renderQbLines);
+  $("qb-wt")?.addEventListener("change", syncWorkTypeUi);
+  $("qb-team")?.addEventListener("input", () => recalcQbTotals(true));
+  $("qb-teo")?.addEventListener("input", () => recalcQbTotals(false));
+  $("qb-tee")?.addEventListener("input", () => recalcQbTotals(false));
+
+  $("qb-vistoria-select")?.addEventListener("change", async (e) => {
+    const subId = e.target.value;
+    if (!subId) return;
+    const { data: ans } = await supabase.from("checklist_answers").select("question_label,answer_value").eq("submission_id", subId);
+    for (const a of (ans || [])) {
+      if (a.question_label && a.answer_value != null) b.qbChecklist[a.question_label] = String(a.answer_value);
+    }
+    renderQbChecklist();
+  });
+
+  $("qb-checklist-container")?.addEventListener("input", (e) => {
+    if (e.target.classList.contains("qb-chk-inp")) {
+      b.qbChecklist[e.target.dataset.q] = e.target.value;
+    }
+  });
+  $("qb-checklist-container")?.addEventListener("change", (e) => {
+    if (e.target.classList.contains("qb-chk-inp")) {
+      b.qbChecklist[e.target.dataset.q] = e.target.value;
+    }
+  });
+
+  $("btn-qb-add-ind")?.addEventListener("click", () => {
+    const selId = $("qb-ind-select")?.value || "";
+    const qtd = Number($("qb-ind-qtd")?.value || 0);
+    if (!selId || qtd <= 0) { alert("Selecione um custo indireto e insira uma quantidade válida."); return; }
+    const item = b.indirectTypes.find((x) => x.id === selId);
+    if (!item) return;
+    b.qbIndirects.push({
+      id: item.id,
+      nome: item.name,
+      unidade: item.unit || "un",
+      qtd,
+      precoUnit: Number(item.unit_cost || 0),
+      tipo: item.calc_type || "fixed"
+    });
+    $("qb-ind-select").value = "";
+    $("qb-ind-qtd").value = "";
+    renderQbIndirects();
+  });
+
+  $("qb-ind-tbody")?.addEventListener("click", (e) => {
+    const del = e.target.closest("[data-qb-ind-del]");
+    if (!del) return;
+    b.qbIndirects.splice(Number(del.dataset.qbIndDel), 1);
+    renderQbIndirects();
+  });
+
   $("btn-qb-add-line")?.addEventListener("click", () => {
-    b.qbLines.push({ activity_id: "", activity_name: "", structural_element: "", unit: "m2", quantity: 0, ferc_factor: 1, unit_cost: 0, unit_pvp: 0 });
+    b.qbLines.push({ activity_id: "", activity_name: "", structural_element: "", notes: "", article_ref: "", unit: "", quantity: 1, ferc_factor: 1, unit_cost: 0, unit_pvp: 0 });
     renderQbLines();
   });
 
@@ -171,11 +464,12 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     for (const item of boqs) {
       b.qbLines.push({
         activity_id: null,
-        article_ref: item.article_ref || null,
+        article_ref: item.article_ref || "",
         activity_name: item.description,
-        structural_element: item.article_ref || "",
+        structural_element: "",
+        notes: "",
         unit: item.unit || "un",
-        quantity: Number(item.quantity || 0),
+        quantity: Number(item.quantity || 1),
         ferc_factor: 1,
         unit_cost: 0,
         unit_pvp: Number(item.unit_price || 0)
@@ -198,6 +492,17 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
         b.qbLines[idx].unit_pvp = Number(act.pvp_base || 0);
         renderQbLines();
       }
+      return;
+    }
+    if (e.target.classList.contains("qb-inp") && e.target.dataset.k === "structural_element") {
+      const val = e.target.value;
+      b.qbLines[idx].structural_element = val;
+      if (String(val).toLowerCase().includes("teto") && Number(b.qbLines[idx].ferc_factor || 1) === 1) {
+        b.qbLines[idx].ferc_factor = 3;
+        renderQbLines();
+        return;
+      }
+      recalcQbTotals(true);
     }
   });
 
@@ -208,16 +513,25 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     const idx = Number(tr.dataset.qbIdx);
     const k = e.target.dataset.k;
     b.qbLines[idx][k] = e.target.type === "number" ? Number(e.target.value || 0) : e.target.value;
-    const qty = Number(b.qbLines[idx].quantity || 0);
-    const ferc = Number(b.qbLines[idx].ferc_factor || 1);
-    tr.cells[7].innerHTML = `<strong>${fmtEur(qty * Number(b.qbLines[idx].unit_pvp || 0) * ferc)}</strong>`;
-    recalcQbTotals();
+    if (k === "ferc_factor") {
+      e.target.style.background = Number(b.qbLines[idx].ferc_factor || 1) !== 1 ? "#fff3cd" : "";
+    }
+    recalcQbTotals(true);
   });
 
   $("qb-lines-tbody")?.addEventListener("click", (e) => {
+    const tog = e.target.closest("[data-qb-toggle]");
+    if (tog) {
+      const idx = Number(tog.dataset.qbToggle);
+      if (b.qbExpanded.has(idx)) b.qbExpanded.delete(idx);
+      else b.qbExpanded.add(idx);
+      renderQbLines();
+      return;
+    }
     const del = e.target.closest("[data-qb-del]");
     if (!del) return;
     b.qbLines.splice(Number(del.dataset.qbDel), 1);
+    b.qbExpanded.clear();
     renderQbLines();
   });
 
@@ -226,11 +540,12 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       const status = btn.dataset.qbSave;
       const editId = $("qb-id").value.trim();
       const pid = $("qb-process-id").value.trim() || null;
-      const name = $("qb-name").value.trim();
-      if (!name) { alert("Indique o nome do orçamento."); return; }
+      const name = $("qb-name").value.trim() || (b.activeContext?.processName ? `Orçamento ${b.activeContext.processName}` : "");
+      if (!name) { alert("Indique o nome / identificação do orçamento."); return; }
 
       const validLines = b.qbLines.filter((l) => (l.activity_name || "").trim() || l.activity_id);
-      const totCost = validLines.reduce((s, l) => s + Number(l.quantity || 0) * Number(l.unit_cost || 0) * Number(l.ferc_factor || 1), 0);
+      const { totDirect, totIndirect, totMoHours } = recalcQbTotals(false);
+      const totCost = totDirect + totIndirect;
       const totPvp = validLines.reduce((s, l) => s + Number(l.quantity || 0) * Number(l.unit_pvp || 0) * Number(l.ferc_factor || 1), 0);
 
       const opt = ($("qb-opt").value.trim() || "A").toUpperCase();
@@ -245,10 +560,15 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
         revision_number: rev,
         quote_name: name,
         status,
-        team_size: Number($("qb-team").value || 2),
+        team_size: Number($("qb-team").value || 1),
         teo_days: Number($("qb-teo").value || 0),
-        tee_days: Number($("qb-tee").value || 0),
+        tee_days: Number($("qb-tee").value || 15),
+        total_hours: Number(totMoHours.toFixed(2)),
         concrete_pours_cnt: Number($("qb-pours").value || 0),
+        logistics_json: {
+          custosIndiretos: b.qbIndirects,
+          checklist: b.qbChecklist
+        },
         total_cost: Number(totCost.toFixed(2)),
         total_pvp: Number(totPvp.toFixed(2)),
         author_id: coreState.employee?.id || null
@@ -261,26 +581,32 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
         await supabase.from("quote_lines").delete().eq("quote_id", editId);
       } else {
         const yr = new Date().getFullYear().toString().slice(-2);
-        const code = `O-${yr}${Date.now().toString().slice(-4)}.${opt}.${rev}`;
+        const code = `O-${yr}${Date.now().toString().slice(-4)}.00.${opt}.${rev}`;
         const { data: qRow, error } = await supabase.from("quotes").insert({ quote_code: code, ...payload }).select("id").single();
         if (error) { alert("Erro ao criar orçamento: " + error.message); return; }
         quoteId = qRow.id;
       }
 
       if (validLines.length) {
-        const lineRows = validLines.map((l, i) => ({
-          quote_id: quoteId,
-          sort_order: i + 1,
-          article_ref: l.article_ref || null,
-          activity_id: l.activity_id || null,
-          activity_name: l.activity_name || "Atividade",
-          structural_element: l.structural_element || null,
-          unit: l.unit || "m2",
-          quantity: Number(l.quantity || 0),
-          ferc_factor: Number(l.ferc_factor || 1),
-          unit_cost: Number(l.unit_cost || 0),
-          unit_pvp: Number(l.unit_pvp || 0)
-        }));
+        const teamSize = Math.max(1, Number($("qb-team").value || 1));
+        const lineRows = validLines.map((l, i) => {
+          const m = computeLineMetrics(l, teamSize);
+          return {
+            quote_id: quoteId,
+            sort_order: i + 1,
+            article_ref: l.article_ref || null,
+            activity_id: l.activity_id || null,
+            activity_name: l.activity_name || "Atividade",
+            structural_element: l.structural_element || null,
+            notes: l.notes || null,
+            unit: l.unit || "m2",
+            quantity: Number(l.quantity || 0),
+            ferc_factor: Number(l.ferc_factor || 1),
+            estimated_hours: Number(m.rowHours.toFixed(2)),
+            unit_cost: Number(m.cdUnitBase.toFixed(4)),
+            unit_pvp: Number(l.unit_pvp || 0)
+          };
+        });
         const { error: lErr } = await supabase.from("quote_lines").insert(lineRows);
         if (lErr) { alert("Orçamento criado, mas erro nas linhas: " + lErr.message); }
       }
