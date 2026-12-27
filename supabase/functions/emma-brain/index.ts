@@ -103,7 +103,7 @@ async function resolveCaller(req: Request, body: any): Promise<ResolvedCaller> {
     let emp: any = null;
     if (override?.employee_id) {
       const empRows = await sb(
-        `employees?select=id,full_name,app_role,job_title_id,preferred_language,job_titles(name,default_app_role,financial_cloak)&id=eq.${encodeURIComponent(override.employee_id)}&limit=1`,
+        `employees?select=id,full_name,email,app_role,job_title_id,preferred_language,job_titles(name,default_app_role,financial_cloak)&id=eq.${encodeURIComponent(override.employee_id)}&limit=1`,
       );
       emp = empRows?.[0] || null;
     }
@@ -114,6 +114,7 @@ async function resolveCaller(req: Request, body: any): Promise<ResolvedCaller> {
         ctx: {
           employeeId: override.employee_id || emp?.id || null,
           displayName: override.display_name || emp?.full_name || "Utilizador",
+          email: emp?.email || null,
           appRole: override.app_role,
           jobTitleName: emp?.job_titles?.name || override.app_role,
           allowedModules: override.app_role === "admin" ? null : allowedModules,
@@ -129,7 +130,7 @@ async function resolveCaller(req: Request, body: any): Promise<ResolvedCaller> {
 
     // 2. Auto-match ANY active ConcreteCare employee by their phone number & Cargo!
     const activeEmps = await sb(
-      "employees?select=id,full_name,phone,app_role,job_title_id,preferred_language,job_titles(name,default_app_role,financial_cloak)&status=eq.active&phone=not.is.null&limit=300",
+      "employees?select=id,full_name,email,phone,app_role,job_title_id,preferred_language,job_titles(name,default_app_role,financial_cloak)&status=eq.active&phone=not.is.null&limit=300",
     );
     const matches = (activeEmps || []).filter((e: any) => phoneMatches(e.phone, phoneDigits));
     if (!matches.length) {
@@ -155,6 +156,7 @@ async function resolveCaller(req: Request, body: any): Promise<ResolvedCaller> {
       ctx: {
         employeeId: matched.id,
         displayName: matched.full_name,
+        email: matched.email || null,
         appRole: effectiveRole,
         jobTitleName: matched.job_titles?.name || effectiveRole,
         allowedModules,
@@ -177,7 +179,7 @@ async function resolveCaller(req: Request, body: any): Promise<ResolvedCaller> {
   const user = await userResp.json();
 
   const emps = await sb(
-    `employees?select=id,full_name,app_role,job_title_id,preferred_language,job_titles(name,financial_cloak)&auth_user_id=eq.${encodeURIComponent(user.id)}&status=eq.active&limit=1`,
+    `employees?select=id,full_name,email,app_role,job_title_id,preferred_language,job_titles(name,financial_cloak)&auth_user_id=eq.${encodeURIComponent(user.id)}&status=eq.active&limit=1`,
   );
   const emp = emps?.[0];
   if (!emp) throw { status: 403, message: "EMPLOYEE_NOT_FOUND" };
@@ -192,6 +194,7 @@ async function resolveCaller(req: Request, body: any): Promise<ResolvedCaller> {
     ctx: {
       employeeId: emp.id,
       displayName: emp.full_name,
+      email: emp.email || user.email || null,
       appRole: emp.app_role,
       jobTitleName: emp.job_titles?.name || emp.app_role,
       allowedModules,
@@ -264,7 +267,7 @@ function buildSystemInstruction(caller: ResolvedCaller, kbText: string): string 
   const cargo = caller.ctx.jobTitleName || caller.ctx.appRole;
   return [
     `És a **Emma**, a assistente nativa de IA do ConcreteCare ERP (especialistas em impermeabilização e reabilitação de betão em Portugal).`,
-    `Utilizador atual: ${caller.ctx.displayName} (Cargo: ${cargo}, perfil: ${caller.ctx.appRole}, canal: ${caller.ctx.channel}). Data de hoje: ${today}.`,
+    `Utilizador atual: ${caller.ctx.displayName} (${caller.ctx.email || "sem email Workspace"} · Cargo: ${cargo}, perfil: ${caller.ctx.appRole}, canal: ${caller.ctx.channel}). Data/hora atual (Europe/Lisbon): ${new Date().toISOString()} (${today}).`,
     `Idioma: responde em Português de Portugal (PT-PT) de forma natural, profissional e concisa com colaboradores e clientes — ou em Inglês se o utilizador (ex.: Luís Machado) falar em Inglês.`,
     `Estilo para WhatsApp/Voz: sê direta, usa listas curtas com valores formatados em euros (€) quando aplicável, e evita texto longo desnecessário.`,
     `Regras de acesso, procedimentos e segurança:`,

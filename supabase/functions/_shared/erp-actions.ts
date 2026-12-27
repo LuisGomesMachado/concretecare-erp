@@ -5,9 +5,18 @@
 // PostgreSQL (aligned with supabase/schema.sql) + Google Drive Vault archiving.
 // =============================================================================
 
+import {
+  ALL_WORKSPACE_ACTIONS,
+  buildWorkspaceGeminiTools,
+  executeWorkspaceAction,
+  isConcreteCareWorkspaceEmail,
+  WORKSPACE_WRITE_ACTIONS,
+} from "./google-workspace.ts";
+
 export interface ErpCallerContext {
   employeeId?: string | null;
   displayName: string;
+  email?: string | null;
   appRole: "admin" | "office" | "coordenador" | "operacional" | "cliente";
   jobTitleName?: string | null;
   allowedModules?: string[] | null;
@@ -67,6 +76,7 @@ export const WRITE_ACTIONS = new Set([
   "createExpense",
   "updateLeaveRequest",
   "saveKnowledgeEntry",
+  ...WORKSPACE_WRITE_ACTIONS,
 ]);
 
 // Actions that expose or mutate company financial data (blocked if financialCloak === true)
@@ -147,6 +157,7 @@ export const CONFIRM_REQUIRED_ACTIONS = new Set([
   "createExpense",
   "updateLeaveRequest",
   "saveKnowledgeEntry",
+  ...WORKSPACE_WRITE_ACTIONS,
 ]);
 
 // Actions restricted strictly to Admin users (e.g. modifying Emma's Corporate Brain)
@@ -579,6 +590,9 @@ export async function executeErpAction(
   p: any = {},
   ctx: ErpCallerContext,
 ): Promise<any> {
+  if (ALL_WORKSPACE_ACTIONS.has(action)) {
+    return await executeWorkspaceAction(action, p, ctx.email || "");
+  }
   const permErr = checkPermission(action, p, ctx);
   if (permErr) return { ok: false, error: "FORBIDDEN", message: permErr };
 
@@ -1818,5 +1832,9 @@ export function buildGeminiTools(ctx: ErpCallerContext) {
     },
   ];
 
-  return allTools.filter((t) => checkPermission(t.name, {}, ctx) === null);
+  const erpFiltered = allTools.filter((t) => checkPermission(t.name, {}, ctx) === null);
+  if (isConcreteCareWorkspaceEmail(ctx.email)) {
+    return [...erpFiltered, ...buildWorkspaceGeminiTools()];
+  }
+  return erpFiltered;
 }
