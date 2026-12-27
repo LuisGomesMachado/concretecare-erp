@@ -2552,13 +2552,14 @@
         </h3>
         <button type="button" class="btn-icon" onclick="this.closest('dialog').close()" aria-label="Fechar">✕</button>
       </header>
-      <div class="modal-body" style="padding:20px 22px;gap:16px;">
-        <p id="pdf-ready-msg" style="margin:0;font-size:13.5px;color:#334155;">O PDF foi gerado e a proposta foi guardada com sucesso em <strong>01.02 - Propostas Comerciais</strong>.</p>
+      <div class="modal-body" style="padding:20px 22px;gap:14px;">
+        <p id="pdf-ready-msg" style="margin:0;font-size:13.5px;color:#334155;"></p>
         <div style="text-align:center;">
           <a id="btn-pdf-view" href="#" target="_blank" rel="noopener" class="btn-primary" style="background:#0ea5e9;border-color:#0ea5e9;text-decoration:none;display:inline-flex;align-items:center;gap:6px;padding:10px 24px;font-size:14px;font-weight:700;">
             <span class="material-symbols-outlined" style="font-size:18px;">visibility</span> Ver PDF
           </a>
         </div>
+        <div id="pdf-ready-attachments" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;font-size:12px;color:#334155;"></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px;">
           <a id="btn-pdf-gmail" href="#" target="_blank" rel="noopener" class="btn-primary" style="background:#28a745;border-color:#28a745;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:10px 14px;font-size:13px;font-weight:700;">
             📝 Criar Rascunho no Gmail

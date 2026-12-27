@@ -18,6 +18,8 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     clients: [],
     contacts: [],
     paymentTerms: [],
+    emailTemplates: [],
+    docTemplates: [],
     qbLines: [],
     qbIndirects: [],
     qbChecklist: {},
@@ -43,7 +45,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
 
   async function ensureCatalogLoaded() {
     if (b.loaded) return;
-    const [wtRes, actRes, recRes, resRes, elRes, indRes, chkRes, clRes, cntRes, ptRes] = await Promise.all([
+    const [wtRes, actRes, recRes, resRes, elRes, indRes, chkRes, clRes, cntRes, ptRes, emRes, dtRes] = await Promise.all([
       supabase.from("work_types").select("id,code,name").eq("is_active", true).order("sort_order"),
       supabase.from("activities").select("id,activity_code,work_type_id,name,unit,cost_direct_total,pvp_base").eq("is_active", true).order("activity_code"),
       supabase.from("activity_recipes").select("activity_id,resource_id,qty_per_unit,resources(id,name,unit,unit_cost,category)").limit(2500),
@@ -52,8 +54,10 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       supabase.from("indirect_cost_types").select("id,code,name,unit,unit_cost,calc_type").eq("is_active", true).order("name"),
       supabase.from("checklist_questions").select("id,question_text,answer_type,phase,work_type_id,sort_order").eq("is_active", true).order("sort_order"),
       supabase.from("clients").select("id,name,nif,city").order("name"),
-      supabase.from("contacts").select("id,client_id,full_name,job_role,email").order("full_name"),
-      supabase.from("payment_terms").select("id,code,short_label,long_clause_text").order("code")
+      supabase.from("contacts").select("id,client_id,salutation,full_name,job_role,email").order("full_name"),
+      supabase.from("payment_terms").select("id,code,short_label,long_clause_text").order("code"),
+      supabase.from("email_templates").select("template_key,subject_template,body_template"),
+      supabase.from("document_templates").select("id,name,drive_file_id,trigger_type,trigger_values").eq("is_active", true)
     ]);
     b.workTypes = wtRes.data || [];
     b.activities = actRes.data || [];
@@ -65,6 +69,8 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     b.clients = clRes.data || [];
     b.contacts = cntRes.data || [];
     b.paymentTerms = ptRes.data || [];
+    b.emailTemplates = emRes.data || [];
+    b.docTemplates = dtRes.data || [];
     b.loaded = true;
   }
 
@@ -1143,7 +1149,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       return;
     }
     const [{ data: q }, { data: qLines }] = await Promise.all([
-      supabase.from("quotes").select("id,quote_code,quote_name,teo_days,team_size,total_cost,logistics_json").eq("id", qid).single(),
+      supabase.from("quotes").select("id,quote_code,quote_name,work_type_id,teo_days,team_size,total_cost,logistics_json,work_types(name)").eq("id", qid).single(),
       supabase.from("quote_lines").select("*").eq("quote_id", qid).order("sort_order")
     ]);
     b.pbQuoteMeta = q || null;
@@ -1594,13 +1600,70 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     $("dlg-pdf-medicoes")?.showModal();
   });
 
+  function matchProposalAttachments(workTypeName) {
+    const clean = (s) => String(s || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const activeActivityCodes = new Set();
+    const activeProducts = [];
+
+    for (const ln of b.pbLines) {
+      if (ln.activity_name) activeProducts.push(clean(ln.activity_name));
+      const act = b.activities.find((a) => a.id === ln.activity_id);
+      if (act?.activity_code) {
+        activeActivityCodes.add(clean(act.activity_code));
+        const numMatch = String(act.activity_code).match(/\d+/);
+        if (numMatch) activeActivityCodes.add(numMatch[0]);
+      }
+      const bom = Array.isArray(ln.bomItems) ? ln.bomItems : buildDefaultBomForActivity(ln.activity_id);
+      for (const it of bom) {
+        if (it.name) activeProducts.push(clean(it.name));
+      }
+    }
+
+    // Legacy aliases from 6_Mod_Comercial.js
+    const aliases = [];
+    for (const p of activeProducts) {
+      if (p.includes("seal plug") || p.includes("tiges")) aliases.push("tampoes", "seal plug");
+      if (p.includes("seal ring") || p.includes("aneis")) aliases.push("aneis hidroexpansivos", "seal ring");
+      if (p.includes("mws")) aliases.push("junta mws", "mws");
+      if (p.includes("epem")) aliases.push("epem");
+      if (p.includes("epel")) aliases.push("epel");
+      if (p.includes("epdm")) aliases.push("epdm");
+    }
+    activeProducts.push(...aliases);
+
+    const wtClean = clean(workTypeName);
+    const matched = [];
+    const seen = new Set();
+    for (const dt of b.docTemplates) {
+      if (!dt.drive_file_id || seen.has(dt.drive_file_id)) continue;
+      if (String(dt.name || "").toUpperCase().startsWith("TEMPLATE_DOC_")) continue;
+      const tType = clean(dt.trigger_type).toUpperCase();
+      const triggers = (Array.isArray(dt.trigger_values) ? dt.trigger_values : []).map(clean).filter(Boolean);
+      let hit = false;
+      if (tType === "ALWAYS" || tType === "GLOBAL") hit = true;
+      else if (tType === "WORK TYPE" || tType === "WORK_TYPE") hit = Boolean(wtClean && triggers.includes(wtClean));
+      else if (tType === "ACTIVITY") hit = triggers.some((t) => activeActivityCodes.has(t));
+      else if (tType === "PRODUCT") hit = activeProducts.some((p) => triggers.some((t) => p.includes(t) || t.includes(p)));
+      if (hit) {
+        seen.add(dt.drive_file_id);
+        matched.push({
+          name: dt.name,
+          driveFileId: dt.drive_file_id,
+          url: `https://drive.google.com/file/d/${dt.drive_file_id}/view`
+        });
+      }
+    }
+    return matched;
+  }
+
   $("btn-med-confirm-pdf")?.addEventListener("click", async () => {
     const propId = $("pb-id").value.trim();
     if (!propId) return;
     const medicoes = readMedicoesFromModal();
     const contactSel = $("pb-contact");
     const contactObj = b.contacts.find((c) => c.id === contactSel?.value);
-    const directorName = contactSel && contactSel.value ? (contactSel.options[contactSel.selectedIndex]?.text || "") : "";
+    // Only the contact's name (no "(Cargo)" suffix)
+    const directorName = contactObj?.full_name || "";
 
     const btn = $("btn-med-confirm-pdf");
     btn.disabled = true;
@@ -1627,16 +1690,47 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
 
       $("dlg-pdf-medicoes")?.close();
 
-      // Open Step 2 Modal: PDF Gerado (Ver PDF + Criar Rascunho no Gmail)
+      // Open Step 2 Modal: PDF Gerado (exact legacy email template + attachment rules)
       const pc = $("pb-code")?.value?.trim() || "Proposta";
       const proj = b.activePropContext?.processName || $("pb-name")?.value?.trim() || "";
+      const wtName = b.pbQuoteMeta?.work_types?.name || String(data.templateUsed || "").replace(/^TEMPLATE_DOC_/i, "") || "";
       const toEmail = contactObj?.email || "";
-      const subject = `Proposta Comercial ${pc} — ${proj}`;
-      const bodyText = `Exmo.(a) ${contactObj?.full_name || "Cliente"},\n\nEnviamos em anexo a nossa Proposta Comercial ${pc} referente a ${proj}.\n\nLink do documento PDF: ${data.driveUrl || ""}\n\nFicamos ao inteiro dispor para qualquer esclarecimento.\n\nCom os melhores cumprimentos,\nConcreteCare`;
+      const dirFirst = contactObj?.full_name ? contactObj.full_name.trim().split(/\s+/)[0] : "";
+      const tituloDirector = contactObj?.salutation && dirFirst
+        ? `${contactObj.salutation} ${dirFirst}`
+        : (dirFirst || "Cliente");
+
+      const emTpl = b.emailTemplates.find((t) => String(t.template_key || "").toLowerCase() === wtName.toLowerCase());
+      const subject = emTpl?.subject_template && emTpl.subject_template !== "(Sem Assunto)"
+        ? `${emTpl.subject_template} — ${pc} (${proj})`
+        : `Proposta Comercial ${pc} — ${proj}`;
+
+      const rawBody = emTpl?.body_template || "Bom dia {{TITULO_DIRECTOR}},\n\nSegue em anexo a Proposta Comercial {{PC}} relativa ao projeto {{PROJECT}}.";
+      const portalLink = `${location.origin}/portal.html?portal=${encodeURIComponent(pc)}`;
+      const annexes = matchProposalAttachments(wtName);
+      const annexLines = annexes.length
+        ? `\n\nAnexos Técnicos & Garantia:\n` + annexes.map((a) => `• ${a.name}: ${a.url}`).join("\n")
+        : "";
+
+      const bodyText = rawBody
+        .replace(/\{\{TITULO_DIRECTOR\}\}/gi, tituloDirector)
+        .replace(/\{\{PC\}\}/gi, pc)
+        .replace(/\{\{PROJECT\}\}/gi, proj) +
+        `\n\nProposta PDF (${pc}): ${data.driveUrl || ""}` +
+        annexLines +
+        `\n\n✅ Adjudicar Proposta Online: ${portalLink}` +
+        `\n\nQualquer questão suplementar, encontro-me ao dispor.\n\nCumprimentos,\nDepartamento Comercial\nCONCRETECARE — www.concretecare.pt`;
+
       const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(toEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
 
       if ($("pdf-ready-msg")) {
-        $("pdf-ready-msg").innerHTML = `O PDF (<strong>${esc(data.templateUsed || "Template")}</strong>) foi gerado e guardado em <strong>01.02 - Propostas Comerciais</strong>.`;
+        $("pdf-ready-msg").innerHTML = `<strong>${esc(pc)}</strong> criada com sucesso e guardada em <strong>01.02 - Propostas Comerciais</strong>.`;
+      }
+      if ($("pdf-ready-attachments")) {
+        const allDocs = [{ name: `${pc} (Proposta PDF)`, url: data.driveUrl || "#" }, ...annexes];
+        $("pdf-ready-attachments").innerHTML =
+          `<div style="font-weight:700;color:#1e293b;margin-bottom:6px;">📎 Anexos selecionados pelas regras (${allDocs.length}):</div>` +
+          allDocs.map((d) => `<div style="padding:2px 0;">• <a href="${esc(d.url)}" target="_blank" rel="noopener" style="color:#0056b3;text-decoration:none;font-weight:600;">${esc(d.name)}</a></div>`).join("");
       }
       if ($("btn-pdf-view")) $("btn-pdf-view").href = data.driveUrl || "#";
       if ($("btn-pdf-gmail")) $("btn-pdf-gmail").href = gmailUrl;
