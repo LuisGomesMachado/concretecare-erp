@@ -1351,6 +1351,37 @@ export async function executeErpAction(
     }
 
     const asVoiceNote = Boolean(p.asVoiceNote);
+    const sendTemplateFallback = async () => {
+      const firstName = String(target.full_name || "Equipa").split(" ")[0];
+      const safeBody = msgText.replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 900);
+      const tplR = await fetch(`https://graph.facebook.com/v22.0/${phoneNumberId}/messages`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to: toE164,
+          type: "template",
+          template: {
+            name: "aviso_equipa_emma",
+            language: { code: "pt_PT" },
+            components: [
+              {
+                type: "body",
+                parameters: [
+                  { type: "text", text: firstName },
+                  { type: "text", text: ctx.displayName },
+                  { type: "text", text: safeBody },
+                ],
+              },
+            ],
+          },
+        }),
+      });
+      const tplData = await tplR.json();
+      return { ok: tplR.ok, data: tplData };
+    };
+
     if (asVoiceNote) {
       // Generate TTS MP3 via Gemini 3.8 Flash-Lite TTS and upload to Meta Media API
       try {
@@ -1415,6 +1446,10 @@ export async function executeErpAction(
             if (sendA.ok) {
               return { ok: true, action, employee: { id: target.id, full_name: target.full_name, phone: toE164 }, inAppNotified: true, whatsappSent: true, format: "audio", messageId: sendAData?.messages?.[0]?.id };
             }
+            const fb = await sendTemplateFallback();
+            if (fb.ok) {
+              return { ok: true, action, employee: { id: target.id, full_name: target.full_name, phone: toE164 }, inAppNotified: true, whatsappSent: true, format: "utility_template", note: "Enviado como template oficial (fora da janela de 24h para áudio direto).", messageId: fb.data?.messages?.[0]?.id };
+            }
             return {
               ok: true,
               action,
@@ -1422,6 +1457,7 @@ export async function executeErpAction(
               inAppNotified: true,
               whatsappSent: false,
               whatsappError: sendAData?.error?.message || `HTTP ${sendA.status}`,
+              templateFallbackError: fb.data?.error?.message || null,
             };
           }
         }
@@ -1444,6 +1480,19 @@ export async function executeErpAction(
     });
     const waData = await waR.json();
     if (!waR.ok) {
+      const fb = await sendTemplateFallback();
+      if (fb.ok) {
+        return {
+          ok: true,
+          action,
+          employee: { id: target.id, full_name: target.full_name, phone: toE164 },
+          inAppNotified: true,
+          whatsappSent: true,
+          format: "utility_template",
+          note: "Enviado como template oficial ConcreteCare (fora da janela de 24h).",
+          messageId: fb.data?.messages?.[0]?.id,
+        };
+      }
       return {
         ok: true,
         action,
@@ -1451,7 +1500,7 @@ export async function executeErpAction(
         inAppNotified: true,
         whatsappSent: false,
         whatsappError: waData?.error?.message || `HTTP ${waR.status}`,
-        hint: "Se o colaborador não falou com a Emma nas últimas 24h, a Meta exige que ele envie uma mensagem primeiro ou que seja usado um Template aprovado com método de pagamento ativo.",
+        templateFallbackError: fb.data?.error?.message || null,
       };
     }
     return {

@@ -418,6 +418,41 @@ Deno.serve(async (req) => {
 
   try {
     const body = await req.json();
+
+    // Internal service_role helper to ensure the proactive WhatsApp Utility Template exists
+    if (body?.internalAction === "createTeamTemplate") {
+      const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+      const svcKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+      if (!token || token !== svcKey) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+      const waToken = Deno.env.get("WHATSAPP_ACCESS_TOKEN") || "";
+      const wabaId = String(body.wabaId || "1620594203445812");
+      const createR = await fetch(`https://graph.facebook.com/v22.0/${wabaId}/message_templates`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${waToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "aviso_equipa_emma",
+          language: "pt_PT",
+          category: "UTILITY",
+          components: [
+            {
+              type: "BODY",
+              text: "Olá {{1}}, aviso da equipa ConcreteCare ({{2}}): {{3}}",
+              example: {
+                body_text: [["João", "Luis Machado", "Segunda-feira às 8h temos betonagem na obra Belém Vista."]],
+              },
+            },
+          ],
+        }),
+      });
+      const createData = await createR.json();
+      const listR = await fetch(
+        `https://graph.facebook.com/v22.0/${wabaId}/message_templates?name=aviso_equipa_emma`,
+        { headers: { Authorization: `Bearer ${waToken}` } },
+      );
+      const listData = await listR.json();
+      return json({ ok: true, createStatus: createR.status, createData, templates: listData?.data || [] });
+    }
+
     const caller = await resolveCaller(req, body);
     const conv = await getOrCreateConversation(caller.ctx.channel, caller.externalKey, caller.ctx.employeeId);
 
