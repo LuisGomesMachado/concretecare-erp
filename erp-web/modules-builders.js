@@ -1723,13 +1723,14 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
           </a>
         </div>`;
 
+      const logoUrl = `${location.origin}/logo-email.png`;
       const htmlSignature = `
         <br><div style="font-family:Arial,sans-serif;color:#333;font-size:14px;">
           <p>Qualquer questão suplementar, encontro-me ao dispor.</p>
           <p>Cumprimentos,</p>
-          <p><strong>Departamento Comercial</strong></p><br>
-          <img src="https://concretecare.pt/wp-content/uploads/2022/10/Logo-Concretecare.png" alt="ConcreteCare Logo" style="max-height:100px;width:auto;">
-          <p><a href="http://www.concretecare.pt" style="color:#0056b3;text-decoration:none;">www.concretecare.pt</a></p>
+          <p><strong>Departamento Comercial</strong></p>
+          <img src="${esc(logoUrl)}" alt="ConcreteCare" height="96" style="height:96px;width:auto;display:block;margin:10px 0 6px;">
+          <p><a href="https://www.concretecare.pt" style="color:#0056b3;text-decoration:none;">www.concretecare.pt</a></p>
         </div>`;
 
       const finalHtmlEmail = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#333;">${formattedBodyHtml}${htmlButton}${htmlSignature}</div>`;
@@ -1766,6 +1767,11 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
   $("btn-pdf-gmail")?.addEventListener("click", async () => {
     const draftPayload = b.lastPdfDraftPayload;
     if (!draftPayload) return;
+    // Open window synchronously inside the click gesture so Chrome never blocks it as a popup
+    const gmailWin = window.open("", "_blank");
+    if (gmailWin) {
+      gmailWin.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>A criar rascunho no Gmail...</title><style>body{font-family:Inter,Arial,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f8fafc;color:#1e293b;}.box{text-align:center;background:#fff;padding:28px 36px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.08);}</style></head><body><div class="box"><h3 style="margin:0 0 8px;">📝 A criar rascunho no Gmail...</h3><p style="margin:0;color:#64748b;font-size:14px;">A anexar a proposta e as fichas técnicas em PDF...</p></div></body></html>`);
+    }
     const btn = $("btn-pdf-gmail");
     btn.disabled = true;
     btn.textContent = "⏳ A criar rascunho no Gmail...";
@@ -1782,9 +1788,15 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
         throw new Error(detail);
       }
       if (!data?.ok) throw new Error(data?.message || data?.error || "Falha ao criar rascunho no Gmail.");
-      if (data.draftUrl) window.open(data.draftUrl, "_blank", "noopener");
-      alert(`✓ Rascunho criado no Gmail com ${data.attachedCount || 0} anexo(s) PDF e botão de adjudicação!`);
+      if (data.draftUrl) {
+        if (gmailWin && !gmailWin.closed) gmailWin.location.href = data.draftUrl;
+        else window.open(data.draftUrl, "_blank", "noopener");
+      } else if (gmailWin && !gmailWin.closed) {
+        gmailWin.close();
+      }
+      $("dlg-pdf-ready")?.close();
     } catch (err) {
+      if (gmailWin && !gmailWin.closed) gmailWin.close();
       alert("Erro ao criar rascunho no Gmail: " + (err.message || err));
     } finally {
       btn.disabled = false;
