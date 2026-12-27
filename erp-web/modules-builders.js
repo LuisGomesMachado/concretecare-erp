@@ -32,6 +32,12 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     pbLines: [],
     pbQuoteMeta: null,
     pbSelectedPayCodes: new Set(),
+    pbCurrentStatus: "em_estudo_comercial",
+    pbValidUntil: null,
+    pbAutosaveTimer: null,
+    pbSaving: false,
+    pbDirtyAfterSave: false,
+    pbHasSavedOnce: false,
     loaded: false
   };
 
@@ -1049,14 +1055,14 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       }
     });
 
-    const discPct = Number($("pb-disc")?.value || 0);
-    const ship = Number($("pb-ship")?.value || 0);
+    const discPct = 0;
+    const ship = 0;
     const indItems = Array.isArray(b.pbQuoteMeta?.logistics_json?.custosIndiretos) ? b.pbQuoteMeta.logistics_json.custosIndiretos : [];
     const logCost = indItems.reduce((s, c) => s + Number(c.qtd || 0) * Number(c.precoUnit ?? c.preco ?? c.unit_cost ?? 0), 0);
-    const totalIndirect = logCost + ship;
+    const totalIndirect = logCost;
     const totalXRay = totalDirect + totalIndirect;
 
-    const afterDisc = subtotal * (1 - discPct / 100) + ship;
+    const afterDisc = subtotal;
     const useVmo = Boolean($("pb-vmo")?.checked);
     const vmo = useVmo && afterDisc > 0 && afterDisc < 1800 ? Number((1800 - afterDisc).toFixed(2)) : 0;
     const total = Number((afterDisc + vmo).toFixed(2));
@@ -1065,7 +1071,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     if ($("pb-prod-cost")) $("pb-prod-cost").textContent = `${totalDirect.toFixed(2)} €`;
     if ($("pb-xray-direct-tot")) $("pb-xray-direct-tot").textContent = `${totalDirect.toFixed(2)} €`;
     if ($("pb-xray-log")) $("pb-xray-log").textContent = `${logCost.toFixed(2)} €`;
-    if ($("pb-xray-ship")) $("pb-xray-ship").textContent = `${ship.toFixed(2)} €`;
+    if ($("pb-xray-ship")) $("pb-xray-ship").textContent = "0.00 €";
     if ($("pb-xray-ind-tot")) $("pb-xray-ind-tot").textContent = `${totalIndirect.toFixed(2)} €`;
     if ($("pb-xray-grand-tot")) $("pb-xray-grand-tot").textContent = `${totalXRay.toFixed(2)} €`;
     if ($("pb-tot-final")) $("pb-tot-final").textContent = fmtEur(total);
@@ -1230,12 +1236,12 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       $("pb-client").value = pr?.client_id || clientId || "";
       fillPbContactSelect(pr?.client_id || clientId || "");
       $("pb-quote").value = pr?.quote_id || "";
-      $("pb-disc").value = pr?.discount_pct || 0;
-      $("pb-ship").value = pr?.shipment_cost || 0;
       $("pb-vmo").checked = Number(pr?.vmo_cod500_value || 0) > 0;
-      $("pb-valid").value = pr?.valid_until ? String(pr.valid_until).slice(0, 10) : "";
       $("pb-notes").value = pr?.notes || "";
       $("pb-pay-text").value = pr?.payment_terms_text || "";
+      b.pbCurrentStatus = pr?.status || "em_estudo_comercial";
+      b.pbValidUntil = pr?.valid_until ? String(pr.valid_until).slice(0, 10) : new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      b.pbHasSavedOnce = true;
       (pr?.payment_term_codes || []).forEach((c) => b.pbSelectedPayCodes.add(c));
       b.pbLines = (lines || []).map((l) => ({ ...l, vd_unit_base: Number(l.unit_pvp || 0), ajuste_pct: 0, ferc_factor: 1 }));
       renderPbPaymentCheckboxes();
@@ -1252,11 +1258,10 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       $("pb-client").value = clientId || "";
       fillPbContactSelect(clientId || "");
       $("pb-quote").value = "";
-      $("pb-disc").value = 0;
-      $("pb-ship").value = 0;
       $("pb-vmo").checked = true;
-      const d30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
-      $("pb-valid").value = d30;
+      b.pbCurrentStatus = "em_estudo_comercial";
+      b.pbValidUntil = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      b.pbHasSavedOnce = false;
       $("pb-notes").value = "";
       $("pb-pay-text").value = "";
       if ($("pb-base-quote-code")) $("pb-base-quote-code").textContent = "—";
@@ -1270,66 +1275,51 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       }
     }
 
+    clearTimeout(b.pbAutosaveTimer);
+    b.pbAutosaveTimer = null;
+    b.pbDirtyAfterSave = false;
+    setPbAutosaveStatus(proposalId ? "☁️ Guardado automaticamente" : "☁️ Guarda automaticamente ao editar");
+
     b.activePropContext = { processId, processName, clientId, city };
     $("dlg-proposal-builder").showModal();
   }
 
-  $("pb-client")?.addEventListener("change", (e) => fillPbContactSelect(e.target.value));
-  $("pb-quote")?.addEventListener("change", (e) => loadQuoteForProposal(e.target.value, true));
+  function setPbAutosaveStatus(text, color = "#64748b") {
+    const el = $("pb-autosave-status");
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = color;
+  }
 
-  $("pb-pay-grid")?.addEventListener("change", (e) => {
-    if (!e.target.classList.contains("pb-pay-cb")) return;
-    const code = e.target.value;
-    if (e.target.checked) b.pbSelectedPayCodes.add(code);
-    else b.pbSelectedPayCodes.delete(code);
-    const clauses = b.paymentTerms
-      .filter((pt) => b.pbSelectedPayCodes.has(pt.code))
-      .map((pt) => pt.long_clause_text || pt.short_label);
-    $("pb-pay-text").value = clauses.join("\n");
-  });
+  function hasProposalContent() {
+    if ($("pb-id")?.value?.trim()) return true;
+    if ($("pb-quote")?.value) return true;
+    if (b.pbLines.some((l) => (l.activity_name || "").trim())) return true;
+    if ($("pb-notes")?.value?.trim()) return true;
+    if (b.pbSelectedPayCodes.size > 0) return true;
+    return false;
+  }
 
-  ["pb-disc", "pb-ship", "pb-vmo"].forEach((id) => $(id)?.addEventListener("input", calcPbTotals));
-  $("pb-vmo")?.addEventListener("change", calcPbTotals);
-
-  $("btn-pb-add-line")?.addEventListener("click", () => {
-    b.pbLines.push({ activity_name: "", structural_element: "", unit: "m2", quantity: 1, unit_pvp: 0, vd_unit_base: 0, cd_unit_base: 0, ferc_factor: 1, ajuste_pct: 0, _manualPvp: true });
-    renderPbLines();
-  });
-
-  $("pb-lines-tbody")?.addEventListener("input", (e) => {
-    if (!e.target.classList.contains("pb-inp")) return;
-    const tr = e.target.closest("tr[data-pb-idx]");
-    if (!tr) return;
-    const idx = Number(tr.dataset.pbIdx);
-    const k = e.target.dataset.k;
-    const val = e.target.type === "number" ? Number(e.target.value || 0) : e.target.value;
-    b.pbLines[idx][k] = val;
-    if (k === "unit_pvp") {
-      b.pbLines[idx]._manualPvp = true;
-      b.pbLines[idx].vd_unit_base = val;
-    } else if (k === "ajuste_pct") {
-      b.pbLines[idx]._manualPvp = false;
-      const m = computePbLineMetrics(b.pbLines[idx]);
-      b.pbLines[idx].unit_pvp = m.vdUnitProp;
+  async function persistProposal({ targetStatus = null, silent = false } = {}) {
+    if (b.pbSaving) {
+      b.pbDirtyAfterSave = true;
+      return false;
     }
-    calcPbTotals();
-  });
+    const status = targetStatus || b.pbCurrentStatus || "em_estudo_comercial";
+    const editId = $("pb-id").value.trim();
+    const code = $("pb-code").value.trim();
+    const name = $("pb-name").value.trim() || (b.activePropContext?.processName ? `PE ${b.activePropContext.processName}` : "");
+    if (!code || !name) {
+      if (!silent) alert("Indique o código PC e o nome da proposta.");
+      return false;
+    }
+    if (silent && !hasProposalContent()) return false;
 
-  $("pb-lines-tbody")?.addEventListener("click", (e) => {
-    const del = e.target.closest("[data-pb-del]");
-    if (!del) return;
-    b.pbLines.splice(Number(del.dataset.pbDel), 1);
-    renderPbLines();
-  });
+    b.pbSaving = true;
+    b.pbDirtyAfterSave = false;
+    setPbAutosaveStatus("⏳ A guardar...", "#0056b3");
 
-  document.querySelectorAll("[data-pb-save]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const status = btn.dataset.pbSave;
-      const editId = $("pb-id").value.trim();
-      const code = $("pb-code").value.trim();
-      const name = $("pb-name").value.trim() || (b.activePropContext?.processName ? `PE ${b.activePropContext.processName}` : "");
-      if (!code || !name) { alert("Indique o código PC e o nome da proposta."); return; }
-
+    try {
       const { subtotal, discPct, ship, vmo, total } = calcPbTotals();
       const stageMap = {
         em_estudo_comercial: "Em Estudo Comercial",
@@ -1354,19 +1344,28 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
         payment_term_codes: Array.from(b.pbSelectedPayCodes),
         payment_terms_text: $("pb-pay-text").value.trim() || null,
         notes: $("pb-notes").value.trim() || null,
-        valid_until: $("pb-valid").value || null,
+        valid_until: b.pbValidUntil || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
         commercial_owner_id: coreState.employee?.id || null
       };
 
       let propId = editId;
       if (editId) {
         const { error } = await supabase.from("proposals").update(payload).eq("id", editId);
-        if (error) { alert("Erro ao atualizar proposta: " + error.message); return; }
+        if (error) {
+          setPbAutosaveStatus("⚠️ Erro ao guardar", "#dc2626");
+          if (!silent) alert("Erro ao atualizar proposta: " + error.message);
+          return false;
+        }
         await supabase.from("proposal_lines").delete().eq("proposal_id", editId);
       } else {
         const { data: pRow, error } = await supabase.from("proposals").insert(payload).select("id").single();
-        if (error) { alert("Erro ao criar proposta: " + error.message); return; }
+        if (error) {
+          setPbAutosaveStatus("⚠️ Erro ao guardar", "#dc2626");
+          if (!silent) alert("Erro ao criar proposta: " + error.message);
+          return false;
+        }
         propId = pRow.id;
+        $("pb-id").value = propId;
       }
 
       const validLines = b.pbLines.filter((l) => (l.activity_name || "").trim());
@@ -1388,6 +1387,106 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
         await supabase.from("proposal_lines").insert(rows);
       }
 
+      b.pbCurrentStatus = status;
+      b.pbHasSavedOnce = true;
+      const nowTime = new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      setPbAutosaveStatus(`✓ Guardado automaticamente às ${nowTime}`, "#15803d");
+      return true;
+    } finally {
+      b.pbSaving = false;
+      if (b.pbDirtyAfterSave) {
+        b.pbDirtyAfterSave = false;
+        schedulePbAutosave();
+      }
+    }
+  }
+
+  function schedulePbAutosave() {
+    if (!$("dlg-proposal-builder")?.open) return;
+    clearTimeout(b.pbAutosaveTimer);
+    setPbAutosaveStatus("✏️ Alterações por guardar...", "#d97706");
+    b.pbAutosaveTimer = setTimeout(() => {
+      b.pbAutosaveTimer = null;
+      persistProposal({ silent: true });
+    }, 900);
+  }
+
+  $("dlg-proposal-builder")?.addEventListener("close", async () => {
+    if (b.pbAutosaveTimer) {
+      clearTimeout(b.pbAutosaveTimer);
+      b.pbAutosaveTimer = null;
+      await persistProposal({ silent: true });
+    }
+    if (b.pbHasSavedOnce) {
+      await coreState.refreshAll?.();
+      window.refreshActiveProcessModal?.();
+    }
+  });
+
+  $("pb-name")?.addEventListener("input", schedulePbAutosave);
+  $("pb-code")?.addEventListener("input", schedulePbAutosave);
+  $("pb-notes")?.addEventListener("input", schedulePbAutosave);
+  $("pb-pay-text")?.addEventListener("input", schedulePbAutosave);
+  $("pb-contact")?.addEventListener("change", schedulePbAutosave);
+  $("pb-client")?.addEventListener("change", (e) => { fillPbContactSelect(e.target.value); schedulePbAutosave(); });
+  $("pb-quote")?.addEventListener("change", async (e) => { await loadQuoteForProposal(e.target.value, true); schedulePbAutosave(); });
+
+  $("pb-pay-grid")?.addEventListener("change", (e) => {
+    if (!e.target.classList.contains("pb-pay-cb")) return;
+    const code = e.target.value;
+    if (e.target.checked) b.pbSelectedPayCodes.add(code);
+    else b.pbSelectedPayCodes.delete(code);
+    const clauses = b.paymentTerms
+      .filter((pt) => b.pbSelectedPayCodes.has(pt.code))
+      .map((pt) => pt.long_clause_text || pt.short_label);
+    $("pb-pay-text").value = clauses.join("\n");
+    schedulePbAutosave();
+  });
+
+  $("pb-vmo")?.addEventListener("change", () => { calcPbTotals(); schedulePbAutosave(); });
+
+  $("btn-pb-add-line")?.addEventListener("click", () => {
+    b.pbLines.push({ activity_name: "", structural_element: "", unit: "m2", quantity: 1, unit_pvp: 0, vd_unit_base: 0, cd_unit_base: 0, ferc_factor: 1, ajuste_pct: 0, _manualPvp: true });
+    renderPbLines();
+    schedulePbAutosave();
+  });
+
+  $("pb-lines-tbody")?.addEventListener("input", (e) => {
+    if (!e.target.classList.contains("pb-inp")) return;
+    const tr = e.target.closest("tr[data-pb-idx]");
+    if (!tr) return;
+    const idx = Number(tr.dataset.pbIdx);
+    const k = e.target.dataset.k;
+    const val = e.target.type === "number" ? Number(e.target.value || 0) : e.target.value;
+    b.pbLines[idx][k] = val;
+    if (k === "unit_pvp") {
+      b.pbLines[idx]._manualPvp = true;
+      b.pbLines[idx].vd_unit_base = val;
+    } else if (k === "ajuste_pct") {
+      b.pbLines[idx]._manualPvp = false;
+      const m = computePbLineMetrics(b.pbLines[idx]);
+      b.pbLines[idx].unit_pvp = m.vdUnitProp;
+    }
+    calcPbTotals();
+    schedulePbAutosave();
+  });
+
+  $("pb-lines-tbody")?.addEventListener("click", (e) => {
+    const del = e.target.closest("[data-pb-del]");
+    if (!del) return;
+    b.pbLines.splice(Number(del.dataset.pbDel), 1);
+    renderPbLines();
+    schedulePbAutosave();
+  });
+
+  document.querySelectorAll("[data-pb-save]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const targetStatus = btn.dataset.pbSave;
+      clearTimeout(b.pbAutosaveTimer);
+      b.pbAutosaveTimer = null;
+      while (b.pbSaving) await new Promise((r) => setTimeout(r, 50));
+      const ok = await persistProposal({ targetStatus, silent: false });
+      if (!ok) return;
       $("dlg-proposal-builder").close();
       await coreState.refreshAll?.();
       window.refreshActiveProcessModal?.();
@@ -1432,7 +1531,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     w.document.write(`<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>${esc($("pb-code").value)} — Proposta ConcreteCare</title>
       <style>body{font-family:Inter,Arial,sans-serif;color:#111827;margin:36px;line-height:1.45;}header{display:flex;justify-content:space-between;border-bottom:4px solid #0056b3;padding-bottom:14px;margin-bottom:24px;}h1{margin:0;color:#0056b3;font-size:22px;}table{width:100%;border-collapse:collapse;margin:18px 0;font-size:13px;}th,td{border:1px solid #cbd5e1;padding:8px 10px;text-align:left;}th{background:#f1f5f9;} .num{text-align:right;} .tot{font-size:18px;font-weight:800;color:#15803d;text-align:right;margin-top:10px;} .box{background:#f8fafc;border:1px solid #e2e8f0;padding:12px;border-radius:6px;margin-top:18px;font-size:12px;}</style></head><body>
       <header><div><h1>CONCRETECARE</h1><div>Proposta Comercial • <strong>${esc($("pb-code").value)}</strong></div></div>
-      <div style="text-align:right;font-size:12px;"><strong>Data:</strong> ${new Date().toLocaleDateString("pt-PT")}<br><strong>Validade:</strong> ${esc($("pb-valid").value || "30 dias")}</div></header>
+      <div style="text-align:right;font-size:12px;"><strong>Data:</strong> ${new Date().toLocaleDateString("pt-PT")}<br><strong>Validade:</strong> 30 dias</div></header>
       <p><strong>Cliente:</strong> ${esc(cli?.name || "—")} ${cli?.nif ? `(NIF ${esc(cli.nif)})` : ""}<br><strong>Projeto:</strong> ${esc(b.activePropContext?.processName || $("pb-name").value)}</p>
       <table><thead><tr><th>#</th><th>Descrição dos Trabalhos</th><th>Elemento</th><th>Un</th><th class="num">Qtd</th><th class="num">P. Unit.</th><th class="num">Total</th></tr></thead><tbody>
       ${b.pbLines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.activity_name)}</td><td>${esc(l.structural_element || "—")}</td><td>${esc(l.unit)}</td><td class="num">${Number(l.quantity || 0)}</td><td class="num">${fmtEur(l.unit_pvp)}</td><td class="num">${fmtEur(Number(l.quantity || 0) * Number(l.unit_pvp || 0))}</td></tr>`).join("")}

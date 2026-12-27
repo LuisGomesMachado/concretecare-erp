@@ -2038,14 +2038,9 @@
               <div id="pb-teo-pill" style="height:38px;display:flex;align-items:center;justify-content:center;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:6px;font-weight:800;color:#0284c7;font-size:13.5px;">0 Dias</div>
             </label>
           </div>
-          <div class="grid-4" style="margin-top:10px;">
+          <div class="grid-2" style="margin-top:10px;">
             <label class="field"><span>Código PC *</span><input id="pb-code" type="text" placeholder="PC-26701" required></label>
             <label class="field"><span>Orçamento Base</span><select id="pb-quote"><option value="">— Manual / Sem Orçamento —</option></select></label>
-            <label class="field"><span>Validade (Data)</span><input id="pb-valid" type="date"></label>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <label class="field"><span>Desconto (%)</span><input id="pb-disc" type="number" step="0.1" min="0" max="100" value="0"></label>
-              <label class="field"><span>Transporte (€)</span><input id="pb-ship" type="number" step="0.01" min="0" value="0"></label>
-            </div>
           </div>
           <label class="field" style="margin-top:10px;">
             <span>Observações Comerciais (Visível no PDF)</span>
@@ -2142,7 +2137,7 @@
         </div>
       </div>
 
-      <footer class="modal-foot" style="justify-content:space-between;flex-wrap:wrap;background:#f8fafc;">
+      <footer class="modal-foot" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;background:#f8fafc;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button>
           <select id="pb-tpl-sel" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;" title="Template Google Docs">
@@ -2153,9 +2148,9 @@
           </select>
           <button type="button" id="btn-pb-drive-pdf" class="btn-primary" style="background:#0ea5e9;border-color:#0ea5e9;font-size:12px;">📄 Gerar PDF (Visualizar)</button>
           <button type="button" id="btn-pb-preview" class="btn-secondary" style="font-size:12px;">🖨️ Pré-visualizar</button>
+          <span id="pb-autosave-status" class="muted" style="font-size:12px;margin-left:6px;">☁️ Guarda automaticamente</span>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn-secondary" data-pb-save="em_estudo_comercial">💾 Guardar Rascunho</button>
           <button type="button" class="btn-primary" data-pb-save="enviada">📤 Marcar Enviada</button>
           <button type="button" class="btn-primary" style="background:#28a745;" data-pb-save="adjudicada">🏆 Adjudicar (Criar Obra)</button>
         </div>
