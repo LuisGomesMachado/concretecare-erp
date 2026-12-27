@@ -1382,6 +1382,49 @@ export async function executeErpAction(
       return { ok: tplR.ok, data: tplData };
     };
 
+    // Check if the employee has messaged Emma on WhatsApp in the last 23 hours (Meta 24h service window).
+    // Meta returns HTTP 200 synchronously on free-form sends outside 24h and drops them asynchronously (131047),
+    // so we MUST route directly to the approved Utility Template whenever outside the 24h window!
+    let within24hWindow = false;
+    try {
+      const convRows = await sb(
+        `emma_conversations?select=id&channel=eq.whatsapp&external_key=eq.${encodeURIComponent(toE164)}&limit=1`,
+      );
+      if (convRows?.[0]?.id) {
+        const cutoff = new Date(Date.now() - 23 * 60 * 60 * 1000).toISOString();
+        const recentInbound = await sb(
+          `emma_messages?select=id&conversation_id=eq.${convRows[0].id}&direction=eq.inbound&created_at=gt.${encodeURIComponent(cutoff)}&limit=1`,
+        );
+        within24hWindow = Boolean(recentInbound?.[0]?.id);
+      }
+    } catch (e) {
+      console.warn("24h window check fallback:", e);
+    }
+
+    if (!within24hWindow) {
+      const tpl = await sendTemplateFallback();
+      if (tpl.ok) {
+        return {
+          ok: true,
+          action,
+          employee: { id: target.id, full_name: target.full_name, phone: toE164 },
+          inAppNotified: true,
+          whatsappSent: true,
+          format: "utility_template",
+          note: "Enviado via template oficial aprovado pela Meta (aviso_equipa_emma) porque o colaborador não iniciou conversa nas últimas 24h.",
+          messageId: tpl.data?.messages?.[0]?.id,
+        };
+      }
+      return {
+        ok: true,
+        action,
+        employee: { id: target.id, full_name: target.full_name, phone: toE164 },
+        inAppNotified: true,
+        whatsappSent: false,
+        whatsappError: tpl.data?.error?.message || "Falha ao enviar template aviso_equipa_emma.",
+      };
+    }
+
     if (asVoiceNote) {
       // Generate TTS MP3 via Gemini 3.8 Flash-Lite TTS and upload to Meta Media API
       try {
