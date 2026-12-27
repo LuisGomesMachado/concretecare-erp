@@ -1183,14 +1183,14 @@ export async function executeErpAction(
     let allocRows: any[] = [];
     if (p.obraId) {
       const oRows = await sb(
-        `obras?select=id,obra_code,project_name,status,site_address,city,drive_folder_id,clients(name)&id=eq.${encodeURIComponent(p.obraId)}&limit=1`,
+        `obras?select=id,obra_code,project_name,status,address,city,clients(name),processes(drive_folder_id)&id=eq.${encodeURIComponent(p.obraId)}&limit=1`,
       );
       if (oRows?.[0]) {
         allocRows = [{ obra_id: oRows[0].id, role: "coordenador", obras: oRows[0] }];
       }
     } else if (targetEmpId) {
       const allAllocs = await sb(
-        `obra_allocations?select=id,obra_id,role,start_date,end_date,obras(id,obra_code,project_name,status,site_address,city,drive_folder_id,clients(name))&employee_id=eq.${encodeURIComponent(targetEmpId)}`,
+        `obra_allocations?select=id,obra_id,role,start_date,end_date,obras(id,obra_code,project_name,status,address,city,clients(name),processes(drive_folder_id))&employee_id=eq.${encodeURIComponent(targetEmpId)}`,
       );
       allocRows = (allAllocs || []).filter((a: any) => {
         if (!a.obras || a.obras.status === "concluida" || a.obras.status === "cancelada") return false;
@@ -1203,7 +1203,7 @@ export async function executeErpAction(
     // Fallback for Admin/Coordenador testing without an explicit allocation row: return active obras
     if (!allocRows.length && (ctx.appRole === "admin" || ctx.appRole === "coordenador")) {
       const activeObras = await sb(
-        "obras?select=id,obra_code,project_name,status,site_address,city,drive_folder_id,clients(name)&status=in.(em_execucao,planeada,ativa)&order=updated_at.desc&limit=5",
+        "obras?select=id,obra_code,project_name,status,address,city,clients(name),processes(drive_folder_id)&status=eq.em_execucao&order=updated_at.desc&limit=5",
       );
       allocRows = (activeObras || []).map((o: any) => ({ obra_id: o.id, role: "coordenador", obras: o }));
     }
@@ -1217,7 +1217,7 @@ export async function executeErpAction(
           `obra_zones?select=id,area_name,activity_name,unit,planned_qty,executed_qty,progress_pct,assigned_employee_id,planned_start_date,planned_end_date,initial_photo_doc_id,notes&obra_id=eq.${obra.id}&order=area_name`,
         ),
         sb(
-          `field_work_logs?select=id,obra_zone_id,employee_id,area_name,activity_name,started_at,finished_at,duration_hours,status,progress_pct,qty_produced,photo_before_doc_id,photo_after_doc_id,notes,employees(full_name)&obra_id=eq.${obra.id}&work_date=eq.${workDate}&order=created_at.desc`,
+          `field_work_logs?select=id,obra_zone_id,employee_id,area_name,activity_name,started_at,finished_at,duration_hours,status,progress_pct,qty_produced,photo_before_doc_id,photo_after_doc_id,notes,employees!field_work_logs_employee_id_fkey(full_name)&obra_id=eq.${obra.id}&work_date=eq.${workDate}&order=created_at.desc`,
         ),
         sb(
           `daily_site_reports?select=id,report_date,weather_morning,weather_afternoon,occurrences,stoppage_reason&obra_id=eq.${obra.id}&report_date=eq.${workDate}&limit=1`,
@@ -1247,7 +1247,7 @@ export async function executeErpAction(
         obraCode: obra.obra_code,
         projectName: obra.project_name,
         clientName: obra.clients?.name || null,
-        address: [obra.site_address, obra.city].filter(Boolean).join(", ") || null,
+        address: [obra.address, obra.city].filter(Boolean).join(", ") || null,
         allocationRole: alloc.role,
         isTeamLeader: isLeader,
         openZones,
@@ -1300,10 +1300,11 @@ export async function executeErpAction(
     }
 
     const [obraRows, allocRows] = await Promise.all([
-      sb(`obras?select=id,obra_code,project_name,drive_folder_id&id=eq.${obraId}&limit=1`),
+      sb(`obras?select=id,obra_code,project_name,processes(drive_folder_id)&id=eq.${obraId}&limit=1`),
       sb(`obra_allocations?select=role&obra_id=eq.${obraId}&employee_id=eq.${ctx.employeeId}&limit=1`),
     ]);
     const obra = obraRows?.[0];
+    const obraFolderId = obra?.processes?.drive_folder_id || null;
     const isLeader = isTeamLeaderRole(allocRows?.[0]?.role, ctx);
     const activityName = String(p.activityName || zoneRow?.activity_name || "Execução em Obra").trim();
     const areaName = String(p.areaName || zoneRow?.area_name || "Zona Geral").trim();
@@ -1340,7 +1341,7 @@ export async function executeErpAction(
         fileName: `FotoInicial_${workDate}_${obra?.obra_code || "OBRA"}_${safeArea}_${safeUser}.${ext}`,
         workLogId: workLog.id,
         docCategory: "photo_before",
-        obraFolderId: obra?.drive_folder_id || null,
+        obraFolderId,
         uploadedBy: ctx.employeeId,
       });
       if (photoDoc?.documentId) {
@@ -1407,11 +1408,12 @@ export async function executeErpAction(
     }
 
     const [obraRows, allocRows, zoneRows] = await Promise.all([
-      sb(`obras?select=id,obra_code,project_name,drive_folder_id&id=eq.${obraId}&limit=1`),
+      sb(`obras?select=id,obra_code,project_name,processes(drive_folder_id)&id=eq.${obraId}&limit=1`),
       sb(`obra_allocations?select=role&obra_id=eq.${obraId}&employee_id=eq.${ctx.employeeId}&limit=1`),
       obraZoneId ? sb(`obra_zones?select=*&id=eq.${obraZoneId}&limit=1`) : Promise.resolve([]),
     ]);
     const obra = obraRows?.[0];
+    const obraFolderId = obra?.processes?.drive_folder_id || null;
     const zoneRow = zoneRows?.[0] || null;
     const isLeader = isTeamLeaderRole(allocRows?.[0]?.role, ctx);
 
@@ -1481,7 +1483,7 @@ export async function executeErpAction(
         fileName: `FotoFinal_${workDate}_${obra?.obra_code || "OBRA"}_${safeArea}_${safeUser}.${ext}`,
         workLogId: workLog.id,
         docCategory: "photo_after",
-        obraFolderId: obra?.drive_folder_id || null,
+        obraFolderId,
         uploadedBy: ctx.employeeId,
       });
       if (photoDoc?.documentId) {
@@ -1589,7 +1591,7 @@ export async function executeErpAction(
     const workDate = String(p.date || getLisbonDateStr());
     const [logs, allocs, reports] = await Promise.all([
       sb(
-        `field_work_logs?select=id,obra_id,employee_id,area_name,activity_name,status,duration_hours,qty_produced,progress_pct,photo_before_doc_id,photo_after_doc_id,notes,obras(obra_code,project_name),employees(full_name)&work_date=eq.${workDate}&order=created_at.desc&limit=100`,
+        `field_work_logs?select=id,obra_id,employee_id,area_name,activity_name,status,duration_hours,qty_produced,progress_pct,photo_before_doc_id,photo_after_doc_id,notes,obras(obra_code,project_name),employees!field_work_logs_employee_id_fkey(full_name)&work_date=eq.${workDate}&order=created_at.desc&limit=100`,
       ),
       sb(
         `obra_allocations?select=obra_id,employee_id,role,start_date,end_date,obras(obra_code,project_name,status),employees(full_name)&limit=100`,
