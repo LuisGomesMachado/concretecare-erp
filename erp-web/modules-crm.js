@@ -527,7 +527,38 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       bCom.className = "pipe-tab" + (mod.activePipeTab === "comercial" ? " active-com" : "");
       bCom.setAttribute("aria-selected", String(mod.activePipeTab === "comercial"));
       renderPipeline();
+      if (mod.activePipeTab === "comercial") syncSentProposalsFromGmail();
     });
+  });
+
+  let lastGmailSyncAt = 0;
+  let gmailSyncRunning = false;
+  async function syncSentProposalsFromGmail(force = false) {
+    const now = Date.now();
+    if (gmailSyncRunning || (!force && now - lastGmailSyncAt < 20000)) return;
+    if (!mod.proposals.some((p) => ["em_estudo_comercial", "rascunho"].includes(p.status))) return;
+    gmailSyncRunning = true;
+    lastGmailSyncAt = now;
+    try {
+      const { data, error } = await supabase.functions.invoke("drive-vault", {
+        body: { action: "sync_sent_proposals" }
+      });
+      if (!error && data?.ok && Array.isArray(data.moved) && data.moved.length > 0) {
+        await loadCrmData();
+      }
+    } catch {
+      // Silent background sync — never interrupt user if Gmail readonly scope isn't enabled yet
+    } finally {
+      gmailSyncRunning = false;
+    }
+  }
+
+  // Auto-sync when returning to the ERP tab after hitting Send in Gmail, or when opening Pipeline view
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") syncSentProposalsFromGmail();
+  });
+  document.querySelector('[data-view="pipeline"]')?.addEventListener("click", () => {
+    setTimeout(() => syncSentProposalsFromGmail(), 300);
   });
 
   $("btn-pipe-refresh")?.addEventListener("click", () => loadCrmData());

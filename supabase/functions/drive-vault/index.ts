@@ -108,7 +108,7 @@ async function getGoogleDriveToken(): Promise<string> {
   return data.access_token;
 }
 
-async function getGoogleGmailToken(impersonateEmail: string): Promise<string> {
+async function getGoogleGmailToken(impersonateEmail: string, scope = "https://www.googleapis.com/auth/gmail.compose"): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const rawSa = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON") || "";
   if (!rawSa) throw new Error("Secret GOOGLE_SERVICE_ACCOUNT_JSON não configurado.");
@@ -118,7 +118,7 @@ async function getGoogleGmailToken(impersonateEmail: string): Promise<string> {
   const claim = b64uStr(JSON.stringify({
     iss: sa.client_email,
     sub: impersonateEmail,
-    scope: "https://www.googleapis.com/auth/gmail.compose",
+    scope,
     aud: "https://oauth2.googleapis.com/token",
     iat: now,
     exp: now + 3600
@@ -790,6 +790,64 @@ serve(async (req: Request) => {
         attachedCount,
         draftUrl: `https://mail.google.com/mail/u/0/#drafts?compose=${encodeURIComponent(msgId)}`
       });
+    }
+
+    if (action === "sync_sent_proposals") {
+      if (!caller.employee) return jsonResp({ ok: false, error: "FORBIDDEN" }, 403);
+      const mailbox = String(body.senderEmail || caller.user?.email || "").trim();
+      if (!mailbox) return jsonResp({ ok: false, error: "MISSING_MAILBOX" }, 400);
+
+      const sbHeaders = { apikey: caller.svcKey, Authorization: `Bearer ${caller.svcKey}`, "Content-Type": "application/json" };
+      const pResp = await fetch(
+        `${caller.supaUrl}/rest/v1/proposals?status=in.(em_estudo_comercial,rascunho)&select=id,proposal_code&order=updated_at.desc&limit=30`,
+        { headers: sbHeaders }
+      );
+      const pending: Array<{ id: string; proposal_code: string }> = pResp.ok ? (await pResp.json()) : [];
+      if (!pending.length) return jsonResp({ ok: true, checked: 0, moved: [] });
+
+      const gmailToken = await getGoogleGmailToken(mailbox, "https://www.googleapis.com/auth/gmail.readonly");
+      const moved: string[] = [];
+
+      await Promise.all(pending.map(async (p) => {
+        const shortPc = String(p.proposal_code || "").split(" - ")[0].trim();
+        if (!shortPc) return;
+        try {
+          const q = `in:sent "${shortPc}"`;
+          const sResp = await fetch(
+            `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${encodeURIComponent(q)}&maxResults=1`,
+            { headers: { Authorization: `Bearer ${gmailToken}` } }
+          );
+          if (!sResp.ok) return;
+          const sData = await sResp.json();
+          const msgId = sData?.messages?.[0]?.id;
+          if (!msgId) return;
+
+          // Fetch exact Gmail send timestamp
+          let sentIso = new Date().toISOString();
+          try {
+            const mResp = await fetch(
+              `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(msgId)}?format=minimal`,
+              { headers: { Authorization: `Bearer ${gmailToken}` } }
+            );
+            if (mResp.ok) {
+              const mData = await mResp.json();
+              if (mData?.internalDate) sentIso = new Date(Number(mData.internalDate)).toISOString();
+            }
+          } catch {}
+
+          const uResp = await fetch(
+            `${caller.supaUrl}/rest/v1/proposals?id=eq.${encodeURIComponent(p.id)}`,
+            {
+              method: "PATCH",
+              headers: sbHeaders,
+              body: JSON.stringify({ status: "enviada", kanban_stage: "Enviadas", sent_at: sentIso })
+            }
+          );
+          if (uResp.ok) moved.push(shortPc);
+        } catch {}
+      }));
+
+      return jsonResp({ ok: true, checked: pending.length, moved });
     }
 
     return jsonResp({ ok: false, error: "UNKNOWN_ACTION", action }, 400);
