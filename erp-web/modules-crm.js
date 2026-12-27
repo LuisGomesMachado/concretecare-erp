@@ -63,6 +63,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     proposals: [],
     guides: [],
     zones: [],
+    jobTitles: [],
     paymentTerms: [],
     portalGrants: [],
     quickEntTarget: null,
@@ -73,7 +74,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
   };
 
   async function loadCrmData() {
-    const [clRes, cnRes, prRes, qRes, propRes, gdRes, zRes, ptRes, aclRes] = await Promise.all([
+    const [clRes, cnRes, prRes, qRes, propRes, gdRes, zRes, ptRes, aclRes, jtRes] = await Promise.all([
       supabase.from("clients").select("id,client_code,internal_number,name,client_class,rating,categories,nif,address,postal_code,city,email,phone,linkedin_url,billing_close_day,payment_due_days,default_payment_terms").order("internal_number", { ascending: true, nullsFirst: false }).order("name"),
       supabase.from("contacts").select("id,contact_code,client_id,salutation,full_name,job_role,email,phone,linkedin_url,rating,clients(name)").order("full_name"),
       supabase.from("processes").select("id,process_code,client_id,primary_contact_id,site_manager_contact_id,name,country,district,zone_id,city,address,phase,kanban_status,priority,source,is_urgent,is_suspended,promoter_name,promoter_contact,architecture_firm,architect_name,engineering_firm,engineer_name,supervision_firm,supervisor_name,notes,created_at,clients(name),zones(name)").order("created_at", { ascending: false }),
@@ -82,7 +83,8 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       supabase.from("transport_guides").select("id,guide_code,status,dispatched_at,dispatched_by_name,received_by_name,origin:locations!transport_guides_origin_location_id_fkey(name),dest:locations!transport_guides_destination_location_id_fkey(name)").order("dispatched_at", { ascending: false }).limit(150),
       supabase.from("zones").select("id,name").order("name"),
       supabase.from("payment_terms").select("id,code,short_label").order("code"),
-      supabase.from("portal_access_grants").select("id,process_id,contact_id,entity_role,can_access,can_view_financials").limit(1000)
+      supabase.from("portal_access_grants").select("id,process_id,contact_id,entity_role,can_access,can_view_financials").limit(1000),
+      supabase.from("job_titles").select("id,name").order("name")
     ]);
 
     mod.clients = clRes.data || [];
@@ -94,6 +96,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     mod.zones = zRes.data || [];
     mod.paymentTerms = ptRes.data || [];
     mod.portalGrants = aclRes.data || [];
+    mod.jobTitles = jtRes.data || [];
     mod.loaded = true;
     populateGlobalDatalists();
 
@@ -689,12 +692,19 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       mod.quickCntTarget = qCnt.dataset.quickCnt;
       const parentName = qCnt.dataset.quickParent ? ($(qCnt.dataset.quickParent)?.value || "") : "";
       const parentCli = mod.clients.find((c) => normKey(c.name) === normKey(parentName));
-      fillClientSelect("cnt-client", parentCli?.id || "");
+      const quickRoleMap = {
+        Arquiteto: "Arquiteto",
+        Engenheiro: "Engenheiro Civil",
+        Fiscal: "Fiscalização",
+        Promotor: "Dono de Obra",
+        Particular: "Dono de Obra"
+      };
+      const mappedRole = qCnt.dataset.quickRole ? (quickRoleMap[qCnt.dataset.quickRole] || qCnt.dataset.quickRole) : "";
       $("dlg-cnt-title").textContent = "Adicionar Novo Contacto";
       $("form-contact").reset();
       $("cnt-id").value = "";
-      if (parentCli?.id) $("cnt-client").value = parentCli.id;
-      if (qCnt.dataset.quickRole) $("cnt-role").value = qCnt.dataset.quickRole;
+      fillClientSelect("cnt-client", parentCli?.id || "");
+      fillRoleSelect("cnt-role", mappedRole);
       $("dlg-contact").showModal();
       return;
     }
@@ -1209,11 +1219,11 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       const c = mod.contacts.find((x) => x.id === editCnt.dataset.editContact);
       if (!c) return;
       fillClientSelect("cnt-client", c.client_id);
+      fillRoleSelect("cnt-role", c.job_role || "");
       $("dlg-cnt-title").textContent = "Editar Contacto";
       $("cnt-id").value = c.id;
       $("cnt-salutation").value = c.salutation || "";
       $("cnt-name").value = c.full_name || "";
-      $("cnt-role").value = c.job_role || "";
       $("cnt-phone").value = c.phone || "";
       $("cnt-email").value = c.email || "";
       $("cnt-linkedin").value = c.linkedin_url || "";
@@ -1329,11 +1339,23 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     el.value = selectedId || "";
   }
 
+  function fillRoleSelect(selectId, selectedValue) {
+    const el = $(selectId);
+    if (!el) return;
+    const names = mod.jobTitles.map((j) => j.name).filter(Boolean);
+    const val = String(selectedValue || "").trim();
+    if (val && !names.includes(val)) names.push(val);
+    el.innerHTML = `<option value="">— Selecionar Cargo —</option>` +
+      names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    el.value = val;
+  }
+
   $("btn-new-contact")?.addEventListener("click", () => {
-    fillClientSelect("cnt-client");
     $("dlg-cnt-title").textContent = "Adicionar Novo Contacto";
     $("form-contact").reset();
     $("cnt-id").value = "";
+    fillClientSelect("cnt-client");
+    fillRoleSelect("cnt-role", "");
     $("dlg-contact").showModal();
   });
   $("dlg-contact")?.addEventListener("close", () => { $("dlg-contact").returnValue = ""; });
