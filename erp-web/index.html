@@ -1980,11 +1980,13 @@
         </div>
       </div>
 
-      <footer class="modal-foot" style="justify-content:flex-end;flex-wrap:wrap;gap:8px;background:#f8fafc;">
-        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
-        <button type="button" class="btn-secondary" data-qb-save="rascunho">💾 Guardar Rascunho</button>
-        <button type="button" class="btn-primary" style="background:#ffc107;color:#1f2937;border-color:#ffc107;" data-qb-save="pendente_aprovacao">📤 Submeter p/ Aprovação</button>
-        <button type="button" class="btn-primary" style="background:#28a745;border-color:#28a745;" data-qb-save="aprovado_tecnico">✅ Aprovar Internamente</button>
+      <footer class="modal-foot" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;background:#f8fafc;">
+        <span id="qb-autosave-status" class="muted" style="font-size:12px;display:inline-flex;align-items:center;gap:6px;">☁️ Guarda automaticamente</span>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button>
+          <button type="button" id="btn-qb-submit" class="btn-primary" style="background:#ffc107;color:#1f2937;border-color:#ffc107;" data-qb-save="pendente_aprovacao" hidden>📤 Submeter p/ Aprovação</button>
+          <button type="button" id="btn-qb-approve" class="btn-primary" style="background:#28a745;border-color:#28a745;" data-qb-save="aprovado_tecnico" hidden>✅ Aprovar Internamente</button>
+        </div>
       </footer>
     </form>
   </dialog>

@@ -23,6 +23,11 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     qbExpanded: new Set(),
     qbDragIdx: null,
     qbVistorias: [],
+    qbCurrentStatus: "rascunho",
+    qbAutosaveTimer: null,
+    qbSaving: false,
+    qbDirtyAfterSave: false,
+    qbHasSavedOnce: false,
     pbLines: [],
     loaded: false
   };
@@ -454,6 +459,8 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       $("qb-teo").value = q?.teo_days ? String(q.teo_days) : "";
       $("qb-tee").value = q?.tee_days != null ? String(q.tee_days) : "15";
       $("qb-pours").value = q?.concrete_pours_cnt || 0;
+      b.qbCurrentStatus = q?.status || "rascunho";
+      b.qbHasSavedOnce = true;
       const savedBoms = Array.isArray(q?.logistics_json?.lineBoms) ? q.logistics_json.lineBoms : [];
       b.qbLines = (lines || []).map((l, i) => ({
         ...l,
@@ -477,16 +484,177 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       $("qb-teo").value = "";
       $("qb-tee").value = 15;
       $("qb-pours").value = 0;
+      b.qbCurrentStatus = "rascunho";
+      b.qbHasSavedOnce = false;
       b.qbLines = [{ activity_id: "", activity_name: "", structural_element: "", notes: "", article_ref: "", unit: "", quantity: 1, ferc_factor: 1, unit_cost: 0, unit_pvp: 0, bomItems: [] }];
       b.qbIndirects = [];
       b.qbChecklist = {};
     }
+
+    // Role-based approval button visibility: Admin approves directly; non-admin submits for approval
+    const isAdmin = coreState.employee?.app_role === "admin";
+    if ($("btn-qb-approve")) $("btn-qb-approve").hidden = !isAdmin;
+    if ($("btn-qb-submit")) $("btn-qb-submit").hidden = isAdmin;
+
+    clearTimeout(b.qbAutosaveTimer);
+    b.qbAutosaveTimer = null;
+    b.qbDirtyAfterSave = false;
+    setAutosaveStatus(quoteId ? "☁️ Guardado automaticamente" : "☁️ Guarda automaticamente ao editar");
 
     b.activeContext = { processId, processName, clientId, city };
     syncWorkTypeUi();
     renderQbIndirects();
     $("dlg-quote-builder").showModal();
   }
+
+  function setAutosaveStatus(text, color = "#64748b") {
+    const el = $("qb-autosave-status");
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = color;
+  }
+
+  function hasQuoteContent() {
+    if ($("qb-id")?.value?.trim()) return true;
+    if ($("qb-name")?.value?.trim()) return true;
+    if ($("qb-wt")?.value) return true;
+    if (b.qbIndirects.length > 0) return true;
+    if (b.qbLines.some((l) => l.activity_id || (l.activity_name || "").trim())) return true;
+    return false;
+  }
+
+  async function persistQuote({ targetStatus = null, silent = false } = {}) {
+    if (b.qbSaving) {
+      b.qbDirtyAfterSave = true;
+      return false;
+    }
+    const status = targetStatus || b.qbCurrentStatus || "rascunho";
+    const editId = $("qb-id").value.trim();
+    const pid = $("qb-process-id").value.trim() || null;
+    const rawName = $("qb-name").value.trim();
+    const name = rawName || (b.activeContext?.processName ? `Orçamento ${b.activeContext.processName}` : "Orçamento Rascunho");
+
+    if (silent && !hasQuoteContent()) return false;
+
+    b.qbSaving = true;
+    b.qbDirtyAfterSave = false;
+    setAutosaveStatus("⏳ A guardar...", "#0056b3");
+
+    try {
+      const validLines = b.qbLines.filter((l) => (l.activity_name || "").trim() || l.activity_id);
+      const { totDirect, totIndirect, totMoHours } = recalcQbTotals(false);
+      const totCost = totDirect + totIndirect;
+      const totPvp = validLines.reduce((s, l) => s + Number(l.quantity || 0) * Number(l.unit_pvp || 0) * Number(l.ferc_factor || 1), 0);
+
+      const opt = ($("qb-opt").value.trim() || "A").toUpperCase();
+      const rev = Number($("qb-rev").value || 1);
+      const payload = {
+        process_id: pid,
+        client_id: b.activeContext?.clientId || null,
+        project_name: b.activeContext?.processName || name,
+        city: b.activeContext?.city || null,
+        work_type_id: $("qb-wt").value || null,
+        option_code: opt,
+        revision_number: rev,
+        quote_name: name,
+        status,
+        team_size: Number($("qb-team").value || 1),
+        teo_days: Number($("qb-teo").value || 0),
+        tee_days: Number($("qb-tee").value || 15),
+        total_hours: Number(totMoHours.toFixed(2)),
+        concrete_pours_cnt: Number($("qb-pours").value || 0),
+        logistics_json: {
+          custosIndiretos: b.qbIndirects,
+          checklist: b.qbChecklist,
+          lineBoms: validLines.map((l) => Array.isArray(l.bomItems) ? l.bomItems : [])
+        },
+        total_cost: Number(totCost.toFixed(2)),
+        total_pvp: Number(totPvp.toFixed(2)),
+        author_id: coreState.employee?.id || null
+      };
+
+      let quoteId = editId;
+      if (editId) {
+        const { error } = await supabase.from("quotes").update(payload).eq("id", editId);
+        if (error) {
+          setAutosaveStatus("⚠️ Erro ao guardar", "#dc2626");
+          if (!silent) alert("Erro ao atualizar orçamento: " + error.message);
+          return false;
+        }
+        await supabase.from("quote_lines").delete().eq("quote_id", editId);
+      } else {
+        const yr = new Date().getFullYear().toString().slice(-2);
+        const code = `O-${yr}${Date.now().toString().slice(-4)}.00.${opt}.${rev}`;
+        const { data: qRow, error } = await supabase.from("quotes").insert({ quote_code: code, ...payload }).select("id,quote_code").single();
+        if (error) {
+          setAutosaveStatus("⚠️ Erro ao guardar", "#dc2626");
+          if (!silent) alert("Erro ao criar orçamento: " + error.message);
+          return false;
+        }
+        quoteId = qRow.id;
+        $("qb-id").value = quoteId;
+        if ($("qb-code-display")) $("qb-code-display").textContent = `(${qRow.quote_code})`;
+      }
+
+      if (validLines.length) {
+        const teamSize = Math.max(1, Number($("qb-team").value || 1));
+        const lineRows = validLines.map((l, i) => {
+          const m = computeLineMetrics(l, teamSize);
+          return {
+            quote_id: quoteId,
+            sort_order: i + 1,
+            article_ref: l.article_ref || null,
+            activity_id: l.activity_id || null,
+            activity_name: l.activity_name || "Atividade",
+            structural_element: l.structural_element || null,
+            notes: l.notes || null,
+            unit: l.unit || "m2",
+            quantity: Number(l.quantity || 0),
+            ferc_factor: Number(l.ferc_factor || 1),
+            estimated_hours: Number(m.rowHours.toFixed(2)),
+            unit_cost: Number(m.cdUnitBase.toFixed(4)),
+            unit_pvp: Number(l.unit_pvp || 0)
+          };
+        });
+        const { error: lErr } = await supabase.from("quote_lines").insert(lineRows);
+        if (lErr && !silent) alert("Orçamento guardado, mas erro nas linhas: " + lErr.message);
+      }
+
+      b.qbCurrentStatus = status;
+      b.qbHasSavedOnce = true;
+      const nowTime = new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      setAutosaveStatus(`✓ Guardado automaticamente às ${nowTime}`, "#15803d");
+      return true;
+    } finally {
+      b.qbSaving = false;
+      if (b.qbDirtyAfterSave) {
+        b.qbDirtyAfterSave = false;
+        scheduleQbAutosave();
+      }
+    }
+  }
+
+  function scheduleQbAutosave() {
+    if (!$("dlg-quote-builder")?.open) return;
+    clearTimeout(b.qbAutosaveTimer);
+    setAutosaveStatus("✏️ Alterações por guardar...", "#d97706");
+    b.qbAutosaveTimer = setTimeout(() => {
+      b.qbAutosaveTimer = null;
+      persistQuote({ silent: true });
+    }, 900);
+  }
+
+  $("dlg-quote-builder")?.addEventListener("close", async () => {
+    if (b.qbAutosaveTimer) {
+      clearTimeout(b.qbAutosaveTimer);
+      b.qbAutosaveTimer = null;
+      await persistQuote({ silent: true });
+    }
+    if (b.qbHasSavedOnce) {
+      await coreState.refreshAll?.();
+      window.refreshActiveProcessModal?.();
+    }
+  });
 
   $("btn-qb-popout")?.addEventListener("click", () => {
     const qid = $("qb-id")?.value?.trim();
@@ -508,10 +676,12 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     window.open(`${location.pathname}?${qs.toString()}`, "_blank");
   });
 
-  $("qb-wt")?.addEventListener("change", syncWorkTypeUi);
-  $("qb-team")?.addEventListener("input", () => recalcQbTotals(true));
-  $("qb-teo")?.addEventListener("input", () => recalcQbTotals(false));
-  $("qb-tee")?.addEventListener("input", () => recalcQbTotals(false));
+  $("qb-name")?.addEventListener("input", scheduleQbAutosave);
+  $("qb-wt")?.addEventListener("change", () => { syncWorkTypeUi(); scheduleQbAutosave(); });
+  $("qb-team")?.addEventListener("input", () => { recalcQbTotals(true); scheduleQbAutosave(); });
+  $("qb-teo")?.addEventListener("input", () => { recalcQbTotals(false); scheduleQbAutosave(); });
+  $("qb-tee")?.addEventListener("input", () => { recalcQbTotals(false); scheduleQbAutosave(); });
+  $("qb-pours")?.addEventListener("input", scheduleQbAutosave);
 
   $("qb-vistoria-select")?.addEventListener("change", async (e) => {
     const subId = e.target.value;
@@ -521,16 +691,19 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
       if (a.question_label && a.answer_value != null) b.qbChecklist[a.question_label] = String(a.answer_value);
     }
     renderQbChecklist();
+    scheduleQbAutosave();
   });
 
   $("qb-checklist-container")?.addEventListener("input", (e) => {
     if (e.target.classList.contains("qb-chk-inp")) {
       b.qbChecklist[e.target.dataset.q] = e.target.value;
+      scheduleQbAutosave();
     }
   });
   $("qb-checklist-container")?.addEventListener("change", (e) => {
     if (e.target.classList.contains("qb-chk-inp")) {
       b.qbChecklist[e.target.dataset.q] = e.target.value;
+      scheduleQbAutosave();
     }
   });
 
@@ -551,6 +724,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     $("qb-ind-select").value = "";
     $("qb-ind-qtd").value = "";
     renderQbIndirects();
+    scheduleQbAutosave();
   });
 
   $("qb-ind-tbody")?.addEventListener("click", (e) => {
@@ -558,6 +732,7 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     if (!del) return;
     b.qbIndirects.splice(Number(del.dataset.qbIndDel), 1);
     renderQbIndirects();
+    scheduleQbAutosave();
   });
 
   $("btn-qb-add-line")?.addEventListener("click", () => {
@@ -767,83 +942,24 @@ export function initQuoteAndProposalBuilders(supabase, coreState) {
     });
   });
 
+  // Trigger autosave on any line/BOM mutation inside #qb-lines-tbody
+  $("qb-lines-tbody")?.addEventListener("change", () => scheduleQbAutosave());
+  $("qb-lines-tbody")?.addEventListener("input", () => scheduleQbAutosave());
+  $("qb-lines-tbody")?.addEventListener("drop", () => scheduleQbAutosave());
+  $("qb-lines-tbody")?.addEventListener("click", (e) => {
+    if (e.target.closest("[data-qb-bom-add],[data-qb-bom-del],[data-qb-del]")) scheduleQbAutosave();
+  });
+  $("btn-qb-import-boq")?.addEventListener("click", () => setTimeout(scheduleQbAutosave, 300));
+
   document.querySelectorAll("[data-qb-save]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const status = btn.dataset.qbSave;
-      const editId = $("qb-id").value.trim();
-      const pid = $("qb-process-id").value.trim() || null;
-      const name = $("qb-name").value.trim() || (b.activeContext?.processName ? `Orçamento ${b.activeContext.processName}` : "");
-      if (!name) { alert("Indique o nome / identificação do orçamento."); return; }
-
-      const validLines = b.qbLines.filter((l) => (l.activity_name || "").trim() || l.activity_id);
-      const { totDirect, totIndirect, totMoHours } = recalcQbTotals(false);
-      const totCost = totDirect + totIndirect;
-      const totPvp = validLines.reduce((s, l) => s + Number(l.quantity || 0) * Number(l.unit_pvp || 0) * Number(l.ferc_factor || 1), 0);
-
-      const opt = ($("qb-opt").value.trim() || "A").toUpperCase();
-      const rev = Number($("qb-rev").value || 1);
-      const payload = {
-        process_id: pid,
-        client_id: b.activeContext?.clientId || null,
-        project_name: b.activeContext?.processName || name,
-        city: b.activeContext?.city || null,
-        work_type_id: $("qb-wt").value || null,
-        option_code: opt,
-        revision_number: rev,
-        quote_name: name,
-        status,
-        team_size: Number($("qb-team").value || 1),
-        teo_days: Number($("qb-teo").value || 0),
-        tee_days: Number($("qb-tee").value || 15),
-        total_hours: Number(totMoHours.toFixed(2)),
-        concrete_pours_cnt: Number($("qb-pours").value || 0),
-        logistics_json: {
-          custosIndiretos: b.qbIndirects,
-          checklist: b.qbChecklist,
-          lineBoms: validLines.map((l) => Array.isArray(l.bomItems) ? l.bomItems : [])
-        },
-        total_cost: Number(totCost.toFixed(2)),
-        total_pvp: Number(totPvp.toFixed(2)),
-        author_id: coreState.employee?.id || null
-      };
-
-      let quoteId = editId;
-      if (editId) {
-        const { error } = await supabase.from("quotes").update(payload).eq("id", editId);
-        if (error) { alert("Erro ao atualizar orçamento: " + error.message); return; }
-        await supabase.from("quote_lines").delete().eq("quote_id", editId);
-      } else {
-        const yr = new Date().getFullYear().toString().slice(-2);
-        const code = `O-${yr}${Date.now().toString().slice(-4)}.00.${opt}.${rev}`;
-        const { data: qRow, error } = await supabase.from("quotes").insert({ quote_code: code, ...payload }).select("id").single();
-        if (error) { alert("Erro ao criar orçamento: " + error.message); return; }
-        quoteId = qRow.id;
-      }
-
-      if (validLines.length) {
-        const teamSize = Math.max(1, Number($("qb-team").value || 1));
-        const lineRows = validLines.map((l, i) => {
-          const m = computeLineMetrics(l, teamSize);
-          return {
-            quote_id: quoteId,
-            sort_order: i + 1,
-            article_ref: l.article_ref || null,
-            activity_id: l.activity_id || null,
-            activity_name: l.activity_name || "Atividade",
-            structural_element: l.structural_element || null,
-            notes: l.notes || null,
-            unit: l.unit || "m2",
-            quantity: Number(l.quantity || 0),
-            ferc_factor: Number(l.ferc_factor || 1),
-            estimated_hours: Number(m.rowHours.toFixed(2)),
-            unit_cost: Number(m.cdUnitBase.toFixed(4)),
-            unit_pvp: Number(l.unit_pvp || 0)
-          };
-        });
-        const { error: lErr } = await supabase.from("quote_lines").insert(lineRows);
-        if (lErr) { alert("Orçamento criado, mas erro nas linhas: " + lErr.message); }
-      }
-
+      const targetStatus = btn.dataset.qbSave;
+      clearTimeout(b.qbAutosaveTimer);
+      b.qbAutosaveTimer = null;
+      // Wait briefly if an autosave is currently in-flight
+      while (b.qbSaving) await new Promise((r) => setTimeout(r, 50));
+      const ok = await persistQuote({ targetStatus, silent: false });
+      if (!ok) return;
       $("dlg-quote-builder").close();
       await coreState.refreshAll?.();
       window.refreshActiveProcessModal?.();
