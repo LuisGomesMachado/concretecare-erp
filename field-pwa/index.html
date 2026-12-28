@@ -637,13 +637,13 @@
     </form>
   </dialog>
 
-  <!-- MODAL: MOTIVO DE SAÍDA ANTECIPADA (ANTES DAS 17:00 — OBRIGATÓRIO) -->
+  <!-- MODAL: JUSTIFICAÇÃO DE PONTO (CHEGADA TARDIA > 08:10 OU SAÍDA ANTECIPADA < 17:00) -->
   <dialog id="dialog-early-exit" aria-labelledby="dialog-early-exit-title">
     <h1 id="dialog-early-exit-title">Saída Antecipada (antes das 17:00)</h1>
-    <p class="muted" style="margin:0;">Como está a sair antes das 17:00, é obrigatório indicar o motivo da saída.</p>
+    <p id="dialog-early-exit-desc" class="muted" style="margin:0;">Como está a sair antes das 17:00, é obrigatório indicar o motivo da saída.</p>
     <form id="form-early-exit">
       <div class="field">
-        <label for="early-exit-reason">Motivo de Saída <span aria-hidden="true">*</span></label>
+        <label id="early-exit-reason-label" for="early-exit-reason">Motivo de Saída <span aria-hidden="true">*</span></label>
         <textarea id="early-exit-reason" name="reason" required minlength="3" placeholder="Ex: Obra concluída, deslocação a outra obra, consulta médica..."></textarea>
       </div>
       <p id="early-exit-error" class="form-error" role="alert" hidden></p>

@@ -1266,6 +1266,27 @@ function stopCameraStream() {
   if (video) video.srcObject = null;
 }
 
+function getLisbonHourMin() {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Lisbon",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).formatToParts(new Date());
+  const h = Number(parts.find((p) => p.type === "hour")?.value || 0);
+  const m = Number(parts.find((p) => p.type === "minute")?.value || 0);
+  return { h, m };
+}
+
+function calcHaversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
 function initiatePunchFlow(evento, customObra = null, openObrasAfter = false) {
   const obra = customObra || (evento === "Saída"
     ? (state.bootstrap?.userStatus?.obra || "Estaleiro / Sede")
@@ -1275,18 +1296,39 @@ function initiatePunchFlow(evento, customObra = null, openObrasAfter = false) {
     evento,
     obra,
     alocacao: "",
+    justificationKind: null,
     openObrasAfter
   };
 
-  // Early exit rule: if clocking out BEFORE 17:00, require mandatory Nota de Saída
-  if (evento === "Saída" && new Date().getHours() < 17) {
+  const { h, m } = getLisbonHourMin();
+
+  // Late Clock-In rule: after 08:10 requires mandatory justification
+  if (evento === "Entrada" && (h > 8 || (h === 8 && m > 10))) {
+    state.pendingPunch.justificationKind = "late_in";
+    $("dialog-early-exit-title").textContent = "Chegada Tardia (após as 08:10)";
+    if ($("dialog-early-exit-desc")) $("dialog-early-exit-desc").textContent = "Como está a registar entrada após as 08:10, é obrigatório indicar o motivo do atraso.";
+    if ($("early-exit-reason-label")) $("early-exit-reason-label").innerHTML = 'Motivo do Atraso <span aria-hidden="true">*</span>';
+    $("early-exit-reason").placeholder = "Ex: Trânsito, deslocação de material, consulta médica...";
     $("early-exit-reason").value = "";
     $("early-exit-error").hidden = true;
     $("dialog-early-exit").showModal();
     return;
   }
 
-  // Otherwise (Clock-In, or Clock-Out at/after 17:00) go straight to Live GPS + Selfie Camera
+  // Early Exit rule: if clocking out BEFORE 17:00, require mandatory Nota de Saída
+  if (evento === "Saída" && h < 17) {
+    state.pendingPunch.justificationKind = "early_out";
+    $("dialog-early-exit-title").textContent = "Saída Antecipada (antes das 17:00)";
+    if ($("dialog-early-exit-desc")) $("dialog-early-exit-desc").textContent = "Como está a sair antes das 17:00, é obrigatório indicar o motivo da saída.";
+    if ($("early-exit-reason-label")) $("early-exit-reason-label").innerHTML = 'Motivo de Saída <span aria-hidden="true">*</span>';
+    $("early-exit-reason").placeholder = "Ex: Obra concluída, deslocação a outra obra, consulta médica...";
+    $("early-exit-reason").value = "";
+    $("early-exit-error").hidden = true;
+    $("dialog-early-exit").showModal();
+    return;
+  }
+
+  // Otherwise go straight to Live GPS + Selfie Camera
   openSelfieCameraForPunch();
 }
 
@@ -1304,14 +1346,31 @@ async function openSelfieCameraForPunch() {
   $("dialog-selfie-desc").textContent = `${evento} — ${obra}`;
   errEl.hidden = true;
   captureBtn.disabled = true;
+  gpsStatus.style.color = "";
   gpsStatus.textContent = "📍 A obter localização GPS...";
+
+  // Find target jobsite GPS pin (300m geofence)
+  const allJobs = [...(state.bootstrap?.obras || []), ...(state.bootstrap?.todayJobs || [])];
+  const matchedObra = allJobs.find((j) => j.label === obra || j.projeto === obra || (j.pcRef && obra.includes(j.pcRef)));
 
   // Start GPS collection immediately in parallel with camera
   state.pendingPunch.gpsPromise = getCurrentGPS(8000).then((coords) => {
     if (coords.lat || coords.lng) {
-      gpsStatus.textContent = `📍 GPS capturado (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`;
+      if (matchedObra && matchedObra.lat != null && matchedObra.lng != null) {
+        const dist = calcHaversineMeters(coords.lat, coords.lng, Number(matchedObra.lat), Number(matchedObra.lng));
+        if (dist > 300) {
+          gpsStatus.style.color = "#dc2626";
+          gpsStatus.textContent = `⚠️ FORA DO RAIO (${dist} m da obra — limite 300 m). Este registo irá afetar a sua assiduidade!`;
+        } else {
+          gpsStatus.style.color = "#15803d";
+          gpsStatus.textContent = `✅ Dentro do raio da obra (${dist} m / 300 m)`;
+        }
+      } else {
+        gpsStatus.textContent = `📍 GPS capturado (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`;
+      }
     } else {
-      gpsStatus.textContent = "⚠️ GPS indisponível (será registado sem coordenadas)";
+      gpsStatus.style.color = "#d97706";
+      gpsStatus.textContent = "⚠️ GPS indisponível (será sinalizado na assiduidade)";
     }
     return coords;
   });
@@ -1751,7 +1810,7 @@ async function init() {
   $("btn-punch-out").addEventListener("click", () => initiatePunchFlow("Saída", null, false));
   $("btn-consult-only").addEventListener("click", () => switchTab("obras"));
 
-  // Early Exit (<17:00) mandatory reason modal
+  // Late Clock-In (>08:10) & Early Exit (<17:00) mandatory justification modal
   $("btn-early-exit-cancel").addEventListener("click", () => {
     state.pendingPunch = null;
     $("dialog-early-exit").close();
@@ -1760,15 +1819,18 @@ async function init() {
     e.preventDefault();
     const reason = $("early-exit-reason").value.trim();
     const errEl = $("early-exit-error");
+    const isLate = state.pendingPunch?.justificationKind === "late_in";
     if (reason.length < 3) {
-      errEl.textContent = "Por favor indique o motivo da saída antecipada.";
+      errEl.textContent = isLate
+        ? "Por favor indique o motivo do atraso."
+        : "Por favor indique o motivo da saída antecipada.";
       errEl.hidden = false;
       $("early-exit-reason").focus();
       return;
     }
     errEl.hidden = true;
     if (state.pendingPunch) {
-      state.pendingPunch.alocacao = `Saída Antecipada: ${reason}`;
+      state.pendingPunch.alocacao = isLate ? `Chegada Tardia: ${reason}` : `Saída Antecipada: ${reason}`;
     }
     $("dialog-early-exit").close();
     openSelfieCameraForPunch();

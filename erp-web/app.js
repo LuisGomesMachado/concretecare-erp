@@ -274,7 +274,7 @@ async function loadAllData() {
       supabase.from("obras").select("id,obra_code,project_name,status,progress_pct,city,address,latitude,longitude,notes,client_id,proposal_id,zone_id,planned_start_date,planned_end_date,actual_start_date,clients(name),zones(name)").order("obra_code", { ascending: false }),
       supabase.from("obra_allocations").select("id,obra_id,employee_id,role,start_date,end_date,employees(full_name)"),
       supabase.from("obra_zones").select("id,obra_id,activity_name,area_name,planned_qty,unit,progress_pct,planned_start_date,planned_end_date,employees(full_name)"),
-      supabase.from("attendance_punches").select("id,event_type,gps_status,distance_meters,is_flagged,is_hq_or_remote,recorded_at,employees!attendance_punches_employee_id_fkey(full_name),obras(obra_code,project_name),documents(storage_bucket,storage_path)").order("recorded_at", { ascending: false }).limit(200),
+      supabase.from("attendance_punches").select("id,event_type,gps_status,distance_meters,is_flagged,is_hq_or_remote,daily_allocation,recorded_at,employees!attendance_punches_employee_id_fkey(full_name),obras(obra_code,project_name),documents(storage_bucket,storage_path)").order("recorded_at", { ascending: false }).limit(200),
       supabase.from("daily_site_reports").select("id,report_date,weather_morning,weather_afternoon,occurrences,activities_summary,materials_summary,recorded_at,obras(obra_code,project_name),employees(full_name)").order("recorded_at", { ascending: false }).limit(50),
       supabase.from("v_stock_balances").select("location_name,resource_code,resource_name,resource_category,unit,qty_on_hand").order("location_name")
     ]);
@@ -418,6 +418,9 @@ function renderPunches() {
     const photoBtn = p.documents?.storage_path
       ? `<button type="button" class="btn-secondary" data-view-storage="${esc(p.documents.storage_bucket)}|${esc(p.documents.storage_path)}">📷 Ver</button>`
       : `<span class="muted">—</span>`;
+    const noteHtml = p.daily_allocation
+      ? `<span style="font-size:12px;color:#b45309;font-weight:600;">${esc(p.daily_allocation)}</span>`
+      : `<span class="muted">—</span>`;
     return `<tr>
       <th>${fmtDateTime(p.recorded_at)}</th>
       <td data-label="Colaborador">${esc(p.employees?.full_name || "—")}</td>
@@ -425,6 +428,7 @@ function renderPunches() {
       <td data-label="Obra / Local">${esc(local)}</td>
       <td data-label="GPS">${statusBadge(p.gps_status)}</td>
       <td data-label="Distância">${dist}</td>
+      <td data-label="Justificação">${noteHtml}</td>
       <td data-label="Selfie">${photoBtn}</td>
     </tr>`;
   }).join("") || `<tr><td colspan="7" class="muted">Sem registos de ponto.</td></tr>`;

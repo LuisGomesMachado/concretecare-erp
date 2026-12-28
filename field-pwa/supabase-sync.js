@@ -642,8 +642,13 @@ async function handlePushEvent(sb, body) {
         gpsStatus = "sem_sinal_gps";
         isFlagged = true;
       } else if (isHq) {
-        gpsStatus = "remoto_sede";
         distMeters = haversineMeters(lat, lng, SEDE_LAT, SEDE_LNG);
+        if (distMeters > MAX_DISTANCE_METERS) {
+          gpsStatus = "fora_do_raio";
+          isFlagged = true;
+        } else {
+          gpsStatus = "remoto_sede";
+        }
       } else {
         const tLat = obra?.latitude ?? obra?.processes?.latitude;
         const tLng = obra?.longitude ?? obra?.processes?.longitude;
@@ -658,6 +663,17 @@ async function handlePushEvent(sb, body) {
         }
       }
 
+      // Flag late clock-in (>08:10 Lisbon) or early exit justifications too
+      const allocStr = String(payload.alocacao || "").trim();
+      const punchType = norm(payload.evento).includes("said") ? "saida" : "entrada";
+      const lisbonParts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Lisbon", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(recordedAt));
+      const pHour = Number(lisbonParts.find((p) => p.type === "hour")?.value || 0);
+      const pMin = Number(lisbonParts.find((p) => p.type === "minute")?.value || 0);
+      const isLateIn = punchType === "entrada" && (pHour > 8 || (pHour === 8 && pMin > 10));
+      if (isLateIn || allocStr.startsWith("Chegada Tardia:") || allocStr.startsWith("Saída Antecipada:")) {
+        isFlagged = true;
+      }
+
       const recBy = payload.encarregado ? (await resolveEmployeeByName(sb, payload.encarregado)) : emp;
       const inserted = await sb.rest("attendance_punches?on_conflict=client_event_id", {
         method: "POST",
@@ -668,19 +684,33 @@ async function handlePushEvent(sb, body) {
           recorded_by_id: recBy?.id || emp.id,
           obra_id: obra?.id || null,
           is_hq_or_remote: isHq,
-          event_type: norm(payload.evento).includes("said") ? "saida" : "entrada",
+          event_type: punchType,
           latitude: lat,
           longitude: lng,
           distance_meters: distMeters,
           gps_status: gpsStatus,
           is_flagged: isFlagged,
-          daily_allocation: payload.alocacao || null,
+          daily_allocation: allocStr || null,
           recorded_at: recordedAt,
           synced_at: new Date().toISOString()
         }]
       });
       targetTable = "attendance_punches";
       targetRecordId = inserted[0]?.id || null;
+
+      // Update employee rolling 30-day Attendance Score (kpi_atp_score) — out-of-radius (>300m) and flagged punches directly reduce score
+      try {
+        const since30d = new Date(Date.now() - 30 * 86400000).toISOString();
+        const recent = await sb.rest(`attendance_punches?select=gps_status,is_flagged&employee_id=eq.${emp.id}&recorded_at=gte.${encodeURIComponent(since30d)}&limit=200`);
+        if (Array.isArray(recent) && recent.length > 0) {
+          const validCount = recent.filter((r) => r.gps_status !== "fora_do_raio" && r.gps_status !== "sem_sinal_gps" && !r.is_flagged).length;
+          const score = Math.round((validCount / recent.length) * 100);
+          await sb.rest(`employees?id=eq.${emp.id}`, {
+            method: "PATCH",
+            body: { kpi_atp_score: score }
+          });
+        }
+      } catch {}
 
       // Upload punch selfie to private Supabase Storage bucket
       if (targetRecordId && payload.fotoBase64) {
