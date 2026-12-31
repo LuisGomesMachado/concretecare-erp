@@ -1,0 +1,146 @@
+name: Auto-Deploy ConcreteCare ERP
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "erp-web/**"
+      - "field-pwa/**"
+      - "wrangler.jsonc"
+      - "supabase/functions/**"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "What to deploy"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - erp-web
+          - field-pwa
+          - supabase-functions
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      erp_web: ${{ steps.changes.outputs.erp_web }}
+      field_pwa: ${{ steps.changes.outputs.field_pwa }}
+      supabase_functions: ${{ steps.changes.outputs.supabase_functions }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect changed targets
+        id: changes
+        run: |
+          ALL_FUNCTIONS="client-portal drive-vault emma-brain emma-email-rfq emma-foreman-cron lindy-webhook tanking-calendar-sync whatsapp-webhook"
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET="${{ github.event.inputs.target }}"
+            if [ "$TARGET" = "all" ] || [ "$TARGET" = "erp-web" ]; then
+              echo "erp_web=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "erp_web=false" >> "$GITHUB_OUTPUT"
+            fi
+            if [ "$TARGET" = "all" ] || [ "$TARGET" = "field-pwa" ]; then
+              echo "field_pwa=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "field_pwa=false" >> "$GITHUB_OUTPUT"
+            fi
+            if [ "$TARGET" = "all" ] || [ "$TARGET" = "supabase-functions" ]; then
+              echo "supabase_functions=$ALL_FUNCTIONS" >> "$GITHUB_OUTPUT"
+            else
+              echo "supabase_functions=" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD || true)
+          echo "Changed files:"
+          echo "$CHANGED_FILES"
+
+          if echo "$CHANGED_FILES" | grep -q '^erp-web/'; then
+            echo "erp_web=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "erp_web=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if echo "$CHANGED_FILES" | grep -qE '^(field-pwa/|wrangler\.jsonc$)'; then
+            echo "field_pwa=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "field_pwa=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if echo "$CHANGED_FILES" | grep -q '^supabase/functions/_shared/'; then
+            echo "supabase_functions=$ALL_FUNCTIONS" >> "$GITHUB_OUTPUT"
+          else
+            CHANGED_FNS=$(echo "$CHANGED_FILES" \
+              | grep '^supabase/functions/' \
+              | cut -d'/' -f3 \
+              | grep -v '^_shared$' \
+              | sort -u \
+              | tr '\n' ' ' \
+              | xargs || true)
+            echo "supabase_functions=$CHANGED_FNS" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy-erp-web:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.erp_web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy Web ERP (concretecare-erp) to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: erp-web
+
+  deploy-field-pwa:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.field_pwa == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy Terreno PWA (concretecare-terreno) to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  deploy-supabase-functions:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.supabase_functions != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Deploy changed Supabase Edge Functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          NO_JWT_FNS="whatsapp-webhook client-portal emma-email-rfq emma-foreman-cron lindy-webhook emma-brain"
+          for fn in ${{ needs.detect-changes.outputs.supabase_functions }}; do
+            if [ ! -d "supabase/functions/$fn" ]; then
+              echo "Skipping deleted/missing function: $fn"
+              continue
+            fi
+            if echo " $NO_JWT_FNS " | grep -q " $fn "; then
+              echo "Deploying $fn (--no-verify-jwt)..."
+              supabase functions deploy "$fn" --project-ref qbxofwtbvicqjpqoenic --no-verify-jwt
+            else
+              echo "Deploying $fn..."
+              supabase functions deploy "$fn" --project-ref qbxofwtbvicqjpqoenic
+            fi
+          done

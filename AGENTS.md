@@ -77,6 +77,8 @@
 
 ## 4. Deployment & Verification Commands
 
+> **Auto-Deploy (GitHub Actions):** Pushing or merging to `main` automatically deploys whichever targets changed (`erp-web/`, `field-pwa/`, or `supabase/functions/`) via `.github/workflows/deploy.yml`. SQL schema files (`supabase/*.sql`) are **not** auto-applied. For risky or untested changes (especially from Remote Agents), push to a feature branch and open a Pull Request rather than pushing straight to `main`.
+
 * **Web ERP (`erp-web/`):**
   ```bash
   cd erp-web && npx wrangler deploy
