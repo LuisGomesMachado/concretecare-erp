@@ -212,20 +212,30 @@ function initFabricCanvas() {
     }
 
     if(currentMode === 'calibrating') {
-       let realDistance = prompt("Qual é a distância real desta linha em metros (ex: 5.00)?");
-       if(realDistance && !isNaN(realDistance) && Number(realDistance) > 0) {
-          pixelsPerMeter = distanceInPixels / Number(realDistance);
-          document.getElementById('scale-status').innerText = "(Escala: 1m = " + Math.round(pixelsPerMeter) + "px)";
-          document.getElementById('scale-status').style.color = "#28a745";
-          
-          currentMode = 'measuring'; 
-          drawCanvasFabric.defaultCursor = 'crosshair';
-       } else {
-          alert("Valor inválido. Calibração cancelada.");
-       }
-       drawCanvasFabric.remove(tempLine);
+       if(tempLine) drawCanvasFabric.remove(tempLine);
        tempLine = null;
-       if(currentMode !== 'measuring') currentMode = 'idle';
+       openPromptModal(
+          "Calibrar Escala 📏",
+          "Qual é a distância real desta linha em metros (ex: 5.00)?",
+          "",
+          function(realDistance) {
+             let parsedDist = parseFloat(String(realDistance || '').replace(',', '.'));
+             if(parsedDist && !isNaN(parsedDist) && parsedDist > 0) {
+                pixelsPerMeter = distanceInPixels / parsedDist;
+                document.getElementById('scale-status').innerText = "(Escala: 1m = " + Math.round(pixelsPerMeter) + "px)";
+                document.getElementById('scale-status').style.color = "#28a745";
+                
+                currentMode = 'measuring'; 
+                drawCanvasFabric.defaultCursor = 'crosshair';
+             } else {
+                openAlertModal("Valor inválido. Calibração cancelada.");
+                currentMode = 'idle';
+             }
+          },
+          function() {
+             currentMode = 'idle';
+          }
+       );
 
     } else if (currentMode === 'measuring') {
        if(pixelsPerMeter === 0) {
@@ -540,70 +550,7 @@ function exportToOrcamento() {
     .saveDigitalTakeoff(payload);
 }
 
-// ==========================================
-// 🎨 VISTORIAS: GALERIA DE FOTOS
-// ==========================================
-document.addEventListener("DOMContentLoaded", function() {
-  const photoUpload = document.getElementById('vistoria-photo-upload');
-  if(photoUpload) {
-    photoUpload.addEventListener('change', function(e) {
-      const files = e.target.files;
-      const gallery = document.getElementById('vistoria-gallery');
-      
-      const emptyMsg = gallery.querySelector('div');
-      if(emptyMsg && emptyMsg.innerText.includes('Nenhuma foto')) {
-        emptyMsg.style.display = 'none';
-      }
-
-      for(let i = 0; i < files.length; i++) {
-        let file = files[i];
-        if(!file.type.startsWith('image/')) continue;
-        
-        let reader = new FileReader();
-        reader.onload = function(event) {
-          let imgWrapper = document.createElement('div');
-          imgWrapper.style.position = 'relative';
-          imgWrapper.style.width = '100%';
-          imgWrapper.style.paddingTop = '100%'; // Forces a perfect 1:1 square
-          imgWrapper.style.borderRadius = '6px';
-          imgWrapper.style.overflow = 'hidden';
-          imgWrapper.style.boxShadow = '0 2px 5px rgba(0,0,0,0.1)';
-          
-          let img = document.createElement('img');
-          img.src = event.target.result;
-          img.className = 'vistoria-photo-item';
-          img.style.position = 'absolute';
-          img.style.top = '0';
-          img.style.left = '0';
-          img.style.width = '100%';
-          img.style.height = '100%';
-          img.style.objectFit = 'cover';
-
-          // Adicionar botão para remover a foto da grelha
-          let delBtn = document.createElement('button');
-          delBtn.innerHTML = 'X';
-          delBtn.style.position = 'absolute';
-          delBtn.style.top = '5px';
-          delBtn.style.right = '5px';
-          delBtn.style.background = 'rgba(220, 53, 69, 0.8)';
-          delBtn.style.color = 'white';
-          delBtn.style.border = 'none';
-          delBtn.style.borderRadius = '50%';
-          delBtn.style.width = '24px';
-          delBtn.style.height = '24px';
-          delBtn.style.cursor = 'pointer';
-          delBtn.style.fontWeight = 'bold';
-          delBtn.onclick = function() { imgWrapper.remove(); };
-          
-          imgWrapper.appendChild(img);
-          imgWrapper.appendChild(delBtn);
-          gallery.appendChild(imgWrapper);
-        }
-        reader.readAsDataURL(file);
-      }
-    });
-  }
-});
+// (Legacy vistoria-photo-upload listener removed — handled by handleVistoriaPhotoUpload)
 
 // ==========================================
 // 📤 EXPORTAR VISTORIA (FOTOS E CROQUI)
@@ -1083,7 +1030,10 @@ function switchVistoriaSubTab(tabId) {
         btn.style.color = '#555';
     });
 
-    document.getElementById('v-view-' + tabId).style.display = (tabId === 'galeria' || tabId === 'croquis') ? 'flex' : 'block';
+    const targetEl = document.getElementById('v-view-' + tabId);
+    if (targetEl) {
+        targetEl.style.display = (tabId === 'galeria' || tabId === 'croquis' || tabId === 'zonas') ? 'flex' : 'block';
+    }
 
     const activeBtn = document.querySelector(`.v-tab-btn[onclick="switchVistoriaSubTab('${tabId}')"]`);
     if (activeBtn) {
@@ -1093,14 +1043,529 @@ function switchVistoriaSubTab(tabId) {
     }
 }
 
+// ==========================================
+// 📐 ZONE & PATHOLOGY MATRIX CONTROLLER (RESTORE)
+// ==========================================
+const VISTORIA_RESTORE_TREATMENTS = [
+    { key: "LQ2", label: "LQ-2", desc: "Limpeza Química 2 (Geral)", defaultPct: 100 },
+    { key: "LQ3", label: "LQ-3", desc: "Manchas de Óleo / Ferrugem", defaultPct: 0 },
+    { key: "LM1", label: "LM-1", desc: "Lixagem Mecânica 1 (Geral)", defaultPct: 100 },
+    { key: "LM2", label: "LM-2", desc: "Lixagem Profunda 2", defaultPct: 0 },
+    { key: "B",   label: "B",    desc: "Barramento / Estucagem / Bicheiras", defaultPct: 0 },
+    { key: "P",   label: "P",    desc: "Pigmentação / Velatura", defaultPct: 0 },
+    { key: "Topseal", label: "Topseal", desc: "Proteção Hidrófuga Superficial", defaultPct: 100 }
+];
+window.VISTORIA_RESTORE_TREATMENTS = VISTORIA_RESTORE_TREATMENTS;
+
+function isVistoriaRestoreMode() {
+    return String(activeVistoriaWorkType || "").trim().toLowerCase() === "restore";
+}
+
+function getVistoriaElementosOptions(selectedVal = "") {
+    const defaultElements = ['Paredes', 'Tetos', 'Muros', 'Vigas', 'Pilares', 'Pavimento', 'Fachada', 'Laje', 'Junta de Dilatação', 'Fissura / Fenda', 'Negativo / Passagem', 'Caleira / Cobertura', 'Floreira', 'Varanda', 'Escadas', 'Outro'];
+    let elements = defaultElements;
+    if (window.erpData && window.erpData.calc && Array.isArray(window.erpData.calc.elementos) && window.erpData.calc.elementos.length > 0) {
+        const merged = [...window.erpData.calc.elementos];
+        defaultElements.forEach(d => {
+            if (!merged.some(m => String(m).trim().toLowerCase() === d.toLowerCase())) merged.push(d);
+        });
+        elements = merged;
+    }
+    
+    let html = '<option value="">-- Selecione --</option>';
+    elements.forEach(el => {
+        let isSel = (String(el).trim().toLowerCase() === String(selectedVal).trim().toLowerCase()) ? 'selected' : '';
+        html += `<option value="${el}" ${isSel}>${el}</option>`;
+    });
+    if (selectedVal && !elements.some(e => String(e).trim().toLowerCase() === String(selectedVal).trim().toLowerCase())) {
+        html += `<option value="${selectedVal}" selected>${selectedVal}</option>`;
+    }
+    return html;
+}
+
+function ensureVistoriaPatologiasDatalist() {
+    let dl = document.getElementById('vistoria-patologias-datalist');
+    if (!dl) {
+        dl = document.createElement('datalist');
+        dl.id = 'vistoria-patologias-datalist';
+        document.body.appendChild(dl);
+    }
+
+    const wtLower = String(activeVistoriaWorkType || "").trim().toLowerCase();
+    const suggestions = new Set();
+
+    // Pull activities from catalog matching current WorkType
+    const list = (window.erpData && window.erpData.calc && Array.isArray(window.erpData.calc.atividades))
+        ? window.erpData.calc.atividades
+        : ((typeof engData !== 'undefined' && engData && Array.isArray(engData.atividades)) ? engData.atividades : []);
+
+    list.forEach(a => {
+        const aWt = String(a.wt || a.workType || "").toLowerCase();
+        const aNome = String(a.nome || "").trim();
+        if (!aNome) return;
+        if (!wtLower || wtLower === "todos" || !aWt || aWt.includes(wtLower) || wtLower.includes(aWt)) {
+            suggestions.add(aNome);
+        }
+    });
+
+    // Common job-site pathologies / interventions by WorkType
+    if (wtLower === "seal") {
+        ["Infiltração em Junta de Dilatação", "Infiltração em Fissura Ativa", "Injeção de Resina Poliuretano", "Selagem com Fita Sikadur Combiflex", "Selagem de Negativos / Passagens de Tubagem", "Repasse de Humidade em Parede/Laje", "Substituição de Mástique / Cordão"].forEach(s => suggestions.add(s));
+    } else if (wtLower === "tanking") {
+        ["Impermeabilização Geral de Suporte", "Barramento Cimentício Impermeável", "Meia-cana / Rincão Perimetral", "Impermeabilização de Caleira / Terraço", "Humidade Ascendente / Pressão Negativa", "Revestimento de Proteção / Tanking"].forEach(s => suggestions.add(s));
+    } else if (wtLower === "repair") {
+        ["Reparação Estrutural de Betão (Bicheiras)", "Armadura Exposta / Corrosão (Passivação + Argamassa)", "Delaminação / Destacamento de Recobrimento", "Reperfilamento de Vigas / Pilares / Laje", "Injeção Estrutural de Fendas (Epóxi)", "Regularização de Superfície"].forEach(s => suggestions.add(s));
+    } else {
+        ["Infiltração Ativa", "Fissuração / Fendas", "Humidade / Eflorescências", "Desagregação / Delaminação de Betão", "Armadura à Vista com Corrosão", "Junta Degradada", "Impermeabilização / Selagem"].forEach(s => suggestions.add(s));
+    }
+
+    let optsHtml = '';
+    suggestions.forEach(item => {
+        optsHtml += `<option value="${String(item).replace(/"/g, '&quot;')}">`;
+    });
+    dl.innerHTML = optsHtml;
+}
+
+function renderVistoriaZonasMatrix(zonasArray, isReadOnly = false) {
+    const tbody = document.getElementById('vistoria-zonas-tbody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+
+    const isRestore = isVistoriaRestoreMode();
+    const wtLabel = (activeVistoriaWorkType && activeVistoriaWorkType !== 'Todos') ? activeVistoriaWorkType.toUpperCase() : 'GERAL';
+
+    const titleEl = document.getElementById('vistoria-zonas-header-title');
+    const descEl = document.getElementById('vistoria-zonas-header-desc');
+    const theadEl = document.getElementById('vistoria-zonas-thead');
+    const btnAdd = document.getElementById('btn-adicionar-zona');
+    const btnPreset = document.getElementById('btn-predefinir-zonas');
+
+    if (btnAdd) btnAdd.style.display = isReadOnly ? 'none' : 'inline-flex';
+    if (btnPreset) btnPreset.style.display = (!isReadOnly && isRestore) ? 'inline-block' : 'none';
+
+    if (isRestore) {
+        if (titleEl) titleEl.innerHTML = '📐 Levantamento de Zonas & Patologias RESTORE';
+        if (descEl) descEl.innerText = 'Registe as zonas da obra (ex: Master Bedroom, Sala, etc.), elementos construtivos, áreas (m²) e a percentagem estimada de cada tratamento.';
+        if (theadEl) {
+            theadEl.innerHTML = `
+              <tr>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; width: 35px; text-align: center;">#</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; min-width: 150px; text-align: left;">Zona / Compartimento</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; min-width: 120px; text-align: left;">Elemento</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; width: 100px; text-align: left;" title="Código do Artigo do Mapa de Quantidades (ex: 02.02.02.13)">Artigo</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; width: 85px; text-align: right;">Área (m²)</th>
+                <th style="padding: 10px 6px; border-bottom: 2px solid #ccc; width: 75px; text-align: center; background: #e3f2fd;" title="LQ-2: Limpeza Química 2 (Geral)">LQ-2 (%)</th>
+                <th style="padding: 10px 6px; border-bottom: 2px solid #ccc; width: 75px; text-align: center; background: #e3f2fd;" title="LQ-3: Manchas / Ferrugem / Óleo">LQ-3 (%)</th>
+                <th style="padding: 10px 6px; border-bottom: 2px solid #ccc; width: 75px; text-align: center; background: #e8f5e9;" title="LM-1: Lixagem Mecânica 1 (Geral)">LM-1 (%)</th>
+                <th style="padding: 10px 6px; border-bottom: 2px solid #ccc; width: 75px; text-align: center; background: #e8f5e9;" title="LM-2: Lixagem Profunda 2">LM-2 (%)</th>
+                <th style="padding: 10px 6px; border-bottom: 2px solid #ccc; width: 75px; text-align: center; background: #fff3e0;" title="B: Barramento / Estucagem / Bicheiras">B (%)</th>
+                <th style="padding: 10px 6px; border-bottom: 2px solid #ccc; width: 75px; text-align: center; background: #f3e5f5;" title="P: Pigmentação / Velatura">P (%)</th>
+                <th style="padding: 10px 6px; border-bottom: 2px solid #ccc; width: 75px; text-align: center; background: #e0f2f1;" title="Topseal: Proteção Hidrófuga">Topseal (%)</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; min-width: 140px; text-align: left;">Notas / Patologias</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; width: 65px; text-align: center;">Ações</th>
+              </tr>`;
+        }
+    } else {
+        ensureVistoriaPatologiasDatalist();
+        if (titleEl) titleEl.innerHTML = `📐 Levantamento de Zonas, Patologias & Medições (${wtLabel})`;
+        if (descEl) descEl.innerText = 'Registe as zonas/locais da obra, elementos construtivos, patologias ou intervenções previstas, medições (m², ml, un) e observações técnicas.';
+        if (theadEl) {
+            theadEl.innerHTML = `
+              <tr>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; width: 35px; text-align: center;">#</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; min-width: 145px; text-align: left;">Zona / Localização</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; min-width: 125px; text-align: left;">Elemento</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; min-width: 190px; text-align: left;">Patologia / Intervenção</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; width: 90px; text-align: left;" title="Código do Artigo do Mapa de Quantidades">Artigo</th>
+                <th style="padding: 10px 6px; border-bottom: 2px solid #ccc; width: 70px; text-align: center;">Unid.</th>
+                <th style="padding: 10px 6px; border-bottom: 2px solid #ccc; width: 80px; text-align: right; background: #f8fafc;" title="Comprimento em metros (opcional)">Comp. (m)</th>
+                <th style="padding: 10px 6px; border-bottom: 2px solid #ccc; width: 85px; text-align: right; background: #f8fafc;" title="Largura ou Altura em metros (opcional)">Larg./Alt. (m)</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; width: 95px; text-align: right; background: #e3f2fd;">Qtd. Total</th>
+                <th style="padding: 10px 6px; border-bottom: 2px solid #ccc; width: 120px; text-align: center;">Gravidade / Estado</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; min-width: 160px; text-align: left;">Notas / Observações</th>
+                <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; width: 65px; text-align: center;">Ações</th>
+              </tr>`;
+        }
+    }
+
+    const safeList = Array.isArray(zonasArray) ? zonasArray : [];
+    const colSpan = isRestore ? 14 : 12;
+
+    if (safeList.length === 0) {
+        if (!isReadOnly) {
+            adicionarLinhaZonaVistoria(null, false);
+        } else {
+            tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align: center; color: #888; padding: 25px;">Nenhuma zona registada nesta vistoria.</td></tr>`;
+        }
+    } else {
+        safeList.forEach(z => adicionarLinhaZonaVistoria(z, isReadOnly));
+    }
+
+    recalcularTotaisZonasVistoria();
+}
+
+function onGenericZonaDimInput(inp) {
+    const tr = inp.closest('tr.zona-row');
+    if (!tr) return;
+    const compRaw = tr.querySelector('.zona-input-comp')?.value;
+    const largRaw = tr.querySelector('.zona-input-larg')?.value;
+    const unid = tr.querySelector('.zona-input-unidade')?.value || 'm²';
+    const areaInp = tr.querySelector('.zona-input-area');
+    if (!areaInp) return;
+
+    const comp = parseFloat(compRaw);
+    const larg = parseFloat(largRaw);
+
+    if (!isNaN(comp) && comp > 0 && !isNaN(larg) && larg > 0) {
+        areaInp.value = (comp * larg).toFixed(2);
+    } else if (unid === 'ml' && !isNaN(comp) && comp > 0 && (largRaw === '' || isNaN(larg))) {
+        areaInp.value = comp.toFixed(2);
+    }
+    recalcularTotaisZonasVistoria();
+}
+window.onGenericZonaDimInput = onGenericZonaDimInput;
+
+function adicionarLinhaZonaVistoria(zonaData = null, isReadOnly = false) {
+    const tbody = document.getElementById('vistoria-zonas-tbody');
+    if (!tbody) return;
+
+    const isRestore = isVistoriaRestoreMode();
+    const rowIdx = tbody.querySelectorAll('tr.zona-row').length + 1;
+    const z = zonaData || {};
+    const nome = z.zona || "";
+    const elemento = z.elemento || "Paredes";
+    const artigo = z.artigo || "";
+    const area = (z.area !== undefined && z.area !== null) ? z.area : "";
+    const tratamentos = z.tratamentos || {};
+    const notas = z.notas || "";
+
+    const tr = document.createElement('tr');
+    tr.className = 'zona-row';
+    tr.style.borderBottom = '1px solid #e0e0e0';
+
+    const disabledAttr = isReadOnly ? 'disabled' : '';
+    const readOnlyBg = isReadOnly ? 'background-color: #f8f9fa; cursor: not-allowed;' : 'background-color: #fff;';
+
+    const actionsHtml = isReadOnly ? '-' : `
+        <button type="button" onclick="duplicarLinhaZonaVistoria(this)" title="Duplicar Zona" style="background: none; border: none; cursor: pointer; font-size: 14px; padding: 2px;">📋</button>
+        <button type="button" onclick="removerLinhaZonaVistoria(this)" title="Remover Linha" style="background: none; border: none; cursor: pointer; font-size: 14px; padding: 2px; color: #dc3545;">🗑️</button>
+    `;
+
+    if (isRestore) {
+        let tratamentosHtml = '';
+        VISTORIA_RESTORE_TREATMENTS.forEach(t => {
+            let val = tratamentos[t.key] !== undefined ? tratamentos[t.key] : (zonaData ? 0 : t.defaultPct);
+            tratamentosHtml += `
+                <td style="padding: 6px 4px; text-align: center;">
+                    <input type="number" min="0" max="100" step="1" 
+                           class="zona-input-pct" 
+                           data-treatment="${t.key}" 
+                           value="${val}" 
+                           placeholder="0"
+                           ${disabledAttr}
+                           oninput="recalcularTotaisZonasVistoria()" 
+                           style="width: 52px; padding: 4px 2px; border: 1px solid #ccc; border-radius: 4px; font-size: 11px; text-align: center; font-weight: 600; ${readOnlyBg}">
+                    <div class="zona-calc-m2" data-treatment="${t.key}" style="font-size: 10px; color: #555; margin-top: 2px;">0 m²</div>
+                </td>
+            `;
+        });
+
+        tr.innerHTML = `
+            <td class="zona-num" style="padding: 8px 4px; text-align: center; font-weight: bold; color: #777;">${rowIdx}</td>
+            <td style="padding: 6px;">
+                <input type="text" class="zona-input-nome" value="${String(nome).replace(/"/g, '&quot;')}" placeholder="Ex: Master Bedroom, Sala..." ${disabledAttr} style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; box-sizing: border-box; ${readOnlyBg}">
+            </td>
+            <td style="padding: 6px;">
+                <select class="zona-input-elemento" ${disabledAttr} style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; box-sizing: border-box; ${readOnlyBg}">
+                    ${getVistoriaElementosOptions(elemento)}
+                </select>
+            </td>
+            <td style="padding: 6px;">
+                <input type="text" class="zona-input-artigo" list="artigos-datalist" value="${String(artigo).replace(/"/g, '&quot;')}" placeholder="Ex: 02.02.02..." ${disabledAttr} style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 11px; font-family: monospace; box-sizing: border-box; ${readOnlyBg}">
+            </td>
+            <td style="padding: 6px;">
+                <input type="number" step="0.01" min="0" class="zona-input-area" value="${area}" placeholder="0.00" ${disabledAttr} oninput="recalcularTotaisZonasVistoria()" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; text-align: right; font-weight: bold; color: #0056b3; box-sizing: border-box; ${readOnlyBg}">
+            </td>
+            ${tratamentosHtml}
+            <td style="padding: 6px;">
+                <input type="text" class="zona-input-notas" value="${String(notas).replace(/"/g, '&quot;')}" placeholder="Notas / patologias..." ${disabledAttr} style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 11px; box-sizing: border-box; ${readOnlyBg}">
+            </td>
+            <td style="padding: 6px; text-align: center; white-space: nowrap;">
+                ${actionsHtml}
+            </td>
+        `;
+    } else {
+        const wtLower = String(activeVistoriaWorkType || "").trim().toLowerCase();
+        const defaultUnid = wtLower === 'seal' ? 'ml' : 'm²';
+        const patologia = z.patologia || "";
+        const unidade = z.unidade || defaultUnid;
+        const comp = (z.comp !== undefined && z.comp !== null) ? z.comp : "";
+        const larg = (z.larg !== undefined && z.larg !== null) ? z.larg : "";
+        const gravidade = z.gravidade || "";
+
+        const unidOptions = ['m²', 'ml', 'un', 'vg', 'm³'].map(u => `<option value="${u}" ${unidade === u ? 'selected' : ''}>${u}</option>`).join('');
+        const gravOptions = [
+            { val: '', label: '-- Estado --' },
+            { val: 'Ativa (Com Água)', label: '💧 Ativa (Com Água)' },
+            { val: 'Humidade / Repasse', label: '🌫️ Humidade / Repasse' },
+            { val: 'Grave / Crítica', label: '🔴 Grave / Crítica' },
+            { val: 'Moderada', label: '🟠 Moderada' },
+            { val: 'Leve', label: '🟡 Leve' },
+            { val: 'Seca / Estabilizada', label: '🟢 Seca / Estabilizada' }
+        ].map(g => `<option value="${g.val}" ${gravidade === g.val ? 'selected' : ''}>${g.label}</option>`).join('');
+
+        tr.innerHTML = `
+            <td class="zona-num" style="padding: 8px 4px; text-align: center; font-weight: bold; color: #777;">${rowIdx}</td>
+            <td style="padding: 6px;">
+                <input type="text" class="zona-input-nome" value="${String(nome).replace(/"/g, '&quot;')}" placeholder="Ex: Piso -1, Rampa, Parede Norte..." ${disabledAttr} style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; box-sizing: border-box; ${readOnlyBg}">
+            </td>
+            <td style="padding: 6px;">
+                <select class="zona-input-elemento" ${disabledAttr} style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; box-sizing: border-box; ${readOnlyBg}">
+                    ${getVistoriaElementosOptions(elemento)}
+                </select>
+            </td>
+            <td style="padding: 6px;">
+                <input type="text" class="zona-input-patologia" list="vistoria-patologias-datalist" value="${String(patologia).replace(/"/g, '&quot;')}" placeholder="Selecione ou escreva a patologia/intervenção..." ${disabledAttr} style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; box-sizing: border-box; ${readOnlyBg}">
+            </td>
+            <td style="padding: 6px;">
+                <input type="text" class="zona-input-artigo" list="artigos-datalist" value="${String(artigo).replace(/"/g, '&quot;')}" placeholder="Ex: 02.02..." ${disabledAttr} style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 11px; font-family: monospace; box-sizing: border-box; ${readOnlyBg}">
+            </td>
+            <td style="padding: 6px;">
+                <select class="zona-input-unidade" ${disabledAttr} onchange="onGenericZonaDimInput(this)" style="width: 100%; padding: 6px 4px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; font-weight: 600; text-align: center; box-sizing: border-box; ${readOnlyBg}">
+                    ${unidOptions}
+                </select>
+            </td>
+            <td style="padding: 6px;">
+                <input type="number" step="0.01" min="0" class="zona-input-comp" value="${comp}" placeholder="0.00" ${disabledAttr} oninput="onGenericZonaDimInput(this)" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; text-align: right; box-sizing: border-box; ${readOnlyBg}">
+            </td>
+            <td style="padding: 6px;">
+                <input type="number" step="0.01" min="0" class="zona-input-larg" value="${larg}" placeholder="0.00" ${disabledAttr} oninput="onGenericZonaDimInput(this)" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; text-align: right; box-sizing: border-box; ${readOnlyBg}">
+            </td>
+            <td style="padding: 6px;">
+                <input type="number" step="0.01" min="0" class="zona-input-area" value="${area}" placeholder="0.00" ${disabledAttr} oninput="recalcularTotaisZonasVistoria()" style="width: 100%; padding: 6px; border: 1px solid #0056b3; border-radius: 4px; font-size: 12px; text-align: right; font-weight: bold; color: #0056b3; box-sizing: border-box; ${readOnlyBg}">
+            </td>
+            <td style="padding: 6px;">
+                <select class="zona-input-gravidade" ${disabledAttr} style="width: 100%; padding: 6px 4px; border: 1px solid #ccc; border-radius: 4px; font-size: 11px; box-sizing: border-box; ${readOnlyBg}">
+                    ${gravOptions}
+                </select>
+            </td>
+            <td style="padding: 6px;">
+                <input type="text" class="zona-input-notas" value="${String(notas).replace(/"/g, '&quot;')}" placeholder="Notas / observações..." ${disabledAttr} style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 11px; box-sizing: border-box; ${readOnlyBg}">
+            </td>
+            <td style="padding: 6px; text-align: center; white-space: nowrap;">
+                ${actionsHtml}
+            </td>
+        `;
+    }
+
+    tbody.appendChild(tr);
+    recalcularTotaisZonasVistoria();
+}
+
+function duplicarLinhaZonaVistoria(btn) {
+    const tr = btn.closest('tr.zona-row');
+    if (!tr) return;
+
+    const nome = tr.querySelector('.zona-input-nome')?.value || "";
+    const elemento = tr.querySelector('.zona-input-elemento')?.value || "";
+    const patologia = tr.querySelector('.zona-input-patologia')?.value || "";
+    const artigo = tr.querySelector('.zona-input-artigo')?.value || "";
+    const unidade = tr.querySelector('.zona-input-unidade')?.value || "";
+    const comp = tr.querySelector('.zona-input-comp')?.value || "";
+    const larg = tr.querySelector('.zona-input-larg')?.value || "";
+    const area = parseFloat(tr.querySelector('.zona-input-area')?.value) || 0;
+    const gravidade = tr.querySelector('.zona-input-gravidade')?.value || "";
+    const notas = tr.querySelector('.zona-input-notas')?.value || "";
+
+    const tratamentos = {};
+    tr.querySelectorAll('.zona-input-pct').forEach(inp => {
+        tratamentos[inp.dataset.treatment] = parseFloat(inp.value) || 0;
+    });
+
+    adicionarLinhaZonaVistoria({
+        zona: nome ? `${nome} (Cópia)` : "Nova Zona",
+        elemento: elemento,
+        patologia: patologia,
+        artigo: artigo,
+        unidade: unidade,
+        comp: comp,
+        larg: larg,
+        area: area,
+        gravidade: gravidade,
+        tratamentos: tratamentos,
+        notas: notas
+    }, false);
+}
+
+function removerLinhaZonaVistoria(btn) {
+    const tr = btn.closest('tr.zona-row');
+    if (!tr) return;
+    tr.remove();
+
+    // Renumber
+    const tbody = document.getElementById('vistoria-zonas-tbody');
+    if (tbody) {
+        tbody.querySelectorAll('tr.zona-row').forEach((row, i) => {
+            const numCell = row.querySelector('.zona-num');
+            if (numCell) numCell.innerText = i + 1;
+        });
+        if (tbody.querySelectorAll('tr.zona-row').length === 0) {
+            adicionarLinhaZonaVistoria(null, false);
+        }
+    }
+    recalcularTotaisZonasVistoria();
+}
+
+function aplicarPredefinicoesZonasRestore() {
+    const tbody = document.getElementById('vistoria-zonas-tbody');
+    if (!tbody) return;
+
+    tbody.querySelectorAll('tr.zona-row').forEach(tr => {
+        const inpLQ2 = tr.querySelector('.zona-input-pct[data-treatment="LQ2"]');
+        const inpLM1 = tr.querySelector('.zona-input-pct[data-treatment="LM1"]');
+        const inpTopseal = tr.querySelector('.zona-input-pct[data-treatment="Topseal"]');
+        if (inpLQ2) inpLQ2.value = 100;
+        if (inpLM1) inpLM1.value = 100;
+        if (inpTopseal) inpTopseal.value = 100;
+    });
+
+    recalcularTotaisZonasVistoria();
+}
+
+function recalcularTotaisZonasVistoria() {
+    const tbody = document.getElementById('vistoria-zonas-tbody');
+    const tfoot = document.getElementById('vistoria-zonas-tfoot');
+    if (!tbody || !tfoot) return;
+
+    const isRestore = isVistoriaRestoreMode();
+    const rows = tbody.querySelectorAll('tr.zona-row');
+
+    if (isRestore) {
+        let totalArea = 0;
+        let totalTreatM2 = { LQ2: 0, LQ3: 0, LM1: 0, LM2: 0, B: 0, P: 0, Topseal: 0 };
+
+        rows.forEach(tr => {
+            const areaVal = parseFloat(tr.querySelector('.zona-input-area')?.value) || 0;
+            totalArea += areaVal;
+
+            tr.querySelectorAll('.zona-input-pct').forEach(inp => {
+                const tKey = inp.dataset.treatment;
+                const pct = parseFloat(inp.value) || 0;
+                const effM2 = (areaVal * (pct / 100));
+                if (totalTreatM2[tKey] !== undefined) {
+                    totalTreatM2[tKey] += effM2;
+                }
+
+                const calcSpan = tr.querySelector(`.zona-calc-m2[data-treatment="${tKey}"]`);
+                if (calcSpan) {
+                    calcSpan.innerText = `${effM2.toFixed(1)} m²`;
+                    calcSpan.style.color = pct > 0 ? '#0056b3' : '#aaa';
+                    calcSpan.style.fontWeight = pct > 0 ? 'bold' : 'normal';
+                }
+            });
+        });
+
+        let treatCellsHtml = '';
+        VISTORIA_RESTORE_TREATMENTS.forEach(t => {
+            const m2 = totalTreatM2[t.key] || 0;
+            const avgPct = totalArea > 0 ? ((m2 / totalArea) * 100) : 0;
+            treatCellsHtml += `
+                <td style="padding: 10px 4px; text-align: center; font-size: 11px;">
+                    <div style="color: #0056b3;">${m2.toFixed(1)} m²</div>
+                    <div style="font-size: 10px; color: #777;">(${avgPct.toFixed(0)}%)</div>
+                </td>
+            `;
+        });
+
+        tfoot.innerHTML = `
+            <tr>
+                <td colspan="2" style="padding: 10px 8px; text-align: left; color: #333;">Total (${rows.length} Zonas)</td>
+                <td style="padding: 10px 8px;">-</td>
+                <td style="padding: 10px 8px;">-</td>
+                <td style="padding: 10px 8px; text-align: right; color: #0056b3; font-size: 13px;">${totalArea.toFixed(2)} m²</td>
+                ${treatCellsHtml}
+                <td colspan="2" style="padding: 10px 8px; text-align: right; color: #888; font-size: 11px;">Totais Calculados</td>
+            </tr>
+        `;
+    } else {
+        const totalsByUnit = {};
+        rows.forEach(tr => {
+            const qtd = parseFloat(tr.querySelector('.zona-input-area')?.value) || 0;
+            const unid = tr.querySelector('.zona-input-unidade')?.value || 'm²';
+            if (qtd > 0) {
+                totalsByUnit[unid] = (totalsByUnit[unid] || 0) + qtd;
+            }
+        });
+
+        const unitParts = Object.entries(totalsByUnit).map(([u, sum]) => `${sum.toFixed(2)} ${u}`);
+        const summaryText = unitParts.length > 0 ? unitParts.join('  |  ') : '0.00';
+
+        tfoot.innerHTML = `
+            <tr>
+                <td colspan="2" style="padding: 10px 8px; text-align: left; color: #333;">Total (${rows.length} Zonas)</td>
+                <td colspan="6" style="padding: 10px 8px; text-align: right; color: #64748b; font-size: 12px;">Soma de Medições por Unidade:</td>
+                <td colspan="2" style="padding: 10px 8px; text-align: left; color: #0056b3; font-size: 13px; font-weight: bold;">${summaryText}</td>
+                <td colspan="2" style="padding: 10px 8px; text-align: right; color: #888; font-size: 11px;">Totais Calculados</td>
+            </tr>
+        `;
+    }
+}
+
+function getVistoriaZonasData() {
+    const tbody = document.getElementById('vistoria-zonas-tbody');
+    if (!tbody) return [];
+    const isRestore = isVistoriaRestoreMode();
+    const rows = tbody.querySelectorAll('tr.zona-row');
+    const result = [];
+    rows.forEach(tr => {
+        const nome = (tr.querySelector('.zona-input-nome')?.value || "").trim();
+        const elemento = tr.querySelector('.zona-input-elemento')?.value || "";
+        const patologia = (tr.querySelector('.zona-input-patologia')?.value || "").trim();
+        const artigo = (tr.querySelector('.zona-input-artigo')?.value || "").trim();
+        const unidade = tr.querySelector('.zona-input-unidade')?.value || (isRestore ? "m²" : "");
+        const comp = parseFloat(tr.querySelector('.zona-input-comp')?.value) || 0;
+        const larg = parseFloat(tr.querySelector('.zona-input-larg')?.value) || 0;
+        const area = parseFloat(tr.querySelector('.zona-input-area')?.value) || 0;
+        const gravidade = tr.querySelector('.zona-input-gravidade')?.value || "";
+        const notas = (tr.querySelector('.zona-input-notas')?.value || "").trim();
+        const tratamentos = {};
+        let hasAnyPct = false;
+        tr.querySelectorAll('.zona-input-pct').forEach(inp => {
+            const code = inp.dataset.treatment;
+            const pct = parseFloat(inp.value) || 0;
+            tratamentos[code] = pct;
+            if (pct > 0) hasAnyPct = true;
+        });
+
+        // Save if it has meaningful data
+        if (nome || area > 0 || (isRestore && hasAnyPct) || patologia || notas || artigo || comp > 0 || larg > 0) {
+            result.push({
+                mode: isRestore ? 'restore' : 'generic',
+                zona: nome || "Zona sem nome",
+                elemento: elemento,
+                patologia: patologia,
+                artigo: artigo,
+                unidade: unidade,
+                comp: comp || "",
+                larg: larg || "",
+                area: area,
+                gravidade: gravidade,
+                tratamentos: tratamentos,
+                notas: notas
+            });
+        }
+    });
+    return result;
+}
+
 // 2. Start a New Vistoria (Custom UI Modal)
 function initNovaVistoria() {
     const existing = document.getElementById('modal-nova-vistoria-config');
     if (existing) existing.remove();
 
     const html = `
-    <div id="modal-nova-vistoria-config" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.5); z-index: 999999999; display: flex; align-items: center; justify-content: center;">
-        <div style="background: #fff; width: 400px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); overflow: hidden; display: flex; flex-direction: column;">
+    <div id="modal-nova-vistoria-config" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.5); z-index: 2147483640; display: flex; align-items: center; justify-content: center;">
+        <div style="background: #fff; width: 400px; max-width: 92vw; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); overflow: hidden; display: flex; flex-direction: column;">
             <div style="background: #343a40; color: white; padding: 15px; font-weight: bold; font-size: 16px; display: flex; justify-content: space-between;">
                 <span>➕ Configurar Nova Vistoria</span>
                 <span style="cursor:pointer;" onclick="document.getElementById('modal-nova-vistoria-config').remove()">✖</span>
@@ -1125,14 +1590,15 @@ function initNovaVistoria() {
                 </div>
             </div>
             <div style="padding: 15px; border-top: 1px solid #eee; text-align: right; background: #f8f9fa;">
-                <button onclick="document.getElementById('modal-nova-vistoria-config').remove()" style="padding: 8px 15px; border: none; background: #ccc; border-radius: 4px; cursor: pointer; margin-right: 10px;">Cancelar</button>
-                <button onclick="confirmarNovaVistoria()" style="padding: 8px 15px; border: none; background: #28a745; color: white; border-radius: 4px; cursor: pointer; font-weight:bold;">🚀 Continuar</button>
+                <button type="button" onclick="document.getElementById('modal-nova-vistoria-config').remove()" style="padding: 8px 15px; border: none; background: #ccc; border-radius: 4px; cursor: pointer; margin-right: 10px;">Cancelar</button>
+                <button type="button" onclick="confirmarNovaVistoria()" style="padding: 8px 15px; border: none; background: #28a745; color: white; border-radius: 4px; cursor: pointer; font-weight:bold;">🚀 Continuar</button>
             </div>
         </div>
     </div>`;
     
     document.body.insertAdjacentHTML('beforeend', html);
 }
+window.initNovaVistoria = initNovaVistoria;
 
 function confirmarNovaVistoria() {
     const fase = document.getElementById('nv-fase').value;
@@ -1151,10 +1617,27 @@ function confirmarNovaVistoria() {
     
     document.getElementById('vistoria-action-footer').style.display = 'block';
 
-    switchVistoriaSubTab('form');
+    const galleryGrid = document.getElementById('vistoria-gallery-grid');
+    if (galleryGrid) {
+        galleryGrid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; color: #999; margin-top: 20px;">Nenhuma foto nesta vistoria.</div>';
+    }
+    const uploadInput = document.querySelector('input[onchange*="handleVistoriaPhotoUpload"]');
+    if (uploadInput && uploadInput.parentElement) {
+        uploadInput.parentElement.style.display = 'block';
+    }
+
+    window.isVistoriaReadOnly = false;
+    renderVistoriaZonasMatrix([], false);
+
+    if (workType === 'Restore') {
+        switchVistoriaSubTab('zonas');
+    } else {
+        switchVistoriaSubTab('form');
+    }
     abrirGestorVistorias(); 
     loadVistoriaForm(fase, workType); 
 }
+window.confirmarNovaVistoria = confirmarNovaVistoria;
 
 // 3. Dynamic Form Generator Engine
 function loadVistoriaForm(fase, workType, savedAnswers = null) {
@@ -1172,28 +1655,22 @@ function loadVistoriaForm(fase, workType, savedAnswers = null) {
                 return matchFase && matchWT;
             });
 
-            if (filteredQuestions.length === 0) {
-                container.innerHTML = '<div style="text-align: center; color: #888; margin-top: 40px;">Nenhuma pergunta configurada para esta Fase e Work Type.</div>';
-                return;
-            }
-
             let html = '';
+            let baseStyle = "width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; margin-top: 5px; box-sizing: border-box; outline: none;";
+            if (isReadOnly) baseStyle += " background-color: #f4f7f6; cursor: not-allowed;";
+            let disabledProp = isReadOnly ? "disabled" : "";
+
             filteredQuestions.forEach(item => {
                 let inputHtml = '';
                 
-                // 🚀 NEW: Extract saved value (if it exists)
+                // Extract saved value (if it exists)
                 let val = (savedAnswers && savedAnswers[item.pergunta]) ? savedAnswers[item.pergunta] : '';
-                
-                // 🚀 NEW: Dynamic styling to lock fields if read-only
-                let baseStyle = "width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; margin-top: 5px; box-sizing: border-box; outline: none;";
-                if (isReadOnly) baseStyle += " background-color: #f4f7f6; cursor: not-allowed;";
-                let disabledProp = isReadOnly ? "disabled" : "";
 
                 // Safely format the type for comparison
                 const safeTipo = String(item.tipo || "").trim();
                 const tipoLower = safeTipo.toLowerCase();
 
-                // 1️⃣ MÚLTIPLA ESCOLHA (The missing piece!)
+                // 1️⃣ MÚLTIPLA ESCOLHA
                 if (tipoLower.includes("escolha") || safeTipo.includes(":")) {
                     let options = [];
                     if (safeTipo.includes(":")) {
@@ -1215,7 +1692,7 @@ function loadVistoriaForm(fase, workType, savedAnswers = null) {
                     let selNao = val === 'Não' ? 'selected' : '';
                     inputHtml = `<select class="vistoria-chk-input" data-pergunta="${item.pergunta}" data-alerta="${item.alerta}" style="${baseStyle}" ${disabledProp}><option value="">-- Selecione --</option><option value="Sim" ${selSim}>Sim</option><option value="Não" ${selNao}>Não</option></select>`;
                 } 
-                // 3️⃣ FACEADA / CÓNICA (The other missing piece!)
+                // 3️⃣ FACEADA / CÓNICA
                 else if (tipoLower.includes("faceada") || tipoLower.includes("conica") || tipoLower.includes("cónica")) {
                     let selFac = val === 'Faceada' ? 'selected' : '';
                     let selCon = val === 'Cónica' ? 'selected' : '';
@@ -1230,12 +1707,12 @@ function loadVistoriaForm(fase, workType, savedAnswers = null) {
                     if (isReadOnly) {
                         inputHtml = `<div style="${baseStyle} color: #555; font-size: 13px;">📷 Anexos fotográficos na Galeria</div>`;
                     } else {
-                        inputHtml = `<input type="file" accept="image/jpeg, image/png, image/jpg" class="vistoria-chk-input" data-pergunta="${item.pergunta}" style="${baseStyle}" ${disabledProp}>`;
+                        inputHtml = `<input type="file" accept=".jpg, .jpeg, .png, .webp, .heic, .heif, .gif, .bmp, .mp4, .mov, .m4v, .webm, image/jpeg, image/png, image/webp, image/heic, image/heif, image/gif, video/mp4, video/quicktime, video/webm" class="vistoria-chk-input" data-pergunta="${item.pergunta}" style="${baseStyle}" ${disabledProp}>`;
                     }
                 } 
-                // 6️⃣ TEXTO LIVRE (Fallback)
+                // 6️⃣ TEXTO LIVRE (Multi-line Textarea)
                 else {
-                    inputHtml = `<input type="text" class="vistoria-chk-input" data-pergunta="${item.pergunta}" data-alerta="${item.alerta}" value="${val}" placeholder="Escreva a resposta..." style="${baseStyle}" ${disabledProp}>`;
+                    inputHtml = `<textarea rows="3" class="vistoria-chk-input" data-pergunta="${item.pergunta}" data-alerta="${item.alerta}" placeholder="Escreva a resposta..." style="${baseStyle} resize: vertical; font-family: inherit; font-size: 13px;" ${disabledProp}>${val}</textarea>`;
                 }
 
                 html += `
@@ -1245,6 +1722,22 @@ function loadVistoriaForm(fase, workType, savedAnswers = null) {
                   </div>
                 `;
             });
+
+            // Always include the dedicated large Findings / Job-Site Notes box
+            const obsKey = "Observações / Constatações em Obra";
+            const obsVal = (savedAnswers && (savedAnswers[obsKey] || savedAnswers["_Observacoes"])) ? (savedAnswers[obsKey] || savedAnswers["_Observacoes"]) : '';
+            html += `
+              <div style="margin-top: 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #0056b3; border-radius: 8px; padding: 16px;">
+                <label style="font-weight: 700; color: #0f172a; font-size: 14px; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+                  📝 Relatório / Constatações em Obra (Observações da Vistoria)
+                </label>
+                <p style="margin: 0 0 8px 0; font-size: 12px; color: #64748b;">
+                  Descreva detalhadamente o que foi observado no local (estado das superfícies, patologias, acessos, condicionantes, medições ou notas adicionais).
+                </p>
+                <textarea rows="8" class="vistoria-chk-input" data-pergunta="${obsKey}" placeholder="Escreva aqui as constatações e observações recolhidas na obra..." style="${baseStyle} min-height: 180px; resize: vertical; font-family: inherit; font-size: 14px; line-height: 1.5; background-color: ${isReadOnly ? '#f1f5f9' : '#ffffff'};" ${disabledProp}>${obsVal}</textarea>
+              </div>
+            `;
+
             container.innerHTML = html;
         } else {
             container.innerHTML = `<div style="text-align: center; color: #dc3545; margin-top: 40px;">Erro ao carregar: ${res.message}</div>`;
@@ -1262,11 +1755,14 @@ function loadVistoriaHistory() {
 
     let pcRef = null;
     const projNomeInput = document.getElementById('proj-nome');
+    const tituloForm = document.getElementById('titulo-form-projeto');
     
-    if (projNomeInput && projNomeInput.value) {
-        pcRef = projNomeInput.value;
+    if (projNomeInput && projNomeInput.value && projNomeInput.value.trim() !== "") {
+        pcRef = projNomeInput.value.trim();
     } else if (typeof processoAberto !== 'undefined' && processoAberto) {
         pcRef = processoAberto;
+    } else if (tituloForm && tituloForm.innerText && tituloForm.innerText.trim() !== "" && !tituloForm.innerText.includes("Novo Processo")) {
+        pcRef = tituloForm.innerText.trim();
     }
 
     console.log("🔍 Passo 3: pcRef ->", pcRef);
@@ -1277,10 +1773,10 @@ function loadVistoriaHistory() {
     }
 
     google.script.run.withSuccessHandler(res => {
-        if (res.success) {
-            window.currentVistoriaHistory = res.data; 
+        if (res && res.success) {
+            window.currentVistoriaHistory = res.data || []; 
 
-            if (res.data.length === 0) {
+            if (!res.data || res.data.length === 0) {
                 listContainer.innerHTML = `
                     <div style="text-align: center; padding: 40px; background: #fff; border: 1px dashed #ccc; border-radius: 8px;">
                         <div style="font-size: 30px; margin-bottom: 10px;">📭</div>
@@ -1305,9 +1801,15 @@ function loadVistoriaHistory() {
             `;
 
             res.data.forEach(vistoria => {
-                const dataFormatada = new Date(vistoria.dataHora).toLocaleDateString('pt-PT', {
-                    year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
-                });
+                let dataFormatada = "-";
+                try {
+                    const d = new Date(vistoria.dataHora);
+                    dataFormatada = !isNaN(d.getTime()) ? d.toLocaleDateString('pt-PT', {
+                        year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+                    }) : String(vistoria.dataHora || "-");
+                } catch (e) {
+                    dataFormatada = String(vistoria.dataHora || "-");
+                }
                 
                 html += `
                 <tr style="border-bottom: 1px solid #eee; transition: background 0.2s;" onmouseover="this.style.background='#f9f9f9'" onmouseout="this.style.background='transparent'">
@@ -1321,17 +1823,17 @@ function loadVistoriaHistory() {
                     <td style="padding:10px; color:#555;">👤 ${vistoria.modificadoPor}</td>
                     <td style="padding:10px; text-align:center; display: flex; justify-content: center; gap: 5px;">
                         
-                        <button onclick="createQuoteFromVistoria('${vistoria.id}')" title="Criar Orçamento a partir desta Vistoria" style="background:#28a745; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: background 0.2s;" onmouseover="this.style.background='#218838'" onmouseout="this.style.background='#28a745'">
+                        <button type="button" onclick="createQuoteFromVistoria('${vistoria.id}')" title="Criar Orçamento a partir desta Vistoria" style="background:#28a745; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: background 0.2s;" onmouseover="this.style.background='#218838'" onmouseout="this.style.background='#28a745'">
                             🛒 Orçar
                         </button>
 
-                        <button onclick="openExistingVistoria('${vistoria.id}', '${vistoria.fase}', '${vistoria.workType}')" title="Ver" style="background:#17a2b8; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <button type="button" onclick="openExistingVistoria('${vistoria.id}', '${vistoria.fase}', '${vistoria.workType}')" title="Ver" style="background:#17a2b8; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                             👁️ Ver
                         </button>
-                        <button onclick="editExistingVistoria('${vistoria.id}', '${vistoria.fase}', '${vistoria.workType}')" title="Editar" style="background:#ffc107; color:#333; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <button type="button" onclick="editExistingVistoria('${vistoria.id}', '${vistoria.fase}', '${vistoria.workType}')" title="Editar" style="background:#ffc107; color:#333; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                             ✏️ Editar
                         </button>
-                        <button onclick="deleteVistoriaRecord('${vistoria.id}')" title="Apagar" style="background:#dc3545; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <button type="button" onclick="deleteVistoriaRecord('${vistoria.id}')" title="Apagar" style="background:#dc3545; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                             🗑️ Apagar
                         </button>
                     </td>
@@ -1341,10 +1843,14 @@ function loadVistoriaHistory() {
             html += `</tbody></table>`;
             listContainer.innerHTML = html;
         } else {
-            listContainer.innerHTML = `<div style="text-align: center; color: #dc3545; padding: 30px;">Erro: ${res.message}</div>`;
+            listContainer.innerHTML = `<div style="text-align: center; color: #dc3545; padding: 30px;">Erro: ${res ? res.message : 'Resposta inválida do servidor.'}</div>`;
         }
+    }).withFailureHandler(err => {
+        console.error("Erro getVistoriasPorProcesso:", err);
+        listContainer.innerHTML = `<div style="text-align: center; color: #dc3545; padding: 30px;">Erro ao comunicar com o servidor: ${err.message || err}</div>`;
     }).getVistoriasPorProcesso(pcRef);
 }
+window.loadVistoriaHistory = loadVistoriaHistory;
 
 
 
@@ -1449,43 +1955,8 @@ function openExistingVistoria(id, fase, workType, isEditing = false) {
         if (savedAnswers && savedAnswers._FotosURLs) {
             const urls = savedAnswers._FotosURLs.split(' | ');
             urls.forEach(url => {
-                if (!url.trim()) return;
-                
-                let renderableUrl = url;
-                const s = String.fromCharCode(47); 
-                const triggerMarker = "file" + s + "d" + s; 
-                
-                if (url.indexOf(triggerMarker) !== -1) {
-                    let parts = url.split(triggerMarker);
-                    if (parts[1]) {
-                        let driveId = parts[1].split(s)[0];
-                        renderableUrl = "https:" + s + s + "drive.google.com" + s + "thumbnail?sz=w400&id=" + driveId;
-                    }
-                }
-                
-                let imgWrapper = document.createElement('div');
-                imgWrapper.style.position = 'relative';
-                imgWrapper.style.width = '100%';
-                imgWrapper.style.paddingTop = '100%'; 
-                imgWrapper.style.borderRadius = '6px';
-                imgWrapper.style.overflow = 'hidden';
-                imgWrapper.style.boxShadow = '0 2px 5px rgba(0,0,0,0.1)';
-                imgWrapper.style.border = '1px solid #ddd';
-                imgWrapper.style.cursor = 'pointer';
-                imgWrapper.title = "Clique para abrir a imagem original";
-                imgWrapper.onclick = function() { window.open(url, '_blank'); };
-
-                let img = document.createElement('img');
-                img.src = renderableUrl; 
-                img.style.position = 'absolute';
-                img.style.top = '0';
-                img.style.left = '0';
-                img.style.width = '100%';
-                img.style.height = '100%';
-                img.style.objectFit = 'cover';
-
-                imgWrapper.appendChild(img);
-                galleryGrid.appendChild(imgWrapper);
+                if (!url || !url.trim()) return;
+                renderSavedVistoriaGalleryTile(url.trim(), galleryGrid, isEditing);
             });
         } else {
             galleryGrid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; color: #999; margin-top: 20px;">Nenhuma foto anexada a esta vistoria.</div>';
@@ -1502,11 +1973,110 @@ function openExistingVistoria(id, fase, workType, isEditing = false) {
         }
     }
 
-    switchVistoriaSubTab('form');
+    // Render Zonas Matrix
+    let savedZonas = [];
+    if (savedAnswers && savedAnswers._Zonas) {
+        savedZonas = Array.isArray(savedAnswers._Zonas) ? savedAnswers._Zonas : [];
+    }
+    renderVistoriaZonasMatrix(savedZonas, window.isVistoriaReadOnly);
+
+    if (workType === 'Restore' && savedZonas.length > 0) {
+        switchVistoriaSubTab('zonas');
+    } else {
+        switchVistoriaSubTab('form');
+    }
     abrirGestorVistorias();
     
     // Pass the parsed answers to the REAL form builder
     loadVistoriaForm(fase, workType, savedAnswers);
+}
+
+function renderSavedVistoriaGalleryTile(rawUrl, galleryGrid, isEditing) {
+    const isVideo = /#video$/i.test(rawUrl) || /_video_|\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(rawUrl);
+    const cleanUrl = rawUrl.replace(/#(video|image)$/i, '');
+    let renderableUrl = cleanUrl;
+    const s = String.fromCharCode(47);
+    const triggerMarker = "file" + s + "d" + s;
+    let driveId = "";
+
+    if (cleanUrl.indexOf(triggerMarker) !== -1) {
+        let parts = cleanUrl.split(triggerMarker);
+        if (parts[1]) {
+            driveId = parts[1].split(s)[0].split('?')[0].split('#')[0];
+            renderableUrl = "https:" + s + s + "drive.google.com" + s + "thumbnail?sz=w400&id=" + driveId;
+        }
+    }
+
+    let imgWrapper = document.createElement('div');
+    imgWrapper.className = 'vistoria-saved-item';
+    imgWrapper.dataset.savedUrl = rawUrl;
+    imgWrapper.style.position = 'relative';
+    imgWrapper.style.width = '100%';
+    imgWrapper.style.paddingTop = '100%';
+    imgWrapper.style.borderRadius = '6px';
+    imgWrapper.style.overflow = 'hidden';
+    imgWrapper.style.boxShadow = '0 2px 5px rgba(0,0,0,0.1)';
+    imgWrapper.style.border = '1px solid #ddd';
+    imgWrapper.style.background = isVideo ? '#0f172a' : '#f8fafc';
+
+    let linkEl = document.createElement('a');
+    linkEl.href = cleanUrl;
+    linkEl.target = '_blank';
+    linkEl.rel = 'noopener noreferrer';
+    linkEl.title = isVideo ? "Clique para abrir o vídeo no Google Drive" : "Clique para abrir a imagem original";
+    linkEl.style.cssText = 'position:absolute; top:0; left:0; width:100%; height:100%; z-index:2; display:block; text-decoration:none; cursor:pointer;';
+
+    let img = document.createElement('img');
+    img.src = renderableUrl;
+    img.style.position = 'absolute';
+    img.style.top = '0';
+    img.style.left = '0';
+    img.style.width = '100%';
+    img.style.height = '100%';
+    img.style.objectFit = 'cover';
+    if (isVideo) {
+        img.style.opacity = '0.8';
+    }
+    img.onerror = function() {
+        this.style.display = 'none';
+    };
+    linkEl.appendChild(img);
+
+    if (isVideo) {
+        let playOverlay = document.createElement('div');
+        playOverlay.style.cssText = 'position:absolute; top:0; left:0; width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none; background:rgba(15,23,42,0.35);';
+        playOverlay.innerHTML = `
+            <div style="width:44px; height:44px; border-radius:50%; background:rgba(124,58,237,0.92); color:#fff; display:flex; align-items:center; justify-content:center; font-size:20px; box-shadow:0 4px 12px rgba(0,0,0,0.4); border:2px solid rgba(255,255,255,0.85);">▶</div>
+            <span style="margin-top:6px; color:#fff; font-size:10px; font-weight:700; background:rgba(0,0,0,0.6); padding:2px 6px; border-radius:4px;">Abrir Vídeo</span>
+        `;
+        linkEl.appendChild(playOverlay);
+
+        let badge = document.createElement('span');
+        badge.innerText = '🎬 MP4';
+        badge.style.cssText = 'position:absolute; top:6px; left:6px; background:rgba(124,58,237,0.95); color:#fff; font-size:10px; font-weight:bold; padding:2px 6px; border-radius:4px; pointer-events:none; z-index:3;';
+        imgWrapper.appendChild(badge);
+    }
+
+    imgWrapper.appendChild(linkEl);
+
+    if (isEditing) {
+        let delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.innerHTML = '✖';
+        delBtn.title = 'Remover anexo';
+        delBtn.style.cssText = 'position:absolute; top:5px; right:5px; background:rgba(220, 53, 69, 0.9); color:white; border:none; border-radius:50%; width:24px; height:24px; cursor:pointer; font-weight:bold; font-size:10px; z-index:4;';
+        delBtn.onclick = function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            imgWrapper.remove();
+            if (galleryGrid.querySelectorAll('.vistoria-photo-item, .vistoria-saved-item').length === 0) {
+                galleryGrid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; color: #999; margin-top: 20px;">Nenhuma foto nesta vistoria.</div>';
+            }
+        };
+        imgWrapper.appendChild(delBtn);
+    }
+
+    galleryGrid.appendChild(imgWrapper);
 }
 
 // ==========================================
@@ -1526,21 +2096,15 @@ function abrirGestorVistorias() {
             document.body.appendChild(modal);
         }
         modal.classList.add('erp-window', 'window-xl');
-        modal.style.display = 'flex';
-        modal.style.position = 'fixed';
-        modal.style.top = '50%';
-        modal.style.left = '50%';
-        modal.style.transform = 'translate(-50%, -50%)';
-        modal.style.zIndex = '99999999'; 
-        modal.style.backgroundColor = '#ffffff';
-        modal.style.boxShadow = '0 10px 50px rgba(0,0,0,0.8)';
+        modal.setAttribute('style', 'display: flex !important; position: fixed !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important; z-index: 2147483645 !important; background-color: #ffffff; box-shadow: 0 10px 50px rgba(0,0,0,0.8); width: 95% !important; max-width: 1400px !important; height: 90vh !important; flex-direction: column; border-radius: 8px; overflow: hidden;');
     } catch (e) {
         alert("Erro ao abrir a janela: " + e.message);
     }
 }
+window.abrirGestorVistorias = abrirGestorVistorias;
 
 // 7. Save the Active Vistoria (Checklist + Metadata + Fotos + Croquis)
-function saveActiveVistoria() {
+async function saveActiveVistoria() {
     console.log("A iniciar gravação da Vistoria...");
 
     let pcRef = null;
@@ -1555,15 +2119,21 @@ function saveActiveVistoria() {
         return alert("Erro: Não foi possível identificar o Processo atual. Guarde os Detalhes primeiro.");
     }
 
-    // 🚀 THE FIX: If editing, retrieve the old data first so we don't accidentally erase past photos!
+    // Retrieve old data if editing
     let respostas = {};
     if (typeof activeVistoriaId !== 'undefined' && activeVistoriaId && window.currentVistoriaHistory) {
         const match = window.currentVistoriaHistory.find(v => v.id === activeVistoriaId);
-        if (match && match.respostas) respostas = { ...match.respostas };
+        if (match && match.respostas) {
+            if (typeof match.respostas === 'string') {
+                try { respostas = JSON.parse(match.respostas); } catch (e) { respostas = {}; }
+            } else {
+                respostas = { ...match.respostas };
+            }
+        }
     }
 
     respostas["_Fase"] = activeVistoriaFase;
-    respostas["_WorkType"] = activeVistoriaWorkType 
+    respostas["_WorkType"] = activeVistoriaWorkType;
     
     let hasData = false;
 
@@ -1576,14 +2146,26 @@ function saveActiveVistoria() {
         }
     });
 
-    // 2. Grab ONLY NEW Gallery Photos (old ones are already saved in the 'respostas' merge above)
-    let fotosBase64 = [];
-    document.querySelectorAll('.vistoria-photo-item').forEach(img => {
-        if (img.src && img.src.startsWith('data:image')) {
-            fotosBase64.push(img.src);
-            hasData = true;
-        }
-    });
+    // 1b. Grab Zonas & Patologias Matrix
+    const zonasData = getVistoriaZonasData();
+    if (zonasData && zonasData.length > 0) {
+        respostas["_Zonas"] = zonasData;
+        hasData = true;
+    }
+
+    // Sync remaining saved items (in case the user deleted some in Edit Mode)
+    const savedTileEls = document.querySelectorAll('#vistoria-gallery-grid .vistoria-saved-item');
+    if (typeof activeVistoriaId !== 'undefined' && activeVistoriaId) {
+        const keptUrls = [];
+        savedTileEls.forEach(el => {
+            if (el.dataset.savedUrl) keptUrls.push(el.dataset.savedUrl);
+        });
+        respostas["_FotosURLs"] = keptUrls.join(" | ");
+        if (keptUrls.length > 0) hasData = true;
+    }
+
+    const newMediaEls = Array.from(document.querySelectorAll('#vistoria-gallery-grid .vistoria-photo-item'));
+    if (newMediaEls.length > 0) hasData = true;
 
     // 3. Grab Croquis (Canvas)
     let croquiBase64 = "";
@@ -1604,12 +2186,47 @@ function saveActiveVistoria() {
 
     const btn = document.querySelector('#vistoria-action-footer button');
     const originalText = btn.innerText;
-    btn.innerText = "A guardar Vistoria e Anexos (pode demorar)... ⏳";
+    btn.innerText = "A enviar anexos para o Google Drive... ⏳";
     btn.disabled = true;
     btn.style.background = '#ffc107';
     btn.style.color = '#333';
 
-    // 🚀 THE FIX: Identify if this is an Edit or a New Entry
+    // Wait for any in-flight photo/video uploads to finish
+    try {
+        for (let i = 0; i < newMediaEls.length; i++) {
+            const mediaEl = newMediaEls[i];
+            if (mediaEl._uploadPromise) {
+                btn.innerText = `A concluir envio do anexo ${i + 1} de ${newMediaEls.length}... ⏳`;
+                await mediaEl._uploadPromise;
+            }
+        }
+    } catch (upErr) {
+        console.warn("Aviso no upload prévio:", upErr);
+    }
+
+    // Collect uploaded URLs and any remaining fallback base64 items
+    let fotosBase64 = [];
+    let uploadedNewUrls = [];
+    newMediaEls.forEach(mediaEl => {
+        if (mediaEl.dataset.uploadedUrl) {
+            uploadedNewUrls.push(mediaEl.dataset.uploadedUrl);
+        } else {
+            const srcData = mediaEl._uploadBase64 || mediaEl.dataset.src || mediaEl.src || "";
+            if (srcData && srcData.startsWith('data:')) {
+                fotosBase64.push(srcData);
+            }
+        }
+    });
+
+    if (uploadedNewUrls.length > 0) {
+        if (respostas["_FotosURLs"]) {
+            respostas["_FotosURLs"] = respostas["_FotosURLs"] + " | " + uploadedNewUrls.join(" | ");
+        } else {
+            respostas["_FotosURLs"] = uploadedNewUrls.join(" | ");
+        }
+    }
+
+    btn.innerText = "A guardar Vistoria... ⏳";
     const currentId = (typeof activeVistoriaId !== 'undefined' && activeVistoriaId) ? activeVistoriaId : null;
 
     // 4. Send EVERYTHING to the Backend
@@ -1665,10 +2282,168 @@ function saveActiveVistoria() {
         btn.style.color = 'white';
         if (typeof openModal === 'function') openModal("Erro de Servidor", err.message);
         else alert("Erro de Servidor: " + err.message);
-    }).salvarNovaVistoriaBackend(pcRef, respostas, croquiBase64, fotosBase64, currentId); // Passed ID here!
+    }).salvarNovaVistoriaBackend(pcRef, respostas, croquiBase64, fotosBase64, currentId);
 }
 
-// 8. Handle Photo Uploads in the Gallery
+function readBlobAsDataUrlAsync_(blob) {
+    return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = e => resolve(e.target.result);
+        r.onerror = err => reject(err);
+        r.readAsDataURL(blob);
+    });
+}
+
+function normalizeVistoriaDataUrl_(dataUrl, file, isVideo) {
+    if (!dataUrl || !dataUrl.includes(',')) return dataUrl;
+    const b64Payload = dataUrl.split(',')[1];
+    const fileName = (file && file.name) ? file.name : '';
+    if (isVideo) {
+        let mime = 'video/mp4';
+        if (/\.mov$/i.test(fileName) || (file && file.type === 'video/quicktime')) mime = 'video/quicktime';
+        else if (/\.webm$/i.test(fileName) || (file && file.type === 'video/webm')) mime = 'video/webm';
+        return 'data:' + mime + ';base64,' + b64Payload;
+    } else {
+        if (dataUrl.startsWith('data:image/')) return dataUrl;
+        let mime = 'image/jpeg';
+        if (/\.png$/i.test(fileName)) mime = 'image/png';
+        else if (/\.webp$/i.test(fileName)) mime = 'image/webp';
+        else if (/\.gif$/i.test(fileName)) mime = 'image/gif';
+        return 'data:' + mime + ';base64,' + b64Payload;
+    }
+}
+
+function uploadVistoriaFileToDriveAsync_(file, isVideo, mediaEl, badgeEl, linkEl, subLabelEl) {
+    let pcRef = "Vistoria";
+    const projNomeInput = document.getElementById('proj-nome');
+    if (projNomeInput && projNomeInput.value) pcRef = projNomeInput.value;
+    else if (typeof processoAberto !== 'undefined' && processoAberto) pcRef = processoAberto;
+
+    const fileName = file.name || (isVideo ? 'video.mp4' : 'foto.jpg');
+    let mimeType = file.type || '';
+    if (isVideo && !mimeType.startsWith('video/')) {
+        if (/\.mov$/i.test(fileName)) mimeType = 'video/quicktime';
+        else if (/\.webm$/i.test(fileName)) mimeType = 'video/webm';
+        else mimeType = 'video/mp4';
+    } else if (!isVideo && !mimeType.startsWith('image/')) {
+        mimeType = 'image/jpeg';
+    }
+
+    const CHUNK_SIZE = 3 * 1024 * 1024; // 3 MB (multiple of 256 KB)
+
+    const runSingleUpload = async () => {
+        const rawDataUrl = await readBlobAsDataUrlAsync_(file);
+        const normalized = normalizeVistoriaDataUrl_(rawDataUrl, file, isVideo);
+        mediaEl._uploadBase64 = normalized;
+        return new Promise((resolve, reject) => {
+            google.script.run
+                .withSuccessHandler(res => {
+                    if (res && res.success && res.url) resolve(res);
+                    else reject(new Error((res && res.message) || "Falha ao enviar anexo"));
+                })
+                .withFailureHandler(err => reject(err))
+                .uploadAnexoVistoriaBackend(pcRef, normalized, fileName, mimeType);
+        });
+    };
+
+    const runChunkedUpload = async () => {
+        const initRes = await new Promise((resolve, reject) => {
+            google.script.run
+                .withSuccessHandler(r => resolve(r))
+                .withFailureHandler(e => reject(e))
+                .initChunkedVistoriaUploadBackend(pcRef, fileName, mimeType, file.size);
+        });
+        if (!initRes || !initRes.success || !initRes.uploadUrl) {
+            throw new Error((initRes && initRes.message) || "Não foi possível iniciar envio do vídeo");
+        }
+        const uploadUrl = initRes.uploadUrl;
+        const totalBytes = file.size;
+        let offset = 0;
+
+        while (offset < totalBytes) {
+            const end = Math.min(offset + CHUNK_SIZE, totalBytes) - 1;
+            const sliceBlob = file.slice(offset, end + 1);
+            const chunkDataUrl = await readBlobAsDataUrlAsync_(sliceBlob);
+            const pct = Math.min(99, Math.round(((end + 1) / totalBytes) * 100));
+            if (badgeEl) {
+                badgeEl.innerText = (isVideo ? '⏳ MP4 ' : '⏳ ') + pct + '%';
+            }
+
+            const chunkRes = await new Promise((resolve, reject) => {
+                google.script.run
+                    .withSuccessHandler(r => resolve(r))
+                    .withFailureHandler(e => reject(e))
+                    .uploadChunkVistoriaBackend(uploadUrl, chunkDataUrl, offset, end, totalBytes, isVideo);
+            });
+
+            if (!chunkRes || !chunkRes.success) {
+                throw new Error((chunkRes && chunkRes.message) || "Erro no envio de bloco do vídeo");
+            }
+            if (chunkRes.done && chunkRes.url) {
+                return chunkRes;
+            }
+            offset = end + 1;
+        }
+        throw new Error("Envio incompleto.");
+    };
+
+    const findExistingInDrive = () => {
+        return new Promise(resolve => {
+            google.script.run
+                .withSuccessHandler(r => resolve(r))
+                .withFailureHandler(() => resolve({ foundInDrive: false }))
+                .findExistingVistoriaFileInDriveBackend(pcRef, fileName, file.size || 0, isVideo);
+        });
+    };
+
+    return (async () => {
+        try {
+            // 1. Fast check: if the file already exists in Google Drive, link it directly without re-uploading any bytes!
+            const existingRes = await findExistingInDrive();
+            let res;
+            if (existingRes && existingRes.success && existingRes.foundInDrive && existingRes.url) {
+                res = existingRes;
+            } else if (file.size > CHUNK_SIZE) {
+                try {
+                    res = await runChunkedUpload();
+                } catch (chunkErr) {
+                    console.warn("Chunked upload fallback:", chunkErr);
+                    res = await runSingleUpload();
+                }
+            } else {
+                res = await runSingleUpload();
+            }
+
+            mediaEl.dataset.uploadedUrl = res.url;
+            const cleanUrl = res.cleanUrl || res.url.replace(/#(video|image)$/i, '');
+            if (linkEl) {
+                linkEl.href = cleanUrl;
+                linkEl.title = isVideo ? "Clique para abrir o vídeo no Google Drive" : "Clique para abrir a foto no Google Drive";
+            }
+            if (badgeEl) {
+                badgeEl.innerText = isVideo ? '🎬 MP4 ✓' : '📸 Foto ✓';
+                badgeEl.style.background = isVideo ? 'rgba(124,58,237,0.95)' : 'rgba(22,163,74,0.9)';
+            }
+            if (subLabelEl) {
+                subLabelEl.innerText = 'Abrir Vídeo';
+            }
+            return res;
+        } catch (err) {
+            console.error("Erro ao carregar ficheiro da vistoria:", err);
+            if (badgeEl) {
+                badgeEl.innerText = '⚠️ Erro';
+                badgeEl.style.background = 'rgba(220,53,69,0.95)';
+                badgeEl.title = err.message || String(err);
+            }
+            if (subLabelEl) {
+                subLabelEl.innerText = 'Erro no envio';
+            }
+            throw err;
+        }
+    })();
+}
+
+// 8. Handle Photo & Video Uploads in the Gallery
 function handleVistoriaPhotoUpload(input) {
     const files = input.files;
     if (!files || files.length === 0) return;
@@ -1683,62 +2458,108 @@ function handleVistoriaPhotoUpload(input) {
     for (let i = 0; i < files.length; i++) {
         let file = files[i];
         
-        // Ensure it's actually an image
-        if (!file.type.startsWith('image/')) continue;
-        
-        let reader = new FileReader();
-        reader.onload = function(event) {
-            // Create a nice square wrapper for the thumbnail
-            let imgWrapper = document.createElement('div');
-            imgWrapper.style.position = 'relative';
-            imgWrapper.style.width = '100%';
-            imgWrapper.style.paddingTop = '100%'; // Forces a perfect 1:1 square
-            imgWrapper.style.borderRadius = '6px';
-            imgWrapper.style.overflow = 'hidden';
-            imgWrapper.style.boxShadow = '0 2px 5px rgba(0,0,0,0.1)';
-            imgWrapper.style.border = '1px solid #ddd';
-            
-            // Create the image element (this is what gets saved to Drive later!)
-            let img = document.createElement('img');
-            img.src = event.target.result;
-            img.className = 'vistoria-photo-item';
-            img.style.position = 'absolute';
-            img.style.top = '0';
-            img.style.left = '0';
-            img.style.width = '100%';
-            img.style.height = '100%';
-            img.style.objectFit = 'cover';
+        // Check both MIME type and file extension for Images and Videos (.mp4, .mov, .m4v, .webm)
+        const isImageMime = file.type && file.type.startsWith('image/');
+        const isImageExt = /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i.test(file.name || '');
+        const isVideoMime = file.type && file.type.startsWith('video/');
+        const isVideoExt = /\.(mp4|mov|m4v|webm)$/i.test(file.name || '');
+        if (!isImageMime && !isImageExt && !isVideoMime && !isVideoExt) continue;
 
-            // Add a red "X" button so the user can delete the photo if they made a mistake
-            let delBtn = document.createElement('button');
-            delBtn.innerHTML = '✖';
-            delBtn.style.position = 'absolute';
-            delBtn.style.top = '5px';
-            delBtn.style.right = '5px';
-            delBtn.style.background = 'rgba(220, 53, 69, 0.9)';
-            delBtn.style.color = 'white';
-            delBtn.style.border = 'none';
-            delBtn.style.borderRadius = '50%';
-            delBtn.style.width = '24px';
-            delBtn.style.height = '24px';
-            delBtn.style.cursor = 'pointer';
-            delBtn.style.fontWeight = 'bold';
-            delBtn.style.fontSize = '10px';
-            delBtn.onclick = function() { 
-                imgWrapper.remove(); 
-                // If we deleted the last photo, put the empty message back
-                if (gallery.querySelectorAll('.vistoria-photo-item').length === 0) {
-                    gallery.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; color: #999; margin-top: 20px;">Nenhuma foto nesta vistoria.</div>';
-                }
-            };
-            
-            imgWrapper.appendChild(img);
-            imgWrapper.appendChild(delBtn);
-            gallery.appendChild(imgWrapper);
+        const isVideo = isVideoMime || isVideoExt;
+        const blobUrl = URL.createObjectURL(file);
+
+        // Create a nice square wrapper for the thumbnail
+        let imgWrapper = document.createElement('div');
+        imgWrapper.style.position = 'relative';
+        imgWrapper.style.width = '100%';
+        imgWrapper.style.paddingTop = '100%'; // Forces a perfect 1:1 square
+        imgWrapper.style.borderRadius = '6px';
+        imgWrapper.style.overflow = 'hidden';
+        imgWrapper.style.boxShadow = '0 2px 5px rgba(0,0,0,0.1)';
+        imgWrapper.style.border = '1px solid #ddd';
+        imgWrapper.style.background = isVideo ? '#0f172a' : '#fff';
+
+        // Create the media element (used for preview & tracking)
+        let mediaEl;
+        if (isVideo) {
+            mediaEl = document.createElement('video');
+            mediaEl.src = blobUrl + '#t=0.1';
+            mediaEl.muted = true;
+            mediaEl.playsInline = true;
+            mediaEl.preload = 'metadata';
+            mediaEl.style.opacity = '0.8';
+        } else {
+            mediaEl = document.createElement('img');
+            mediaEl.src = blobUrl;
         }
+        mediaEl.className = 'vistoria-photo-item';
+        mediaEl.style.position = 'absolute';
+        mediaEl.style.top = '0';
+        mediaEl.style.left = '0';
+        mediaEl.style.width = '100%';
+        mediaEl.style.height = '100%';
+        mediaEl.style.objectFit = 'cover';
+        mediaEl.style.pointerEvents = 'none';
+
+        // Clickable anchor covering the tile so tapping opens the video/photo
+        let linkEl = document.createElement('a');
+        linkEl.href = blobUrl;
+        linkEl.target = '_blank';
+        linkEl.rel = 'noopener noreferrer';
+        linkEl.title = isVideo ? 'Clique para abrir o vídeo' : 'Clique para abrir a imagem';
+        linkEl.style.cssText = 'position:absolute; top:0; left:0; width:100%; height:100%; z-index:2; display:block; text-decoration:none; cursor:pointer;';
+
+        let subLabelEl = null;
+        if (isVideo) {
+            let playOverlay = document.createElement('div');
+            playOverlay.style.cssText = 'position:absolute; top:0; left:0; width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none; background:rgba(15,23,42,0.35);';
+            playOverlay.innerHTML = `
+                <div style="width:44px; height:44px; border-radius:50%; background:rgba(124,58,237,0.92); color:#fff; display:flex; align-items:center; justify-content:center; font-size:20px; box-shadow:0 4px 12px rgba(0,0,0,0.4); border:2px solid rgba(255,255,255,0.85);">▶</div>
+                <span class="vistoria-vid-sublabel" style="margin-top:6px; color:#fff; font-size:10px; font-weight:700; background:rgba(0,0,0,0.6); padding:2px 6px; border-radius:4px;">Abrir Vídeo</span>
+            `;
+            subLabelEl = playOverlay.querySelector('.vistoria-vid-sublabel');
+            linkEl.appendChild(playOverlay);
+        }
+
+        let badge = document.createElement('span');
+        badge.innerText = isVideo ? '🎬 MP4' : '📸 Foto';
+        badge.style.cssText = 'position:absolute; top:6px; left:6px; background:' + (isVideo ? 'rgba(124,58,237,0.95)' : 'rgba(22,163,74,0.9)') + '; color:#fff; font-size:10px; font-weight:bold; padding:2px 6px; border-radius:4px; pointer-events:none; z-index:3;';
+
+        // Add a red "X" button so the user can delete the item if they made a mistake
+        let delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.innerHTML = '✖';
+        delBtn.style.position = 'absolute';
+        delBtn.style.top = '5px';
+        delBtn.style.right = '5px';
+        delBtn.style.background = 'rgba(220, 53, 69, 0.9)';
+        delBtn.style.color = 'white';
+        delBtn.style.border = 'none';
+        delBtn.style.borderRadius = '50%';
+        delBtn.style.width = '24px';
+        delBtn.style.height = '24px';
+        delBtn.style.cursor = 'pointer';
+        delBtn.style.fontWeight = 'bold';
+        delBtn.style.fontSize = '10px';
+        delBtn.style.zIndex = '4';
+        delBtn.onclick = function(e) { 
+            e.preventDefault();
+            e.stopPropagation();
+            imgWrapper.remove(); 
+            // If we deleted the last item, put the empty message back
+            if (gallery.querySelectorAll('.vistoria-photo-item, .vistoria-saved-item').length === 0) {
+                gallery.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; color: #999; margin-top: 20px;">Nenhuma foto nesta vistoria.</div>';
+            }
+        };
         
-        // Start reading the file
-        reader.readAsDataURL(file);
+        imgWrapper.appendChild(mediaEl);
+        imgWrapper.appendChild(linkEl);
+        imgWrapper.appendChild(badge);
+        imgWrapper.appendChild(delBtn);
+        gallery.appendChild(imgWrapper);
+
+        // Start immediate background upload to Google Drive
+        mediaEl._uploadPromise = uploadVistoriaFileToDriveAsync_(file, isVideo, mediaEl, badge, linkEl, subLabelEl);
     }
     
     // Clear the input so the user can upload the exact same file again if they deleted it by mistake
@@ -2168,6 +2989,9 @@ function createQuoteFromVistoria(vistoriaId) {
         // 🚀 EXPORT TO GLOBAL VARIABLES FOR THE ROW BUILDER
         window.activeVistoriaFERC = calcFERC;
         window.activeVistoriaMaterials = matSugeridos;
+        window.activeVistoriaId = vistoria.id;
+        window.activeVistoriaAnswers = respostas;
+        window.activeVistoriaZonas = (respostas && respostas._Zonas) ? respostas._Zonas : null;
 
         // 🚀 1. Trigger the standard Quote Builder (untouched!)
         openOrcamentoBuilder();
@@ -2178,20 +3002,38 @@ function createQuoteFromVistoria(vistoriaId) {
             const wtDropdown = document.getElementById('orc-worktype');
             if (wtDropdown && vistoria.workType) {
                 wtDropdown.value = vistoria.workType;
+                if (typeof atualizarFiltroWorkType === 'function') atualizarFiltroWorkType();
             }
 
-            // Show a success banner if we found rules to apply
-            if (calcFERC > 1.0 || matSugeridos.length > 0 || alertasVisuais.length > 0) {
+            // Sync with Top-Right Vistoria Picker
+            if (typeof carregarDropdownVistoriasNoOrcamento === 'function') {
+                carregarDropdownVistoriasNoOrcamento(null, vistoria.id);
+            }
+
+            // Auto-apply Option B Zonas if present!
+            if (respostas && respostas._Zonas && respostas._Zonas.length > 0) {
+                if (typeof aplicarZonasVistoriaNoOrcamento === 'function') {
+                    aplicarZonasVistoriaNoOrcamento(respostas._Zonas, { autoRecalculate: true, append: false });
+                }
+            }
+
+            // Show a success banner if we found rules or findings to apply
+            const obsTexto = (respostas && (respostas["Observações / Constatações em Obra"] || respostas["_Observacoes"])) ? (respostas["Observações / Constatações em Obra"] || respostas["_Observacoes"]) : "";
+            if (calcFERC > 1.0 || matSugeridos.length > 0 || alertasVisuais.length > 0 || obsTexto || (respostas && respostas._Zonas && respostas._Zonas.length > 0)) {
                 const builderView = document.getElementById('orcamento-builder-view');
                 if (builderView) {
                     let bannerHtml = `
                     <div style="background:#eef5f9; border-left:4px solid #17a2b8; padding:15px; margin-bottom:20px; border-radius:4px;" id="vistoria-rules-banner">
-                        <h4 style="margin:0 0 10px 0; color:#0c5460;">📊 Regras de Vistoria Aplicadas</h4>
+                        <h4 style="margin:0 0 10px 0; color:#0c5460;">📊 Vistoria Carregada no Orçamento</h4>
                         <ul style="margin:0; padding-left:20px; color:#333; font-size:13px;">`;
                     
+                    if (respostas && respostas._Zonas && respostas._Zonas.length > 0) {
+                        bannerHtml += `<li><b>📐 Zonas & Patologias:</b> ${respostas._Zonas.length} zona(s) importada(s) para as linhas técnicas (Opção B - detalhado por zona).</li>`;
+                    }
                     if (calcFERC > 1.0) bannerHtml += `<li><b>Multiplicador FERC:</b> Elevado para ${calcFERC} (Será aplicado como valor por defeito nas novas linhas de mão de obra)</li>`;
                     if (matSugeridos.length > 0) bannerHtml += `<li><b>Materiais Sugeridos:</b> ${matSugeridos.join(', ')}</li>`;
                     if (alertasVisuais.length > 0) bannerHtml += `<li><b>Avisos:</b> ${alertasVisuais.join(' | ')}</li>`;
+                    if (obsTexto) bannerHtml += `<li style="margin-top:6px;"><b>📝 Constatações em Obra:</b> <div style="white-space:pre-wrap; background:#fff; padding:8px 10px; border-radius:4px; border:1px solid #cbd5e1; margin-top:4px; font-size:12px;">${obsTexto}</div></li>`;
                     
                     bannerHtml += `</ul></div>`;
                     
@@ -2251,11 +3093,6 @@ function renderVistoriaChecklist(fase, workType, savedAnswers = {}) {
             return matchesFase && matchesWorkType;
         });
 
-        if (filteredQuestions.length === 0) {
-            container.innerHTML = `<div style="padding: 20px; color: #888; text-align: center;">Nenhuma pergunta configurada.</div>`;
-            return;
-        }
-
         let html = '';
 
         filteredQuestions.forEach(q => {
@@ -2307,12 +3144,21 @@ function renderVistoriaChecklist(fase, workType, savedAnswers = {}) {
             // 🚀 TEXTO LIVRE (Added oninput trigger)
             else {
                 html += `
-                    <input type="text" class="vistoria-chk-input" data-pergunta="${q.pergunta}" value="${safeValue}" oninput="if(typeof calcularNovoOrcamento === 'function') calcularNovoOrcamento();" placeholder="Escreva a resposta..." style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 13px;">
+                    <textarea rows="3" class="vistoria-chk-input" data-pergunta="${q.pergunta}" oninput="if(typeof calcularNovoOrcamento === 'function') calcularNovoOrcamento();" placeholder="Escreva a resposta..." style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 13px; resize: vertical; font-family: inherit;">${currentValue}</textarea>
                 `;
             }
 
             html += `</div>`;
         });
+
+        const obsKey = "Observações / Constatações em Obra";
+        const obsVal = respostasObj[obsKey] || respostasObj["_Observacoes"] || "";
+        html += `
+            <div style="margin-top: 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #0056b3; border-radius: 8px; padding: 14px;">
+                <label style="font-weight: 700; color: #0f172a; font-size: 13px; display: block; margin-bottom: 6px;">📝 Relatório / Constatações em Obra</label>
+                <textarea rows="6" class="vistoria-chk-input" data-pergunta="${obsKey}" placeholder="Escreva aqui as constatações e observações recolhidas na obra..." style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 13px; min-height: 140px; resize: vertical; font-family: inherit;">${obsVal}</textarea>
+            </div>
+        `;
 
         container.innerHTML = html;
 

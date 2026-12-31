@@ -9,8 +9,8 @@
     function loadEngenharia() {
         const loader = document.getElementById('loader');
         if (loader) {
-            // Dynamically change text to match the module
-            loader.innerHTML = loader.innerHTML.replace(/A carregar (obras|recursos|engenharia|dados)\.\.\./gi, 'A carregar Engenharia...');
+            const loaderText = document.getElementById('loader-text');
+            if (loaderText) loaderText.innerText = "A carregar Engenharia...";
             loader.style.display = 'flex';
         }
         
@@ -838,8 +838,8 @@ function saveEngRec() {
         
         const loader = document.getElementById('loader');
         if (loader) {
-            // Custom text for saving
-            loader.innerHTML = loader.innerHTML.replace(/A carregar (obras|recursos|engenharia|dados)\.\.\./gi, 'A guardar recurso...');
+            const loaderText = document.getElementById('loader-text');
+            if (loaderText) loaderText.innerText = "A guardar recurso...";
             loader.style.display = 'flex';
         }
         

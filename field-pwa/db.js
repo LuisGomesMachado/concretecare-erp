@@ -129,18 +129,65 @@ export async function clearSyncedOutboxEvents() {
 
 /**
  * Compresses a camera/gallery image File into a lightweight JPEG data URL
- * (~150-250 KB) so IndexedDB stays fast and GAS Drive uploads never time out.
+ * (~80-180 KB) using streaming downscale (createImageBitmap / ObjectURL)
+ * so mid-range Android phones never hit OOM on 12MP-50MP camera captures.
  */
-export function compressImageFile(file, maxDimension = 1280, quality = 0.72) {
+export async function compressImageFile(file, maxDimension = 1024, quality = 0.72) {
+  if (!file) return "";
+
+  // Fast, low-RAM path: decode & downscale directly in native decoder
+  if (typeof createImageBitmap === "function") {
+    let bitmap = null;
+    try {
+      try {
+        bitmap = await createImageBitmap(file, {
+          resizeWidth: maxDimension,
+          resizeQuality: "medium"
+        });
+      } catch (_) {
+        bitmap = await createImageBitmap(file);
+      }
+      let width = bitmap.width;
+      let height = bitmap.height;
+      if (width > maxDimension || height > maxDimension) {
+        if (width >= height) {
+          height = Math.round((height * maxDimension) / width);
+          width = maxDimension;
+        } else {
+          width = Math.round((width * maxDimension) / height);
+          height = maxDimension;
+        }
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const dataUrl = canvas.toDataURL("image/jpeg", quality);
+      canvas.width = 0;
+      canvas.height = 0;
+      return dataUrl;
+    } catch (_) {
+      // Fall through to ObjectURL path
+    } finally {
+      if (bitmap && typeof bitmap.close === "function") {
+        try { bitmap.close(); } catch (_) {}
+      }
+    }
+  }
+
+  // Fallback path: ObjectURL avoids allocating a multi-MB Base64 FileReader string
   return new Promise((resolve, reject) => {
-    if (!file) return resolve("");
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Erro ao ler fotografia."));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("Formato de imagem inválido."));
-      img.onload = () => {
-        let { width, height } = img;
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      reject(new Error("Formato de imagem inválido."));
+    };
+    img.onload = () => {
+      try {
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
         if (width > maxDimension || height > maxDimension) {
           if (width >= height) {
             height = Math.round((height * maxDimension) / width);
@@ -155,10 +202,16 @@ export function compressImageFile(file, maxDimension = 1280, quality = 0.72) {
         canvas.height = height;
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", quality));
-      };
-      img.src = reader.result;
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        canvas.width = 0;
+        canvas.height = 0;
+        resolve(dataUrl);
+      } catch (err) {
+        reject(err);
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
     };
-    reader.readAsDataURL(file);
+    img.src = objUrl;
   });
 }

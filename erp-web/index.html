@@ -663,29 +663,88 @@
         <section id="sec-configuracoes" class="view-section" hidden>
           <div class="page-head">
             <div>
-              <h1>Configurações do Sistema</h1>
-              <p class="page-sub">Tabelas auxiliares: Zonas Geográficas, Work Types e Condições de Pagamento.</p>
+              <h1>⚙️ Configurações Gerais</h1>
+              <p class="page-sub">Gestão centralizada das tabelas auxiliares e catálogos base do ERP.</p>
+            </div>
+            <div class="page-actions">
+              <button type="button" id="btn-cfg-refresh" class="btn-refresh">
+                <span class="material-symbols-outlined">sync</span> Atualizar
+              </button>
             </div>
           </div>
-          <div class="grid-2" style="align-items:start;margin-bottom:20px;">
-            <div class="card">
-              <h3 style="margin:0 0 10px;">Zonas Geográficas</h3>
-              <div id="cfg-zones-list" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
-            </div>
-            <div class="card">
-              <h3 style="margin:0 0 10px;">Tipos de Obra (Work Types)</h3>
-              <div id="cfg-wt-list" style="display:flex;flex-direction:column;gap:6px;"></div>
-            </div>
-          </div>
-          <div class="card">
-            <h3 style="margin:0 0 10px;">Condições de Pagamento</h3>
-            <div tabindex="0" role="region" aria-labelledby="cfg-pay-cap" class="table-wrapper">
-              <table class="data-table">
-                <caption id="cfg-pay-cap" class="visually-hidden">Condições de Pagamento</caption>
-                <thead><tr><th>Código</th><th>Resumo</th><th>Cláusula</th></tr></thead>
-                <tbody id="cfg-pay-tbody"></tbody>
-              </table>
-            </div>
+
+          <div class="cfg-grid" id="cfg-cards-grid">
+            <button type="button" class="cfg-card" data-cfg-open="zonas">
+              <div class="cfg-card-head">
+                <h3 class="cfg-card-title">🌍 Zonas Geográficas</h3>
+                <span class="cfg-card-count" id="cfg-cnt-zonas">—</span>
+              </div>
+              <p class="cfg-card-desc">Zonas de operação para classificar Processos e Obras.</p>
+            </button>
+
+            <button type="button" class="cfg-card" data-cfg-open="worktypes">
+              <div class="cfg-card-head">
+                <h3 class="cfg-card-title">🏗️ Tipos de Obra</h3>
+                <span class="cfg-card-count" id="cfg-cnt-worktypes">—</span>
+              </div>
+              <p class="cfg-card-desc">Classificações globais (Ex: Tanking, Restore, Seal, Repair).</p>
+            </button>
+
+            <button type="button" class="cfg-card" data-cfg-open="elementos">
+              <div class="cfg-card-head">
+                <h3 class="cfg-card-title">📐 Elementos Estruturais</h3>
+                <span class="cfg-card-count" id="cfg-cnt-elementos">—</span>
+              </div>
+              <p class="cfg-card-desc">Elementos base e unidades de medida para construção de orçamentos.</p>
+            </button>
+
+            <button type="button" class="cfg-card" data-cfg-open="checklist">
+              <div class="cfg-card-head">
+                <h3 class="cfg-card-title">📋 Checklist Vistorias</h3>
+                <span class="cfg-card-count" id="cfg-cnt-checklist">—</span>
+              </div>
+              <p class="cfg-card-desc">Perguntas padrão utilizadas nas vistorias comerciais e visitas de obra.</p>
+            </button>
+
+            <button type="button" class="cfg-card" data-cfg-open="cargos">
+              <div class="cfg-card-head">
+                <h3 class="cfg-card-title">👥 Cargos e Funções</h3>
+                <span class="cfg-card-count" id="cfg-cnt-cargos">—</span>
+              </div>
+              <p class="cfg-card-desc">Gestão de cargos de Recursos Humanos, perfil por defeito e liderança.</p>
+            </button>
+
+            <button type="button" class="cfg-card" data-cfg-open="tipos_recurso">
+              <div class="cfg-card-head">
+                <h3 class="cfg-card-title">📦 Tipos de Logística</h3>
+                <span class="cfg-card-count" id="cfg-cnt-tipos">—</span>
+              </div>
+              <p class="cfg-card-desc">Categorias de recursos e regras financeiras associadas.</p>
+            </button>
+
+            <button type="button" class="cfg-card" data-cfg-open="locais">
+              <div class="cfg-card-head">
+                <h3 class="cfg-card-title">🚚 Viaturas e Armazéns</h3>
+                <span class="cfg-card-count" id="cfg-cnt-locais">—</span>
+              </div>
+              <p class="cfg-card-desc">Inventário de armazéns fixos e frota automóvel (carrinhas).</p>
+            </button>
+
+            <button type="button" class="cfg-card cfg-card-accent" data-cfg-open="custos_indiretos">
+              <div class="cfg-card-head">
+                <h3 class="cfg-card-title">💸 Custos Indiretos</h3>
+                <span class="cfg-card-count" id="cfg-cnt-custos">—</span>
+              </div>
+              <p class="cfg-card-desc">Gestão de Ajudas de Custo, Hotel, Km, Refeições, Andaimes, etc.</p>
+            </button>
+
+            <button type="button" class="cfg-card" data-cfg-open="pagamentos">
+              <div class="cfg-card-head">
+                <h3 class="cfg-card-title">💳 Condições de Pagamento</h3>
+                <span class="cfg-card-count" id="cfg-cnt-pagamentos">—</span>
+              </div>
+              <p class="cfg-card-desc">Regras financeiras, cláusulas legais e pré-seleção por Work Type.</p>
+            </button>
           </div>
         </section>
 
@@ -810,8 +869,57 @@
         <div id="dlg-zones-list" class="stack-sm"></div>
       </div>
 
-      <!-- TAB: BETONAGEM (ATC) & TRABALHOS EXTRAS -->
+      <!-- TAB: BETONAGEM (ATC), CALENDÁRIO TANKING & TRABALHOS EXTRAS -->
       <div id="obra-tab-betonagem" class="stack" hidden>
+        <div id="obra-tanking-visits-wrap" class="card" style="border-left:4px solid #0056b3;padding:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h4 class="dlg-subhead" style="margin:0;border:0;padding:0;">📅 Calendário de Visitas &amp; Betonagens (Google Calendar)</h4>
+            <button type="button" id="btn-obra-add-visit-toggle" class="btn-primary" style="font-size:12px;padding:5px 10px;">+ Agendar Visita / Betonagem</button>
+          </div>
+          <div id="obra-visit-add-form" class="card" style="background:#f8fafc;margin-bottom:10px;" hidden>
+            <div class="grid-3">
+              <label class="field"><span>Tipo de Visita *</span>
+                <select id="ov-type">
+                  <option value="betonagem">🚛 Betonagem (Casting)</option>
+                  <option value="juntas">🔧 Instalação de Juntas (MWS/EPEL/EPEM)</option>
+                  <option value="assistencia">👷 Assistência Técnica</option>
+                </select>
+              </label>
+              <label class="field"><span>Data e Hora Início *</span><input id="ov-start" type="datetime-local"></label>
+              <label class="field"><span>Técnico / Admin *</span><select id="ov-emp"></select></label>
+            </div>
+            <div class="grid-4" style="margin-top:8px;">
+              <label class="field"><span>Elemento Previsto</span>
+                <select id="ov-elem">
+                  <option value="Fundações">Fundações</option>
+                  <option value="Lajes">Lajes</option>
+                  <option value="Muros">Muros</option>
+                  <option value="Fundações + Lajes">Fundações + Lajes</option>
+                  <option value="Outro">Outro</option>
+                </select>
+              </label>
+              <label class="field"><span>Qtd Prevista</span><input id="ov-qty" type="number" step="0.5" placeholder="Ex: 150"></label>
+              <label class="field"><span>Unidade</span>
+                <select id="ov-unit"><option value="m3">m³</option><option value="ml">ml</option><option value="un">un</option></select>
+              </label>
+              <label class="field"><span>Preço Pro-Rata (€/visita)</span><input id="ov-price" type="number" step="0.01" min="0" value="0"></label>
+            </div>
+            <div class="grid-2" style="margin-top:8px;align-items:center;">
+              <label class="field"><span>Notas / Previsão do Cliente</span><input id="ov-notes" type="text" placeholder="Ex: 130-170 m³ betão, aditivação contínua..."></label>
+              <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;padding-top:16px;">
+                <input id="ov-offered" type="checkbox" style="width:16px;height:16px;accent-color:#d97706;">
+                <span><strong>Assistência Oferecida</strong> (registar custos internos, não incluir no Auto)</span>
+              </label>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <button type="button" id="btn-ov-save" class="btn-primary" style="font-size:12px;">📅 Guardar &amp; Sincronizar Google Calendar</button>
+              <button type="button" id="btn-ov-cancel" class="btn-secondary" style="font-size:12px;">Cancelar</button>
+            </div>
+          </div>
+          <div id="obra-visits-list" class="stack-sm"></div>
+        </div>
+
+        <hr>
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <h4 class="dlg-subhead" style="margin:0;border:0;padding:0;">🚛 Controlo de Betonagens (ATC)</h4>
           <button type="button" id="btn-add-pour-toggle" class="btn-primary" style="font-size:12px;padding:5px 10px;">+ Registar Camião</button>
@@ -1268,9 +1376,33 @@
                 <h4><span class="material-symbols-outlined" style="color:#0284c7;font-size:20px;">admin_panel_settings</span> Controlo de Acessos ao Portal &amp; Timeline (Entidades do Processo)</h4>
                 <p>Todas as entidades associadas ao processo têm acesso ativo por defeito. Pode restringir entidades específicas ou alternar entre <strong>Acesso Completo (€)</strong> e <strong>Apenas Técnico (Cronograma &amp; Fotos)</strong>.</p>
               </div>
-              <div style="display:flex;gap:8px;align-items:center;">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <button type="button" id="btn-acl-add-user-toggle" class="btn-primary" style="font-size:12px;padding:6px 12px;background:#16a34a;border-color:#16a34a;">+ Adicionar Utilizador</button>
                 <button type="button" id="btn-acl-refresh" class="btn-secondary" style="font-size:12px;padding:6px 10px;"><span class="material-symbols-outlined" style="font-size:15px;">sync</span> Atualizar Lista</button>
                 <button type="button" id="btn-acl-save" class="btn-primary" style="font-size:12px;padding:6px 12px;background:#0284c7;"><span class="material-symbols-outlined" style="font-size:15px;">verified_user</span> Guardar Acessos</button>
+              </div>
+            </div>
+            <div id="acl-add-user-form" hidden style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-bottom:12px;">
+              <div class="grid-3" style="margin-bottom:8px;">
+                <label class="field" style="grid-column:span 2;">
+                  <span>Selecionar Contacto das Entidades do Processo *</span>
+                  <select id="acl-existing-contact"></select>
+                </label>
+                <label class="field"><span>Visibilidade</span>
+                  <select id="acl-new-fin">
+                    <option value="true">💼 Completo (€)</option>
+                    <option value="false">🏗️ Apenas Técnico</option>
+                  </select>
+                </label>
+              </div>
+              <div id="acl-manual-fields" class="grid-3" hidden style="margin-bottom:8px;">
+                <label class="field"><span>Nome Completo *</span><input id="acl-new-name" type="text" placeholder="Ex: Eng. Pedro Silva"></label>
+                <label class="field"><span>Email *</span><input id="acl-new-email" type="email" placeholder="pedro@cliente.pt"></label>
+                <label class="field"><span>Cargo / Função</span><input id="acl-new-role" type="text" placeholder="Ex: Diretor de Obra"></label>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:6px;">
+                <button type="button" id="btn-acl-new-save" class="btn-primary" style="font-size:12px;background:#16a34a;border-color:#16a34a;">✓ Autorizar no Portal</button>
+                <button type="button" id="btn-acl-new-cancel" class="btn-secondary" style="font-size:12px;">Cancelar</button>
               </div>
             </div>
             <div class="table-wrapper">
@@ -2180,6 +2312,33 @@
     </form>
   </dialog>
 
+  <!-- MODAL: ASSINATURA DE RECEÇÃO — GUIA DE TRANSPORTE -->
+  <dialog id="dlg-gt-sign" class="modal" aria-labelledby="gt-sign-title" closedby="any">
+    <form method="dialog">
+      <header class="modal-head">
+        <h1 id="gt-sign-title" style="margin:0;font-size:1.05rem;">✍️ Assinatura de Receção — Guia de Transporte</h1>
+        <button type="submit" value="cancel" class="btn-icon" aria-label="Fechar">✕</button>
+      </header>
+      <div class="modal-body stack-sm">
+        <div class="grid-2">
+          <label class="field"><span>Nome de quem recebe (Cliente) *</span><input id="gt-sign-name" type="text" placeholder="Nome completo" required></label>
+          <label class="field"><span>Cargo / Função</span><input id="gt-sign-role" type="text" placeholder="Ex: Encarregado / Diretor Obra"></label>
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <span style="font-size:12px;font-weight:700;color:#334155;">Assinatura em Obra (toque ou rato)</span>
+            <button type="button" id="btn-gt-sign-clear" class="btn-secondary" style="padding:2px 8px;font-size:11px;">Limpar</button>
+          </div>
+          <canvas id="gt-sign-canvas" width="560" height="190" style="width:100%;height:170px;border:1.5px dashed #94a3b8;border-radius:8px;background:#fff;touch-action:none;cursor:crosshair;"></canvas>
+        </div>
+      </div>
+      <footer class="modal-foot">
+        <button type="submit" value="cancel" class="btn-secondary">Cancelar</button>
+        <button type="button" id="btn-gt-sign-submit" class="btn-primary" style="background:#16a34a;border-color:#16a34a;">✓ Confirmar Receção &amp; Guardar Assinatura</button>
+      </footer>
+    </form>
+  </dialog>
+
   <!-- MODAL: AUTO DE MEDIÇÃO (+ PRINTABLE PDF) -->
   <dialog id="dlg-auto-medicao" class="modal" closedby="any">
     <form id="form-auto-medicao" method="dialog">
@@ -2196,6 +2355,7 @@
           <label>Valor Executado Período (€) *<input id="am-val" type="number" step="0.01" min="0" required></label>
           <label>Dedução Adiantamento (€)<input id="am-ded" type="number" step="0.01" min="0" value="0"></label>
         </div>
+        <div id="am-tanking-preview" hidden style="background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid #0056b3;border-radius:8px;padding:12px 14px;margin:10px 0;font-size:12.5px;"></div>
         <label>Descrição / Notas<input id="am-notes" type="text" placeholder="Medição trabalhos executados..."></label>
       </div>
       <footer class="modal-foot">
@@ -2290,6 +2450,21 @@
         <button type="submit" class="btn-dark">Criar Colaborador &amp; Pasta Drive</button>
       </footer>
     </form>
+  </dialog>
+
+  <!-- MODAL: CONFIGURAÇÕES GERAIS (FULL CRUD FOR ALL 9 CATALOGS) -->
+  <dialog id="dlg-config" class="modal" closedby="any" aria-labelledby="dlg-cfg-title" style="width:min(880px,95vw);">
+    <header class="modal-head">
+      <div>
+        <h3 id="dlg-cfg-title">Configurações</h3>
+        <p id="dlg-cfg-sub" class="muted"></p>
+      </div>
+      <button type="button" class="btn-icon" id="btn-cfg-close" aria-label="Fechar">✕</button>
+    </header>
+    <div id="dlg-cfg-body" class="modal-body"></div>
+    <footer class="modal-foot">
+      <button type="button" class="btn-secondary" id="btn-cfg-done">Fechar</button>
+    </footer>
   </dialog>
 
   <!-- DEDICATED 4-STEP GAS PREPARAÇÃO DE OBRA WIZARD -->
@@ -2397,10 +2572,85 @@
         </div>
 
         <div id="pw-activities-planner" class="stack"></div>
+
+        <!-- TANKING MODE: VISIT & CASTING CALENDAR + TECHNICAL ASSISTANCE COSTS -->
+        <div id="pw-tanking-panel" class="stack" hidden>
+          <div class="prep-card" style="border-left:4px solid #0ea5e9;background:#f0f9ff;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;">
+              <div>
+                <h4 style="margin:0;color:#0369a1;border:none;padding:0;">
+                  <span class="material-symbols-outlined" style="font-size:18px;color:#0284c7;">water_drop</span>
+                  Modo Tanking — Planeamento Dinâmico por Calendário de Visitas &amp; Betonagens
+                </h4>
+                <p style="margin:4px 0 0;font-size:12px;color:#334155;">
+                  Em obras Tanking a execução acompanha o ritmo das fundações/lajes/muros do cliente. Em vez de dividir áreas fixas, agende visitas de juntas e betonagens (sincronizadas automaticamente com o Google Calendar da equipa e de Operações).
+                </p>
+              </div>
+              <span id="pw-tk-budget-badge" style="font-size:11.5px;font-weight:700;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;padding:4px 10px;border-radius:12px;">Assistência Técnica: —</span>
+            </div>
+            <div id="pw-tk-costs-summary" style="margin-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;"></div>
+          </div>
+
+          <div class="prep-card" style="border-left:4px solid #0056b3;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <h4 style="margin:0;border:none;padding:0;">
+                <span class="material-symbols-outlined" style="color:#0056b3;font-size:18px;">event_available</span>
+                Calendário de Visitas &amp; Betonagens
+              </h4>
+              <button type="button" id="btn-pw-tk-add-toggle" class="btn-primary" style="font-size:12px;padding:6px 12px;">+ Agendar Visita / Betonagem</button>
+            </div>
+
+            <div id="pw-tk-add-form" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:12px;" hidden>
+              <div class="grid-3">
+                <label class="field"><span>Tipo de Visita *</span>
+                  <select id="pw-tk-type">
+                    <option value="betonagem">🚛 Betonagem (Casting)</option>
+                    <option value="juntas">🔧 Instalação de Juntas (MWS/EPEL/EPEM)</option>
+                    <option value="assistencia">👷 Assistência Técnica</option>
+                  </select>
+                </label>
+                <label class="field"><span>Data e Hora Início *</span><input id="pw-tk-start" type="datetime-local"></label>
+                <label class="field"><span>Técnico / Admin *</span><select id="pw-tk-emp"></select></label>
+              </div>
+              <div class="grid-4" style="margin-top:8px;">
+                <label class="field"><span>Elemento Previsto</span>
+                  <select id="pw-tk-elem">
+                    <option value="Fundações">Fundações</option>
+                    <option value="Lajes">Lajes</option>
+                    <option value="Muros">Muros</option>
+                    <option value="Fundações + Lajes">Fundações + Lajes</option>
+                    <option value="Outro">Outro</option>
+                  </select>
+                </label>
+                <label class="field"><span>Qtd Prevista</span><input id="pw-tk-qty" type="number" step="0.5" placeholder="Ex: 150"></label>
+                <label class="field"><span>Unidade</span>
+                  <select id="pw-tk-unit"><option value="m3">m³</option><option value="ml">ml</option><option value="un">un</option></select>
+                </label>
+                <label class="field"><span>Pro-Rata (€/visita)</span><input id="pw-tk-price" type="number" step="0.01" min="0" value="0"></label>
+              </div>
+              <div class="grid-2" style="margin-top:8px;align-items:center;">
+                <label class="field"><span>Notas</span><input id="pw-tk-notes" type="text" placeholder="Ex: 130-170 m³, aditivação em obra..."></label>
+                <label style="display:inline-flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;padding-top:16px;">
+                  <input id="pw-tk-offered" type="checkbox" style="width:16px;height:16px;accent-color:#d97706;">
+                  <span><strong>Assistência Oferecida</strong> (controlo de custos interno; omitir do Auto)</span>
+                </label>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:10px;">
+                <button type="button" id="btn-pw-tk-save" class="btn-primary" style="font-size:12px;">📅 Agendar &amp; Sincronizar Google Calendar</button>
+                <button type="button" id="btn-pw-tk-cancel" class="btn-secondary" style="font-size:12px;">Cancelar</button>
+              </div>
+            </div>
+
+            <div id="pw-tk-visits-list" class="stack-sm"></div>
+          </div>
+        </div>
       </div>
 
       <!-- STEP 4: GUIA DE TRANSPORTE (EXACT GAS 1-TO-1) -->
       <div id="pw-step-4" class="stack" hidden>
+        <div id="pw-tanking-gt-banner" hidden style="background:#fffbeb;border:1px solid #fcd34d;border-left:4px solid #d97706;border-radius:8px;padding:12px 14px;font-size:12.5px;color:#78350f;">
+          <strong>Fluxo Tanking — Receção &amp; Faturação 50%:</strong> Emita a Guia de Transporte abaixo. Assim que o cliente confirmar a receção dos materiais (assinando a Guia ou confirmando no <strong>Portal do Cliente</strong>), o Financeiro é notificado para emitir a fatura dos restantes <strong>50%</strong> e a obra avança automaticamente para <strong>Em Execução</strong>.
+        </div>
         <div class="prep-card" style="border-left:4px solid #0056b3;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #eee;padding-bottom:10px;margin-bottom:15px;flex-wrap:wrap;gap:10px;">
             <div>

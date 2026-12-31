@@ -120,10 +120,35 @@
       return canvas.toDataURL() === blank.toDataURL();
     }
 
+    function openAlertModal(message, title, onOkCallback) {
+      const msgStr = String(message ?? '');
+      const resolvedTitle = title || ((msgStr.includes('❌') || /\berro\b/i.test(msgStr)) ? '❌ Erro' : '⚠️ Aviso');
+      const accentColor = resolvedTitle.includes('❌') ? '#dc3545' : '#0056b3';
+
+      let existing = document.getElementById('super-alert-modal');
+      if (existing) existing.remove();
+
+      const formattedMsg = msgStr.replace(/\n/g, '<br>');
+      const html = `
+      <div id="super-alert-modal" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.78); z-index: 99999999; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(3px);">
+        <div style="background: white; padding: 26px; border-radius: 12px; width: 420px; max-width: 92%; box-shadow: 0 20px 40px rgba(0,0,0,0.45); text-align: center; font-family: sans-serif; border-top: 5px solid ${accentColor};">
+          <h3 style="margin-top: 0; color: ${accentColor}; font-size: 18px;">${resolvedTitle}</h3>
+          <div style="color: #334155; font-size: 14px; margin-bottom: 22px; line-height: 1.5;">${formattedMsg}</div>
+          <button type="button" id="btn-super-alert-ok" style="padding: 10px 30px; background: ${accentColor}; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px;">OK</button>
+        </div>
+      </div>`;
+      document.body.insertAdjacentHTML('beforeend', html);
+      document.getElementById('btn-super-alert-ok').onclick = function() {
+        document.getElementById('super-alert-modal')?.remove();
+        if (typeof onOkCallback === 'function') onOkCallback();
+      };
+    }
+    window.alert = function(msg) { openAlertModal(msg); };
+
     function submitSignature() {
       const nome = document.getElementById('nome-assinante').value.trim();
-      if(!nome) return alert("Por favor, indique o seu nome.");
-      if(isBlank()) return alert("Por favor, assine no quadro de assinatura digital.");
+      if(!nome) return openAlertModal("Por favor, indique o seu nome.");
+      if(isBlank()) return openAlertModal("Por favor, assine no quadro de assinatura digital.");
 
       const btn = document.querySelector('.btn-submit');
       btn.innerText = "A Enviar e a Gerar PDF... ⏳";
@@ -145,14 +170,14 @@
           document.getElementById('main-ui').style.display = 'none';
           document.getElementById('success-ui').style.display = 'block';
         } else {
-          alert("Erro: " + res.message);
+          openAlertModal("Erro: " + res.message);
           btn.innerText = "✅ Confirmar e Assinar";
           btn.disabled = false;
           btn.style.background = "#28a745";
           btn.style.color = "white";
         }
       }).withFailureHandler(err => {
-        alert("Erro de Servidor: " + err.message);
+        openAlertModal("Erro de Servidor: " + err.message);
         btn.innerText = "✅ Confirmar e Assinar";
         btn.disabled = false;
         btn.style.background = "#28a745";

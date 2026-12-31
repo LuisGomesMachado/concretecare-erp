@@ -1,5 +1,5 @@
 // ConcreteCare Terreno — Offline-First Service Worker
-const CACHE_NAME = "cc-terreno-shell-v19";
+const CACHE_NAME = "cc-terreno-shell-v30";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
@@ -41,20 +41,16 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // App shell: Cache-First with background refresh when online
+  // App shell: Network-First when online, instant Cache fallback when offline
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const networkFetch = fetch(event.request)
-        .then((response) => {
-          if (response && response.ok && response.type === "basic") {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        })
-        .catch(() => cached || caches.match("/index.html"));
-
-      return cached || networkFetch;
-    })
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.ok && response.type === "basic") {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request).then((c) => c || caches.match("/index.html")))
   );
 });

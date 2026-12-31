@@ -106,16 +106,47 @@
         <div id="sg-loader-text" style="font-weight: bold; color: #555; font-size: 16px; text-align: center;">A verificar registos de ponto...</div>
     </div>
 
-    <!-- The interactive elements below -->
-    <div id="sg-question-box" style="display: none; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); width: 90%; max-width: 400px; margin-top: 20px;">
-        <p style="color: #555; font-size: 16px; margin-bottom: 20px; font-weight: bold;">Onde vai trabalhar hoje?</p>
+    <!-- Proactive Programmed Job Confirmation (Primary Smart Gate Card) -->
+    <div id="sg-programmed-box" style="display: none; background: white; padding: 26px 24px; border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,0.12); width: 90%; max-width: 420px; margin-top: 16px; box-sizing: border-box;">
+        <p style="color: #475569; font-size: 15px; margin: 0 0 14px 0; font-weight: 600;">Hoje está programado para trabalhar nesta obra:</p>
         
-        <select id="sg-obra-select" style="width: 100%; padding: 15px; border: 1px solid #ccc; border-radius: 8px; font-size: 16px; margin-bottom: 20px; box-sizing: border-box;">
+        <div style="background: #f0f7ff; border: 1px solid #bfdbfe; border-left: 5px solid #0056b3; border-radius: 10px; padding: 14px 16px; text-align: left; margin-bottom: 18px;">
+            <span id="sg-prog-obra-id" style="display: inline-block; font-size: 11px; font-weight: 700; color: #0056b3; background: #dbeafe; padding: 2px 8px; border-radius: 999px; margin-bottom: 6px;">OBRA</span>
+            <div id="sg-prog-obra-name" style="font-size: 17px; font-weight: 700; color: #0f172a; line-height: 1.3;">--</div>
+            <div id="sg-prog-obra-loc" style="font-size: 13px; color: #64748b; margin-top: 4px; display: none;"></div>
+        </div>
+
+        <p style="color: #0f172a; font-size: 16px; font-weight: 700; margin: 0 0 16px 0;">Já chegou ao local?</p>
+
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+            <button id="sg-btn-confirm-programmed" type="button" style="width: 100%; background: #28a745; color: white; border: none; padding: 15px; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer;">
+                ✅ Sim — Registar Entrada
+            </button>
+            <button id="sg-btn-diff-location" type="button" onclick="sgShowDifferentLocation()" style="width: 100%; background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; padding: 14px; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer;">
+                📍 Outro Local
+            </button>
+        </div>
+    </div>
+
+    <!-- Assigned Job Picker (Fallback or "Outro Local") -->
+    <div id="sg-question-box" style="display: none; background: white; padding: 26px 24px; border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,0.12); width: 90%; max-width: 420px; margin-top: 16px; box-sizing: border-box;">
+        <p id="sg-question-title" style="color: #334155; font-size: 16px; margin: 0 0 16px 0; font-weight: bold;">Selecione a obra onde se encontra:</p>
+        <p id="sg-no-jobs-note" style="display: none; color: #64748b; font-size: 13px; margin: -8px 0 14px 0;">Não tem obras atribuídas de momento.</p>
+        
+        <select id="sg-obra-select" style="width: 100%; padding: 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px; margin-bottom: 16px; box-sizing: border-box; background: #fff;">
             <option value="">A carregar obras...</option>
         </select>
 
-        <button id="sg-btn-entrar" style="width: 100%; background: #28a745; color: white; border: none; padding: 15px; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer;">
+        <button id="sg-btn-entrar" type="button" style="width: 100%; background: #28a745; color: white; border: none; padding: 15px; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer;">
             📍 Registar Entrada e Aceder
+        </button>
+
+        <button id="sg-btn-back-programmed" type="button" onclick="sgShowProgrammedPrompt()" style="display: none; width: 100%; background: transparent; color: #0056b3; border: none; padding: 12px 8px 2px 8px; font-size: 14px; font-weight: 600; cursor: pointer;">
+            ← Voltar à obra programada
+        </button>
+
+        <button id="sg-btn-bypass-empty" type="button" onclick="sgBypass()" style="display: none; width: 100%; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 12px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; margin-top: 10px;">
+            🔍 Apenas Consultar
         </button>
     </div>
 
@@ -134,7 +165,7 @@
         
         <img src="https://drive.google.com/thumbnail?id=1c9uQ_yn5f7jTdjWHPD5HTsFyMxGWjpTx&sz=w800" style="max-width: 200px; margin-bottom: 30px;">
         
-        <div style="background: white; width: 90%; max-width: 400px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); overflow: hidden;">
+        <div id="master-login-card" style="background: white; width: 92%; max-width: 420px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); overflow: hidden; transition: max-width 0.25s ease;">
             
             <div style="display: flex; background: #e9ecef; border-bottom: 2px solid #ddd;">
                 <button id="tab-btn-colab" onclick="switchLoginTab('colab')" style="flex: 1; padding: 15px 10px; border: none; background: white; color: #0056b3; font-weight: bold; cursor: pointer; border-bottom: 3px solid #0056b3; font-size: 13px;">Operacional</button>
@@ -142,7 +173,7 @@
                 <button id="tab-btn-admin" onclick="switchLoginTab('admin')" style="flex: 1; padding: 15px 10px; border: none; background: transparent; color: #666; font-weight: bold; cursor: pointer; border-bottom: 3px solid transparent; font-size: 13px;">Office</button>
             </div>
 
-            <div style="padding: 30px 20px;">
+            <div style="padding: 28px 22px;">
                 
                 <div id="login-tab-colab" style="display: block; text-align: center;">
                     <h3 style="margin-top: 0; color: #333;">Equipa de Obra</h3>
@@ -153,11 +184,29 @@
                     <button id="btn-login-colab" onclick="tentarLoginColaborador()" style="width: 100%; background: #0056b3; color: white; border: none; padding: 15px; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer;">Entrar no Terreno</button>
                 </div>
 
-                <div id="login-tab-cliente" style="display: none; text-align: center;">
-                    <h3 style="margin-top: 0; color: #333;">Portal do Cliente</h3>
-                    <p style="font-size: 13px; color: #666; margin-bottom: 20px;">Insira o seu Email ou Nº de Telemóvel para aceder aos seus processos.</p>
-                    <input type="text" id="login-cliente-id" placeholder="Email ou Telemóvel" style="width: 100%; padding: 15px; margin-bottom: 20px; border: 1px solid #ccc; border-radius: 6px; font-size: 16px; box-sizing: border-box;">
-                    <button id="btn-login-cliente" onclick="tentarLoginCliente()" style="width: 100%; background: #17a2b8; color: white; border: none; padding: 15px; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer;">Aceder aos Meus Processos</button>
+                <div id="login-tab-cliente" style="display: none; text-align: left;">
+                    <div id="cliente-login-form-container">
+                        <div style="text-align: center; margin-bottom: 18px;">
+                            <h3 style="margin: 0 0 6px 0; color: #0f172a; font-size: 19px;">Portal do Cliente</h3>
+                            <p style="font-size: 13px; color: #64748b; margin: 0; line-height: 1.45;">Consulte o cronograma, progresso em tempo real e galeria fotográfica das suas obras.</p>
+                        </div>
+                        <form id="form-login-cliente" onsubmit="tentarLoginCliente(event)" style=" margin: 0;">
+                            <div style="margin-bottom: 14px;">
+                                <label for="login-cliente-id" style="display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.3px;">Email ou Nº de Telemóvel</label>
+                                <input type="text" id="login-cliente-id" name="username" autocomplete="username" spellcheck="false" autocapitalize="none" enterkeyhint="next" required placeholder="Ex: nome@empresa.pt ou 912 345 678" style="width: 100%; padding: 13px 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px; box-sizing: border-box; color: #0f172a; outline: none;">
+                            </div>
+                            <div style="margin-bottom: 20px;">
+                                <label for="login-cliente-codigo" style="display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.3px;">NIF da Empresa ou Nº da Proposta / Obra</label>
+                                <input type="text" id="login-cliente-codigo" name="access_code" autocomplete="off" spellcheck="false" autocapitalize="characters" enterkeyhint="done" required placeholder="Ex: 509123456, PC-26585 ou OBR-26357" style="width: 100%; padding: 13px 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px; box-sizing: border-box; color: #0f172a; outline: none;">
+                            </div>
+                            <button type="submit" id="btn-login-cliente" style="width: 100%; background: #0284c7; color: white; border: none; padding: 14px; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25); transition: background 0.2s;">
+                                <span class="material-symbols-outlined" style="font-size: 19px;">login</span>
+                                <span>Aceder aos Meus Processos</span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <div id="cliente-processos-selector" style="display: none;"></div>
                 </div>
 
                 <div id="login-tab-admin" style="display: none; text-align: center;">
@@ -171,6 +220,9 @@
             </div>
         </div>
     </div>
+
+    <!-- Dedicated Full-Screen Client Welcome Page -->
+    <div id="client-welcome-screen" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #f1f5f9; z-index: 1000000; overflow-y: auto; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;"></div>
 
 
 
@@ -208,47 +260,108 @@
                 document.getElementById('btn-login-colab').innerText = "A entrar...";
                 if (document.getElementById('login-colab-pin')) document.getElementById('login-colab-pin').style.display = "none";
                 
-                google.script.run.withSuccessHandler(res => {
-                    if (res.success) initSmartGate(res.nome, "", res.cargo, 'colab'); 
-                    else resetManualLogin(); 
-                }).validarLoginColaborador(savedNome, "", savedDeviceID);
+                google.script.run
+                    .withSuccessHandler(res => {
+                        if (res && res.success) {
+                            try {
+                                localStorage.removeItem('cc_admin_email');
+                                localStorage.removeItem('cc_admin_nome');
+                                localStorage.removeItem('cc_admin_cargo');
+                                localStorage.removeItem('cc_admin_timestamp');
+                                localStorage.setItem('cc_user_nome', res.nome);
+                                localStorage.setItem('cc_colab_role', res.cargo || "Colaborador");
+                                localStorage.setItem('cc_is_leader', res.isLeader ? "sim" : "nao");
+                                if (res.email) localStorage.setItem('cc_colab_email', res.email);
+                                else localStorage.removeItem('cc_colab_email');
+                                if (res.zona !== undefined) localStorage.setItem('cc_user_zona', res.zona || "");
+                                localStorage.setItem('cc_financial_cloak', res.financialCloak !== false ? "true" : "false");
+                            } catch (lsErr) {}
+                            initSmartGate(res.nome, res.email || "", res.cargo, 'colab');
+                        } else resetManualLogin(); 
+                    })
+                    .withFailureHandler(() => resetManualLogin())
+                    .validarLoginColaborador(savedNome, "", savedDeviceID);
             } else { resetManualLogin(); }
         });
 
         // 3. Reset Manual
         function resetManualLogin() {
             if(document.getElementById('login-colab-pin')) document.getElementById('login-colab-pin').style.display = "block";
-            if(document.getElementById('btn-login-colab')) document.getElementById('btn-login-colab').innerText = "Entrar na App";
-            google.script.run.withSuccessHandler(nomes => {
-                 let html = '<option value="">-- Selecione o seu Nome --</option>';
-                 nomes.forEach(n => html += `<option value="${n}">${n}</option>`);
-                 document.getElementById('login-colab-nome').innerHTML = html;
-            }).getAuthDropdownNomes();
+            if(document.getElementById('btn-login-colab')) {
+                document.getElementById('btn-login-colab').disabled = false;
+                document.getElementById('btn-login-colab').innerText = "Entrar no Terreno";
+            }
+            google.script.run
+                .withSuccessHandler(nomes => {
+                     let html = '<option value="">-- Selecione o seu Nome --</option>';
+                     (nomes || []).forEach(n => html += `<option value="${n}">${n}</option>`);
+                     document.getElementById('login-colab-nome').innerHTML = html;
+                })
+                .withFailureHandler(() => {
+                     document.getElementById('login-colab-nome').innerHTML = '<option value="">Erro ao carregar equipa (recarregue)</option>';
+                })
+                .getAuthDropdownNomes();
         }
 
         // 4. Logins
 function tentarLoginColaborador() {
     let nome = document.getElementById('login-colab-nome').value;
-    let pin = document.getElementById('login-colab-pin').value;
+    let pin = document.getElementById('login-colab-pin').value.trim();
     if (!nome || !pin) return showLoginError("Preencha o Nome e o PIN.");
 
-    let deviceId = localStorage.getItem('cc_device_id') || generateDeviceID();
-    localStorage.setItem('cc_device_id', deviceId);
+    let deviceId = "";
+    try {
+        deviceId = localStorage.getItem('cc_device_id') || generateDeviceID();
+        localStorage.setItem('cc_device_id', deviceId);
+    } catch (lsErr) {
+        deviceId = generateDeviceID();
+    }
 
-    document.getElementById('btn-login-colab').innerText = "A verificar...";
-    google.script.run.withSuccessHandler(res => {
-        document.getElementById('btn-login-colab').innerText = "Entrar na App";
-        if(res.success) {
-            localStorage.setItem('cc_user_nome', res.nome);
-            if (pin) localStorage.setItem('cc_pin', pin);
-            
-            // 🚀 THE NEW LOGIC: Save Role and Leader Status explicitly!
-            localStorage.setItem('cc_colab_role', res.cargo); 
-            localStorage.setItem('cc_is_leader', res.isLeader ? "sim" : "nao");
-            
-            initSmartGate(res.nome, "", res.cargo, 'colab'); 
-        } else showLoginError(res.message);
-    }).validarLoginColaborador(nome, pin, deviceId);
+    const btn = document.getElementById('btn-login-colab');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerText = "A verificar...";
+    }
+    const errEl = document.getElementById('login-error-msg');
+    if (errEl) errEl.style.display = 'none';
+
+    google.script.run
+        .withSuccessHandler(res => {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerText = "Entrar no Terreno";
+            }
+            if (res && res.success) {
+                try {
+                    localStorage.removeItem('cc_admin_email');
+                    localStorage.removeItem('cc_admin_nome');
+                    localStorage.removeItem('cc_admin_cargo');
+                    localStorage.removeItem('cc_admin_timestamp');
+                    localStorage.setItem('cc_user_nome', res.nome);
+                    if (pin) localStorage.setItem('cc_pin', pin);
+                    
+                    // 🚀 THE NEW LOGIC: Save Role, Leader Status, Zona & Financial Cloak explicitly!
+                    localStorage.setItem('cc_colab_role', res.cargo); 
+                    localStorage.setItem('cc_is_leader', res.isLeader ? "sim" : "nao");
+                    if (res.email) localStorage.setItem('cc_colab_email', res.email);
+                    else localStorage.removeItem('cc_colab_email');
+                    if (res.zona !== undefined) localStorage.setItem('cc_user_zona', res.zona || "");
+                    localStorage.setItem('cc_financial_cloak', res.financialCloak !== false ? "true" : "false");
+                } catch (lsErr) {}
+                
+                initSmartGate(res.nome, res.email || "", res.cargo, 'colab'); 
+            } else {
+                showLoginError((res && res.message) ? res.message : "Não foi possível validar o acesso.");
+            }
+        })
+        .withFailureHandler(err => {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerText = "Entrar no Terreno";
+            }
+            showLoginError("Falha de comunicação com o servidor. Tente novamente. Detalhe: " + (err && err.message ? err.message : err));
+        })
+        .validarLoginColaborador(nome, pin, deviceId);
 }
 
     function tentarLoginAdmin() {
@@ -264,7 +377,12 @@ function tentarLoginColaborador() {
             if(res.success) {
                 localStorage.setItem('cc_admin_email', email); 
                 localStorage.setItem('cc_admin_nome', res.nome);
+                localStorage.setItem('cc_user_nome', res.nome);
                 localStorage.setItem('cc_admin_cargo', res.cargo); 
+                localStorage.setItem('cc_colab_role', res.cargo);
+                localStorage.setItem('cc_is_leader', res.isLeader ? "sim" : "nao");
+                if (res.zona !== undefined) localStorage.setItem('cc_user_zona', res.zona || "");
+                localStorage.setItem('cc_financial_cloak', res.financialCloak === true ? "true" : "false");
                 localStorage.setItem('cc_admin_timestamp', new Date().getTime().toString());
                 
                 initSmartGate(res.nome, email, res.cargo, 'admin'); 
@@ -279,59 +397,483 @@ function tentarLoginColaborador() {
         .validarLoginAdmin(email, pass);
 }
 
+        function tentarLoginCliente(e) {
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            let errEl = document.getElementById('login-error-msg');
+            if (errEl) errEl.style.display = 'none';
+
+            let idVal = (document.getElementById('login-cliente-id')?.value || '').trim();
+            let codVal = (document.getElementById('login-cliente-codigo')?.value || '').trim();
+            if (!idVal || !codVal) {
+                return showLoginError("Preencha o seu Email/Telemóvel e o NIF ou Nº da Proposta/Obra.");
+            }
+
+            let btn = document.getElementById('btn-login-cliente');
+            let origHtml = btn ? btn.innerHTML : 'Aceder aos Meus Processos';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<span>A validar acesso...</span>';
+            }
+
+            google.script.run
+                .withSuccessHandler(res => {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = origHtml;
+                    }
+                    if (!res || !res.success) {
+                        return showLoginError(res ? res.message : "Não foi possível validar o acesso.");
+                    }
+
+                    const activeProdPortalUrl = "https:\x2f\x2fscript.google.com/macros/s/AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q/exec";
+                    let resolvedBaseUrl = (res.portalBaseUrl && res.portalBaseUrl.includes("AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q"))
+                        ? res.portalBaseUrl
+                        : activeProdPortalUrl;
+
+                    let sessionPayload = {
+                        clienteNome: res.clienteNome || "Cliente ConcreteCare",
+                        contactoNome: res.contactoNome || "",
+                        portalBaseUrl: resolvedBaseUrl,
+                        processos: res.processos || [],
+                        timestamp: Date.now()
+                    };
+                    try {
+                        localStorage.setItem('cc_client_session', JSON.stringify(sessionPayload));
+                    } catch (lsErr) {}
+
+                    renderClienteProcessosList(sessionPayload, false);
+                })
+                .withFailureHandler(err => {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = origHtml;
+                    }
+                    showLoginError("Erro de comunicação com o servidor: " + (err.message || err));
+                })
+                .validarLoginCliente(idVal, codVal);
+        }
+
+        function renderClienteProcessosList(sessionData, autoNavigateSingle) {
+            const loginScreen = document.getElementById('master-login-screen');
+            const welcomeScreen = document.getElementById('client-welcome-screen');
+            if (!welcomeScreen) return;
+
+            const processos = (sessionData && Array.isArray(sessionData.processos)) ? sessionData.processos : [];
+            const activeProdPortalUrl = "https:\x2f\x2fscript.google.com/macros/s/AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q/exec";
+            const baseUrl = (sessionData && sessionData.portalBaseUrl && sessionData.portalBaseUrl.includes("AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q"))
+                ? sessionData.portalBaseUrl
+                : activeProdPortalUrl;
+
+            if (loginScreen) loginScreen.style.display = 'none';
+            welcomeScreen.style.display = 'block';
+
+            const activeObrasCount = processos.filter(p => p.isAdjudicated).length;
+            const totalPendingProps = processos.reduce((acc, p) => acc + (p.pendingCount || (!p.isAdjudicated ? 1 : 0)), 0);
+
+            let cardsHtml = processos.map(p => {
+                let entParam = p.cliente || (sessionData && sessionData.clienteNome) || "";
+                let viewParam = (p.showFinancials === false) ? "&view=tech" : "";
+                let targetUrl = `${baseUrl}?portal=${encodeURIComponent(p.portalId)}${entParam ? '&ent=' + encodeURIComponent(entParam) : ''}${viewParam}`;
+                let badgeBg = p.isAdjudicated ? '#dcfce7' : '#fef3c7';
+                let badgeColor = p.isAdjudicated ? '#15803d' : '#b45309';
+                let refLabel = p.obraId ? `${p.idProposta} • ${p.obraId}` : p.idProposta;
+                let roleBadge = p.papel ? `<span style="background: #f1f5f9; color: #475569; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1px solid #cbd5e1;">${p.papel}</span>` : '';
+
+                let countsBadges = '';
+                if ((p.adjudicatedCount || 0) > 0 || (p.pendingCount || 0) > 0) {
+                    let adjPill = (p.adjudicatedCount || 0) > 0
+                        ? `<span style="background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; font-size:11px; font-weight:700; padding:2px 8px; border-radius:6px;">✓ ${p.adjudicatedCount} Adjudicada${p.adjudicatedCount > 1 ? 's' : ''}</span>`
+                        : '';
+                    let pendPill = (p.pendingCount || 0) > 0
+                        ? `<span style="background:#fffbeb; color:#b45309; border:1px solid #fde68a; font-size:11px; font-weight:700; padding:2px 8px; border-radius:6px;">⏳ ${p.pendingCount} Pendente${p.pendingCount > 1 ? 's' : ''}</span>`
+                        : '';
+                    countsBadges = `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">${adjPill}${pendPill}</div>`;
+                }
+
+                let progHtml = p.isAdjudicated ? `
+                    <div style="margin-top: 14px; background: #f8fafc; padding: 10px 12px; border-radius: 8px; border: 1px solid #e2e8f0;">
+                        <div style="display: flex; justify-content: space-between; font-size: 12px; color: #475569; font-weight: 600; margin-bottom: 6px;">
+                            <span>Progresso de Execução</span>
+                            <span style="color: ${p.progresso >= 100 ? '#16a34a' : '#0284c7'}; font-weight: 800;">${p.progresso || 0}%</span>
+                        </div>
+                        <div style="height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden;">
+                            <div style="width: ${p.progresso || 0}%; height: 100%; background: ${p.progresso >= 100 ? '#16a34a' : '#0284c7'}; border-radius: 999px;"></div>
+                        </div>
+                    </div>` : `
+                    <div style="margin-top: 14px; background: #fffbeb; padding: 10px 12px; border-radius: 8px; border: 1px solid #fde68a; font-size: 12px; color: #92400e; font-weight: 600; display: flex; align-items: center; gap: 6px;">
+                        <span class="material-symbols-outlined" style="font-size: 16px;">pending_actions</span>
+                        <span>Proposta pronta para adjudicação online</span>
+                    </div>`;
+
+                let valLabel = p.isAdjudicated ? 'Valor Adjudicado' : 'Valor da Proposta';
+                let ctaLabel = p.isAdjudicated
+                    ? ((p.pendingCount || 0) > 0 ? 'Ver Cronograma & Propostas' : 'Abrir Cronograma da Obra')
+                    : 'Consultar & Adjudicar Proposta';
+
+                return `
+                <a href="${targetUrl}" target="_top" style="display: flex; flex-direction: column; justify-content: space-between; text-decoration: none; color: inherit; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 20px; transition: all 0.2s ease; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);" onmouseover="this.style.borderColor='#0284c7'; this.style.transform='translateY(-2px)'; this.style.boxShadow='0 10px 24px rgba(2, 132, 199, 0.12)';" onmouseout="this.style.borderColor='#cbd5e1'; this.style.transform='none'; this.style.boxShadow='0 4px 12px rgba(15, 23, 42, 0.05)';">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
+                            <div>
+                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                    <span style="font-size: 12px; font-weight: 800; color: #0284c7; letter-spacing: 0.3px;">${refLabel}</span>
+                                    ${roleBadge}
+                                </div>
+                                <div style="font-size: 19px; font-weight: 800; color: #0f172a; margin-top: 6px;">${p.projeto}</div>
+                            </div>
+                            <span style="background: ${badgeBg}; color: ${badgeColor}; font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px; white-space: nowrap;">${p.estado}</span>
+                        </div>
+                        ${countsBadges}
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid #f1f5f9; font-size: 13px; color: #64748b;">
+                            <span>${p.data ? '📅 ' + p.data : ''}</span>
+                            <div style="text-align: right;">
+                                <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: #94a3b8;">${valLabel}</div>
+                                <div style="font-size: 15px; font-weight: 800; color: #0f172a;">${p.valor || ''}</div>
+                            </div>
+                        </div>
+                        ${progHtml}
+                    </div>
+                    <div style="margin-top: 16px; padding: 11px 14px; background: #0284c7; color: white; border-radius: 8px; display: flex; justify-content: center; align-items: center; gap: 6px; font-size: 13px; font-weight: 700;">
+                        <span>${ctaLabel}</span>
+                        <span class="material-symbols-outlined" style="font-size: 17px;">arrow_forward</span>
+                    </div>
+                </a>`;
+            }).join('');
+
+            welcomeScreen.innerHTML = `
+                <div style="background: #0f172a; color: white; padding: 16px 28px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.15);">
+                    <div style="display: flex; align-items: center; gap: 14px;">
+                        <img src="https:\x2f\x2fdrive.google.com/thumbnail?id=1c9uQ_yn5f7jTdjWHPD5HTsFyMxGWjpTx&sz=w800" style="height: 36px; background: white; padding: 4px 10px; border-radius: 6px;">
+                        <div>
+                            <div style="font-size: 11px; color: #38bdf8; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;">Portal do Cliente</div>
+                            <div style="font-size: 16px; font-weight: 800; color: #ffffff;">${sessionData.clienteNome || 'Cliente ConcreteCare'}</div>
+                        </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        ${sessionData.contactoNome ? `<span style="font-size: 13px; color: #cbd5e1;">👤 ${sessionData.contactoNome}</span>` : ''}
+                        <button type="button" onclick="voltarLoginClienteForm()" style="display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: white; padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;">
+                            <span class="material-symbols-outlined" style="font-size: 16px;">logout</span>
+                            <span>Terminar Sessão</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div style="max-width: 1080px; margin: 32px auto; padding: 0 20px 48px 20px;">
+                    <div style="background: white; border: 1px solid #e2e8f0; border-radius: 14px; padding: 24px 28px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; box-shadow: 0 2px 6px rgba(15,23,42,0.03);">
+                        <div>
+                            <h1 style="margin: 0 0 6px 0; font-size: 24px; font-weight: 800; color: #0f172a;">Bem-vindo, ${sessionData.clienteNome || 'Cliente'}</h1>
+                            <p style="margin: 0; font-size: 14px; color: #64748b;">Selecione abaixo a obra ou processo para consultar o cronograma em tempo real, diagrama de Gantt, galeria de fotos e propostas associadas.</p>
+                        </div>
+                        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                            <div style="background: #f0f9ff; border: 1px solid #bae6fd; padding: 10px 16px; border-radius: 10px; text-align: center;">
+                                <div style="font-size: 20px; font-weight: 800; color: #0284c7;">${processos.length}</div>
+                                <div style="font-size: 11px; font-weight: 700; color: #0369a1; text-transform: uppercase;">Processos</div>
+                            </div>
+                            <div style="background: #f0fdf4; border: 1px solid #bbf7d0; padding: 10px 16px; border-radius: 10px; text-align: center;">
+                                <div style="font-size: 20px; font-weight: 800; color: #16a34a;">${activeObrasCount}</div>
+                                <div style="font-size: 11px; font-weight: 700; color: #15803d; text-transform: uppercase;">Obras Ativas</div>
+                            </div>
+                            ${totalPendingProps > 0 ? `
+                            <div style="background: #fffbeb; border: 1px solid #fde68a; padding: 10px 16px; border-radius: 10px; text-align: center;">
+                                <div style="font-size: 20px; font-weight: 800; color: #d97706;">${totalPendingProps}</div>
+                                <div style="font-size: 11px; font-weight: 700; color: #b45309; text-transform: uppercase;">Propostas Pendentes</div>
+                            </div>` : ''}
+                        </div>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 20px;">
+                        ${cardsHtml}
+                    </div>
+                </div>
+            `;
+        }
+
+        function voltarLoginClienteForm() {
+            try { localStorage.removeItem('cc_client_session'); } catch (e) {}
+            const loginScreen = document.getElementById('master-login-screen');
+            const welcomeScreen = document.getElementById('client-welcome-screen');
+            const formContainer = document.getElementById('cliente-login-form-container');
+            const selectorContainer = document.getElementById('cliente-processos-selector');
+            const loginCard = document.getElementById('master-login-card');
+            if (welcomeScreen) {
+                welcomeScreen.style.display = 'none';
+                welcomeScreen.innerHTML = '';
+            }
+            if (loginScreen) loginScreen.style.display = 'flex';
+            if (selectorContainer) {
+                selectorContainer.style.display = 'none';
+                selectorContainer.innerHTML = '';
+            }
+            if (formContainer) formContainer.style.display = 'block';
+            if (loginCard) loginCard.style.maxWidth = '420px';
+        }
+
         function showLoginError(msg) {
             let err = document.getElementById('login-error-msg');
             if(err) { err.innerText = msg; err.style.display = 'block'; }
         }
 
         // =========================================================
-        // 🚀 SMART GATE INTERCEPTOR ENGINE (USING KIOSK BACKEND)
+        // 🚀 SMART GATE INTERCEPTOR ENGINE (PROACTIVE ASSIGNED-JOB FLOW)
         // =========================================================
+        let sgProgrammedJob = null;
+        let sgAssignedJobs = [];
+
+        function sgRenderProgrammedCard(job) {
+            const idEl = document.getElementById('sg-prog-obra-id');
+            const nameEl = document.getElementById('sg-prog-obra-name');
+            const locEl = document.getElementById('sg-prog-obra-loc');
+            if (idEl) {
+                idEl.innerText = job.obraId || 'OBRA PROGRAMADA';
+                idEl.style.display = job.obraId ? 'inline-block' : 'none';
+            }
+            if (nameEl) nameEl.innerText = job.projeto || job.label || '';
+            if (locEl) {
+                const locParts = [job.localidade, job.morada].filter(Boolean);
+                if (locParts.length > 0) {
+                    locEl.innerText = '📍 ' + locParts.join(' • ');
+                    locEl.style.display = 'block';
+                } else {
+                    locEl.innerText = '';
+                    locEl.style.display = 'none';
+                }
+            }
+        }
+
+        function sgPopulateAssignedDropdown(assignedJobs, includeAllFallbackList) {
+            const sel = document.getElementById('sg-obra-select');
+            const noJobsNote = document.getElementById('sg-no-jobs-note');
+            const bypassBtn = document.getElementById('sg-btn-bypass-empty');
+            if (!sel) return;
+
+            sel.innerHTML = '<option value="">-- Selecione a Obra --</option>';
+
+            if (Array.isArray(assignedJobs) && assignedJobs.length > 0) {
+                if (noJobsNote) noJobsNote.style.display = 'none';
+                if (bypassBtn) bypassBtn.style.display = 'none';
+                assignedJobs.forEach(j => {
+                    const val = (typeof j === 'string') ? j : (j.label || j.projeto || j.obraId);
+                    if (val) {
+                        const opt = document.createElement('option');
+                        opt.value = val;
+                        opt.textContent = val;
+                        sel.appendChild(opt);
+                    }
+                });
+            } else if (Array.isArray(includeAllFallbackList) && includeAllFallbackList.length > 0) {
+                // Admin/office fallback
+                if (noJobsNote) noJobsNote.style.display = 'none';
+                if (bypassBtn) bypassBtn.style.display = 'none';
+                const sedeOpt = document.createElement('option');
+                sedeOpt.value = "Estaleiro / Sede";
+                sedeOpt.textContent = "Estaleiro / Sede";
+                sel.appendChild(sedeOpt);
+                includeAllFallbackList.forEach(o => {
+                    if (o && o !== "Estaleiro / Sede") {
+                        const opt = document.createElement('option');
+                        opt.value = o;
+                        opt.textContent = o;
+                        sel.appendChild(opt);
+                    }
+                });
+            } else {
+                // Employee with zero assigned jobs: allow Estaleiro / Sede or Consult-only so they are never blocked
+                if (noJobsNote) noJobsNote.style.display = 'block';
+                if (bypassBtn) bypassBtn.style.display = 'block';
+                const sedeOpt = document.createElement('option');
+                sedeOpt.value = "Estaleiro / Sede";
+                sedeOpt.textContent = "Estaleiro / Sede";
+                sel.appendChild(sedeOpt);
+            }
+        }
+
+        function sgShowProgrammedPrompt() {
+            if (document.getElementById('sg-loader')) document.getElementById('sg-loader').style.display = 'none';
+            if (document.getElementById('sg-weekend-box')) document.getElementById('sg-weekend-box').style.display = 'none';
+            if (document.getElementById('sg-question-box')) document.getElementById('sg-question-box').style.display = 'none';
+            if (sgProgrammedJob) {
+                sgRenderProgrammedCard(sgProgrammedJob);
+                if (document.getElementById('sg-programmed-box')) document.getElementById('sg-programmed-box').style.display = 'block';
+            } else {
+                sgShowDifferentLocation();
+            }
+        }
+
+        function sgShowDifferentLocation() {
+            if (document.getElementById('sg-loader')) document.getElementById('sg-loader').style.display = 'none';
+            if (document.getElementById('sg-weekend-box')) document.getElementById('sg-weekend-box').style.display = 'none';
+            if (document.getElementById('sg-programmed-box')) document.getElementById('sg-programmed-box').style.display = 'none';
+            const titleEl = document.getElementById('sg-question-title');
+            if (titleEl) {
+                titleEl.innerText = sgProgrammedJob
+                    ? "Escolha uma das suas obras atribuídas:"
+                    : (sgUserRole === 'colab' ? "Selecione a obra atribuída onde se encontra:" : "Onde vai trabalhar hoje?");
+            }
+            const backBtn = document.getElementById('sg-btn-back-programmed');
+            if (backBtn) backBtn.style.display = sgProgrammedJob ? 'block' : 'none';
+            if (document.getElementById('sg-question-box')) document.getElementById('sg-question-box').style.display = 'block';
+        }
+
+        function sgSubmitClockIn(obraLabel) {
+            if (!obraLabel) return alert("Por favor, selecione a Obra onde se encontra.");
+
+            if (document.getElementById('sg-programmed-box')) document.getElementById('sg-programmed-box').style.display = 'none';
+            if (document.getElementById('sg-question-box')) document.getElementById('sg-question-box').style.display = 'none';
+            if (document.getElementById('sg-weekend-box')) document.getElementById('sg-weekend-box').style.display = 'none';
+            if (document.getElementById('sg-loader')) document.getElementById('sg-loader').style.display = 'flex';
+            if (document.getElementById('sg-loader-text')) document.getElementById('sg-loader-text').innerText = "A validar GPS e Registar Entrada...";
+
+            const executePunch = (lat, lng, secretPin) => {
+                google.script.run
+                    .withSuccessHandler(res => {
+                        if (res && res.success !== false) {
+                            executarAcesso(sgUserNome, sgUserCargo, sgUserRole);
+                        } else {
+                            alert("Erro no registo: " + ((res && res.message) ? res.message : "Erro desconhecido."));
+                            sgShowWorkMode();
+                        }
+                    })
+                    .withFailureHandler(err => {
+                        alert("Erro ao registar entrada: " + (err && err.message ? err.message : err));
+                        sgShowWorkMode();
+                    })
+                    .registerPunch({ nome: sgUserNome, pin: secretPin, obra: obraLabel, evento: "Entrada", lat: lat, lng: lng });
+            };
+
+            const getGPSAndPunch = (secretPin) => {
+                if (navigator.geolocation) {
+                    let gpsDone = false;
+                    const gpsFallback = setTimeout(() => {
+                        if (!gpsDone) {
+                            gpsDone = true;
+                            executePunch(0, 0, secretPin);
+                        }
+                    }, 9000);
+                    navigator.geolocation.getCurrentPosition(
+                        pos => {
+                            if (gpsDone) return;
+                            gpsDone = true;
+                            clearTimeout(gpsFallback);
+                            executePunch(pos.coords.latitude, pos.coords.longitude, secretPin);
+                        },
+                        err => {
+                            if (gpsDone) return;
+                            gpsDone = true;
+                            clearTimeout(gpsFallback);
+                            executePunch(0, 0, secretPin);
+                        },
+                        { enableHighAccuracy: true, timeout: 8000 }
+                    );
+                } else {
+                    executePunch(0, 0, secretPin);
+                }
+            };
+
+            const cachedPin = (function() { try { return localStorage.getItem('cc_pin') || ""; } catch(e) { return ""; } })();
+            if (cachedPin) {
+                getGPSAndPunch(cachedPin);
+            } else {
+                google.script.run
+                    .withSuccessHandler(pin => getGPSAndPunch(pin || ""))
+                    .withFailureHandler(() => getGPSAndPunch(""))
+                    .getUserPinSeamless(sgUserNome);
+            }
+        }
+
         function initSmartGate(nome, email, cargo, roleLevel) {
             sgUserNome = nome; sgUserEmail = email; sgUserCargo = cargo; sgUserRole = roleLevel;
+            sgProgrammedJob = null;
+            sgAssignedJobs = [];
             
             document.getElementById('master-login-screen').style.display = 'none';
             document.getElementById('smart-gate-screen').style.display = 'flex';
+            if (document.getElementById('sg-loader')) document.getElementById('sg-loader').style.display = 'flex';
+            if (document.getElementById('sg-loader-text')) document.getElementById('sg-loader-text').innerText = "A verificar registos de ponto...";
+            if (document.getElementById('sg-programmed-box')) document.getElementById('sg-programmed-box').style.display = 'none';
+            if (document.getElementById('sg-question-box')) document.getElementById('sg-question-box').style.display = 'none';
+            if (document.getElementById('sg-weekend-box')) document.getElementById('sg-weekend-box').style.display = 'none';
             
             let hora = new Date().getHours();
             let saudacao = hora < 12 ? "Bom dia" : (hora < 20 ? "Boa tarde" : "Boa noite");
             document.getElementById('sg-greeting').innerText = `${saudacao}, ${nome.split(' ')[0]}!`;
 
+            let sgSettled = false;
+            const sgWatchdog = setTimeout(() => {
+                if (!sgSettled) {
+                    sgSettled = true;
+                    console.warn("Smart Gate timeout — a avançar diretamente para o painel.");
+                    executarAcesso(sgUserNome, sgUserCargo, sgUserRole);
+                }
+            }, 15000);
+
+            const finishGateToPrompt = (programmedToday, assignedJobs, adminAllObras) => {
+                if (sgSettled) return;
+                sgSettled = true;
+                clearTimeout(sgWatchdog);
+                sgProgrammedJob = programmedToday || null;
+                sgAssignedJobs = Array.isArray(assignedJobs) ? assignedJobs : [];
+
+                if (document.getElementById('sg-loader')) document.getElementById('sg-loader').style.display = 'none';
+                sgPopulateAssignedDropdown(sgAssignedJobs, adminAllObras);
+
+                let dayOfWeek = new Date().getDay();
+                if (dayOfWeek === 0 || dayOfWeek === 6 || hora < 6 || hora >= 19) {
+                    if (document.getElementById('sg-weekend-box')) document.getElementById('sg-weekend-box').style.display = 'flex';
+                } else if (sgProgrammedJob) {
+                    sgShowProgrammedPrompt();
+                } else {
+                    sgShowDifferentLocation();
+                }
+            };
+
             // 🚀 PERGUNTA À APP TERRENO O ESTADO DO PONTO
             google.script.run.withSuccessHandler(res => {
-                
+                if (sgSettled) return;
                 if (res && res.status === "Entrada") {
+                    sgSettled = true;
+                    clearTimeout(sgWatchdog);
                     // SILENT BYPASS: Já picou o ponto hoje!
                     executarAcesso(sgUserNome, sgUserCargo, sgUserRole);
+                } else if (roleLevel === 'colab') {
+                    // 🚀 EMPLOYEE FLOW: Fetch today's programmed job + ONLY jobs assigned to this employee
+                    google.script.run
+                        .withSuccessHandler(jobData => {
+                            const prog = (jobData && jobData.programmedToday) ? jobData.programmedToday : null;
+                            const assigned = (jobData && Array.isArray(jobData.assignedJobs)) ? jobData.assignedJobs : [];
+                            finishGateToPrompt(prog, assigned, null);
+                        })
+                        .withFailureHandler(err => {
+                            console.error("Erro ao carregar obras atribuídas:", err);
+                            finishGateToPrompt(null, [], null);
+                        })
+                        .getSmartGateJobData(nome);
                 } else {
-                    // 🚀 VAI BUSCAR AS OBRAS À APP TERRENO
-                    google.script.run.withSuccessHandler(data => {
-                        document.getElementById('sg-loader').style.display = 'none';
-                        let sel = document.getElementById('sg-obra-select');
-                        sel.innerHTML = '<option value="">-- Selecione a Obra / Sede --</option>';
-                        sel.innerHTML += '<option value="Estaleiro / Sede">Estaleiro / Sede</option>'; // Add Sede
-                        
-                        if(data && data.obras) {
-                            data.obras.forEach(o => sel.innerHTML += `<option value="${o}">${o}</option>`);
-                        }
-
-                        let dayOfWeek = new Date().getDay();
-                        if (dayOfWeek === 0 || dayOfWeek === 6 || hora < 6 || hora >= 19) {
-                            document.getElementById('sg-weekend-box').style.display = 'flex';
-                        } else {
-                            document.getElementById('sg-question-box').style.display = 'block';
-                        }
-                    }).getPontoDropdownData(); // We use the existing fetcher from Inventory_Admin
+                    // Office/Admin flow: keep full obra dropdown + Sede
+                    google.script.run
+                        .withSuccessHandler(data => {
+                            finishGateToPrompt(null, [], data && data.obras ? data.obras : []);
+                        })
+                        .withFailureHandler(err => {
+                            console.error("Erro ao carregar obras do ponto:", err);
+                            finishGateToPrompt(null, [], []);
+                        })
+                        .getPontoDropdownData();
                 }
             }).withFailureHandler(err => {
-                alert("Erro ao verificar ponto: " + err.message);
+                if (sgSettled) return;
+                sgSettled = true;
+                clearTimeout(sgWatchdog);
+                console.error("Erro ao verificar ponto:", err);
                 executarAcesso(sgUserNome, sgUserCargo, sgUserRole); // Failsafe bypass
             }).getUserStatus(nome);
         }
 
         function sgShowWorkMode() {
-            document.getElementById('sg-weekend-box').style.display = 'none';
-            document.getElementById('sg-question-box').style.display = 'block';
+            if (sgProgrammedJob) {
+                sgShowProgrammedPrompt();
+            } else {
+                sgShowDifferentLocation();
+            }
         }
 
         function sgBypass() {
@@ -340,36 +882,22 @@ function tentarLoginColaborador() {
         }
 
         document.addEventListener('DOMContentLoaded', () => {
+            const btnConfirmProg = document.getElementById('sg-btn-confirm-programmed');
+            if (btnConfirmProg) {
+                btnConfirmProg.addEventListener('click', function() {
+                    if (sgProgrammedJob && sgProgrammedJob.label) {
+                        sgSubmitClockIn(sgProgrammedJob.label);
+                    } else {
+                        sgShowDifferentLocation();
+                    }
+                });
+            }
+
             const btnEntrar = document.getElementById('sg-btn-entrar');
-            if(btnEntrar) {
+            if (btnEntrar) {
                 btnEntrar.addEventListener('click', function() {
                     const obra = document.getElementById('sg-obra-select').value;
-                    if(!obra) return alert("Por favor, selecione a Obra ou Sede onde se encontra.");
-
-                    document.getElementById('sg-question-box').style.display = 'none';
-                    document.getElementById('sg-loader').style.display = 'flex';
-                    document.getElementById('sg-loader-text').innerText = "A validar GPS e Registar Entrada...";
-
-                    const executePunch = (lat, lng, secretPin) => {
-                        google.script.run.withSuccessHandler(res => {
-                            if(res.success !== false) executarAcesso(sgUserNome, sgUserCargo, sgUserRole);
-                            else { alert("Erro no registo: " + res.message); sgShowWorkMode(); }
-                        }).registerPunch({ nome: sgUserNome, pin: secretPin, obra: obra, evento: "Entrada", lat: lat, lng: lng });
-                    };
-
-                    const getGPSAndPunch = (secretPin) => {
-                        if (navigator.geolocation) {
-                            navigator.geolocation.getCurrentPosition(
-                                pos => executePunch(pos.coords.latitude, pos.coords.longitude, secretPin),
-                                err => executePunch(0, 0, secretPin), { enableHighAccuracy: true, timeout: 8000 }
-                            );
-                        } else executePunch(0, 0, secretPin);
-                    };
-
-                    // 🚀 BUSCA O PIN SECRETAMENTE E REGISTA!
-                    google.script.run.withSuccessHandler(pin => {
-                        getGPSAndPunch(pin);
-                    }).getUserPinSeamless(sgUserNome);
+                    sgSubmitClockIn(obra);
                 });
             }
         });
@@ -379,13 +907,49 @@ function tentarLoginColaborador() {
         // =========================================================
         // 13. executarAcesso
 function executarAcesso(nome, cargo, roleLevel) {
-    document.getElementById('smart-gate-screen').style.display = 'flex'; 
+    document.getElementById('smart-gate-screen').style.display = 'flex';
+    if (document.getElementById('sg-programmed-box')) document.getElementById('sg-programmed-box').style.display = 'none';
+    if (document.getElementById('sg-question-box')) document.getElementById('sg-question-box').style.display = 'none';
+    if (document.getElementById('sg-weekend-box')) document.getElementById('sg-weekend-box').style.display = 'none';
+    if (document.getElementById('sg-loader')) document.getElementById('sg-loader').style.display = 'flex';
+    if (document.getElementById('sg-loader-text')) document.getElementById('sg-loader-text').innerText = "A abrir painel...";
 
-    let myEmail = localStorage.getItem('cc_admin_email') || localStorage.getItem('cc_colab_email'); 
-    
-    google.script.run.withSuccessHandler(perms => {
-        document.getElementById('smart-gate-screen').style.display = 'none'; 
+    let myEmail = "";
+    try {
+        if (roleLevel === 'colab') {
+            myEmail = localStorage.getItem('cc_colab_email') || nome || cargo;
+        } else {
+            myEmail = localStorage.getItem('cc_admin_email') || localStorage.getItem('cc_colab_email') || nome || cargo;
+        }
+    } catch (e) {
+        myEmail = nome || cargo;
+    }
+
+    let acessoFinalizado = false;
+    const finishAcesso = (perms) => {
+        if (acessoFinalizado) return;
+        acessoFinalizado = true;
+        clearTimeout(acessoWatchdog);
+
+        document.getElementById('smart-gate-screen').style.display = 'none';
+        if (document.getElementById('loader')) document.getElementById('loader').style.display = 'none';
         
+        if (perms) {
+            try {
+                if (perms.zona !== undefined && perms.zona !== "") localStorage.setItem('cc_user_zona', perms.zona);
+                if (perms.isLeader !== undefined) localStorage.setItem('cc_is_leader', perms.isLeader ? "sim" : "nao");
+                if (perms.financialCloak !== undefined) {
+                    localStorage.setItem('cc_financial_cloak', perms.financialCloak ? "true" : "false");
+                    if (perms.financialCloak) document.body.classList.add('hide-financials');
+                    else document.body.classList.remove('hide-financials');
+                }
+                if (perms.permissoes) {
+                    window.userPermissionsMap = perms.permissoes;
+                    localStorage.setItem('cc_user_permissions', JSON.stringify(perms.permissoes));
+                }
+            } catch(e) {}
+        }
+
         const sidebar = document.querySelector('.sidebar');
         const header = document.querySelector('.erp-header');
         const mainContent = document.querySelector('.main-content');
@@ -415,19 +979,53 @@ function executarAcesso(nome, cargo, roleLevel) {
             if (header) header.style.display = 'flex';
             
             let availableModules = []; 
+            const permMap = (perms && perms.permissoes) ? perms.permissoes : perms;
             
-            if (perms) {
-                Object.keys(perms).forEach(mod => {
-                    const btn = document.querySelector(`.nav-btn[onclick*="${mod}"]`);
+            if (permMap) {
+                // First, hide all module nav buttons in the sidebar by default
+                document.querySelectorAll('.sidebar .nav-btn[onclick*="navigateTo("]').forEach(btn => {
+                    btn.classList.add('perm-hidden');
+                    btn.style.setProperty('display', 'none', 'important');
+                });
+
+                Object.keys(permMap).forEach(mod => {
+                    const btn = document.querySelector(`.sidebar .nav-btn[onclick*="navigateTo('${mod}'"]`);
                     if (btn) {
-                        if (perms[mod] === true) {
-                            btn.style.display = 'flex';
+                        if (permMap[mod] === true) {
+                            btn.classList.remove('perm-hidden');
+                            btn.style.setProperty('display', 'flex', 'important');
                             availableModules.push(mod);
                         } else {
-                            btn.style.display = 'none';
+                            btn.classList.add('perm-hidden');
+                            btn.style.setProperty('display', 'none', 'important');
                         }
+                    } else if (permMap[mod] === true) {
+                        availableModules.push(mod);
                     }
                 });
+
+                // Hide sidebar section headers that have no visible buttons underneath them
+                if (sidebar) {
+                    const children = Array.from(sidebar.children);
+                    let currentSection = null;
+                    let visibleInSection = 0;
+                    children.forEach(el => {
+                        if (el.classList.contains('sidebar-section')) {
+                            if (currentSection) {
+                                currentSection.style.display = visibleInSection > 0 ? '' : 'none';
+                            }
+                            currentSection = el;
+                            visibleInSection = 0;
+                        } else if (el.classList.contains('nav-btn') && el.getAttribute('onclick') && el.getAttribute('onclick').includes('navigateTo(')) {
+                            if (!el.classList.contains('perm-hidden') && el.style.display !== 'none') {
+                                visibleInSection++;
+                            }
+                        }
+                    });
+                    if (currentSection) {
+                        currentSection.style.display = visibleInSection > 0 ? '' : 'none';
+                    }
+                }
             }
 
             const lastTab = localStorage.getItem('cc_last_active_tab');
@@ -436,7 +1034,7 @@ function executarAcesso(nome, cargo, roleLevel) {
             if (lastTab && availableModules.includes(lastTab)) {
                 targetModule = lastTab;
             } else {
-                const priorityOrder = ['dashboard', 'obras', 'armazem', 'rh', 'pipeline', 'engenharia'];
+                const priorityOrder = ['dashboard', 'obras', 'terreno', 'armazem', 'rh', 'pipeline', 'engenharia'];
                 for (let i = 0; i < priorityOrder.length; i++) {
                     if (availableModules.includes(priorityOrder[i])) {
                         targetModule = priorityOrder[i];
@@ -451,9 +1049,11 @@ function executarAcesso(nome, cargo, roleLevel) {
             if (targetModule) {
                 const targetBtn = document.querySelector(`.nav-btn[onclick*="navigateTo('${targetModule}'"]`);
                 if (targetBtn) targetBtn.click();
+                else navigateTo(targetModule);
             } else {
                 const fallbackBtn = document.querySelector('.nav-btn[onclick*="terreno"]');
                 if (fallbackBtn) fallbackBtn.click();
+                else navigateTo('terreno');
             }
 
             if (header && !document.getElementById('btn-clockout-admin')) {
@@ -485,8 +1085,23 @@ function executarAcesso(nome, cargo, roleLevel) {
             }
         }
 
-        dispararPopupRGPD(nome);
-    }).getUserPermissions(myEmail); 
+        if (typeof dispararPopupRGPD === 'function') dispararPopupRGPD(nome);
+    };
+
+    const acessoWatchdog = setTimeout(() => {
+        if (!acessoFinalizado) {
+            console.warn("getUserPermissions timeout — a desbloquear acesso com dados locais.");
+            finishAcesso(null);
+        }
+    }, 12000);
+    
+    google.script.run
+        .withSuccessHandler(perms => finishAcesso(perms))
+        .withFailureHandler(err => {
+            console.error("Erro ao carregar permissões:", err);
+            finishAcesso(null);
+        })
+        .getUserPermissions(myEmail); 
 }
 
 // ==========================================
@@ -600,31 +1215,95 @@ function openEmitirFaturaModal(obraId) {
                 }
                 tbody.innerHTML = linhasHtml;
 
-                // 4. CASHFLOW SPLITTER MATH (FIXED LAYOUT)
-                let cond = String(p.condPagamento).toLowerCase();
-                let faturasParaGerar = [];
+                // 4. CASHFLOW SPLITTER MATH (DYNAMIC PERCENTAGE EXTRACTION + IVA REGIME)
+                let cond = String(p.condPagamento || "").toLowerCase().trim();
+                let baseFaturas = [];
                 
-                if (cond.includes("50/25/25") || cond.includes("50% adjudicação") || cond.includes("50%")) {
-                    faturasParaGerar.push({ desc: "Adjudicação / Arranque (50%)", pct: 0.50, val: totalVal * 0.50 });
-                } else if (cond.includes("100%")) {
-                    faturasParaGerar.push({ desc: "Pagamento Integral (100%)", pct: 1.00, val: totalVal });
+                let initialPct = null;
+                let slashMatch = cond.match(/^(\d{1,3}(?:[.,]\d+)?)\s*(?:\/\s*\d{1,3}(?:[.,]\d+)?)+/);
+                let pctMatch = cond.match(/(\d{1,3}(?:[.,]\d+)?)\s*%/);
+                
+                if (slashMatch && slashMatch[1]) {
+                    initialPct = parseFloat(slashMatch[1].replace(',', '.'));
+                } else if (pctMatch && pctMatch[1]) {
+                    initialPct = parseFloat(pctMatch[1].replace(',', '.'));
+                }
+                
+                if (initialPct !== null && !isNaN(initialPct) && initialPct > 0 && initialPct < 100) {
+                    let pctDecimal = initialPct / 100;
+                    let pctLabel = Number.isInteger(initialPct) ? `${initialPct}%` : `${initialPct.toString().replace('.', ',')}%`;
+                    let valParcela = Math.round(totalVal * pctDecimal * 100) / 100;
+                    baseFaturas.push({ baseDesc: `Adjudicação / Arranque (${pctLabel})`, pct: pctDecimal, baseVal: valParcela });
+                } else if (initialPct === 100 || cond.includes("100%")) {
+                    baseFaturas.push({ baseDesc: "Pagamento Integral (100%)", pct: 1.00, baseVal: Math.round(totalVal * 100) / 100 });
                 } else {
-                    faturasParaGerar.push({ desc: "Fatura de Arranque", pct: 1.00, val: totalVal });
+                    baseFaturas.push({ baseDesc: "Fatura de Arranque", pct: 1.00, baseVal: Math.round(totalVal * 100) / 100 });
                 }
 
+                let faturasParaGerar = [];
                 let pContainer = document.getElementById('fat-parcelas-container');
-                pContainer.innerHTML = '';
-                
-                faturasParaGerar.forEach((fat) => {
-                    pContainer.innerHTML += `
-                        <div style="display: flex; flex-direction: column; align-items: flex-end;">
-                            <span style="font-size: 13px; color: #666; margin-bottom: 8px;">A Faturar Agora: <strong style="color: #333;">${fat.desc}</strong></span>
-                            <span style="font-size: 22px; color: #d9534f; font-weight: bold; background: #fff; padding: 10px 20px; border-radius: 8px; border: 1px solid #f5c6cb; box-shadow: 0 2px 4px rgba(0,0,0,0.05); white-space: nowrap;">
-                                ${fat.val.toLocaleString('pt-PT', {style: 'currency', currency: 'EUR'})}
-                            </span>
-                        </div>
-                    `;
+
+                function renderFaturaParcelas() {
+                    let selectedRadio = modal.querySelector('input[name="fat-iva-regime"]:checked');
+                    let ivaRate = selectedRadio ? parseFloat(selectedRadio.getAttribute('data-rate')) || 0 : 0;
+                    let ivaRegime = selectedRadio ? selectedRadio.value : 'autoliquidacao';
+                    let ivaSuffix = ivaRate > 0 ? `IVA ${ivaRate}%` : 'IVA - Autoliquidação';
+
+                    modal.querySelectorAll('input[name="fat-iva-regime"]').forEach(r => {
+                        let lbl = r.closest('label');
+                        if (lbl) {
+                            if (r.checked) {
+                                lbl.style.borderColor = '#0d6efd';
+                                lbl.style.background = '#e7f1ff';
+                                lbl.style.color = '#084298';
+                            } else {
+                                lbl.style.borderColor = '#d4b157';
+                                lbl.style.background = '#fff';
+                                lbl.style.color = '#333';
+                            }
+                        }
+                    });
+
+                    faturasParaGerar = baseFaturas.map(bf => {
+                        let ivaVal = ivaRate > 0 ? Math.round(bf.baseVal * (ivaRate / 100) * 100) / 100 : 0;
+                        let finalVal = Math.round((bf.baseVal + ivaVal) * 100) / 100;
+                        return {
+                            desc: `${bf.baseDesc} (${ivaSuffix})`,
+                            baseDesc: bf.baseDesc,
+                            pct: bf.pct,
+                            baseVal: bf.baseVal,
+                            ivaRate: ivaRate,
+                            ivaVal: ivaVal,
+                            ivaRegime: ivaRegime,
+                            val: finalVal
+                        };
+                    });
+
+                    pContainer.innerHTML = '';
+                    faturasParaGerar.forEach((fat) => {
+                        let breakdownHtml = fat.ivaRate > 0
+                            ? `<div style="font-size: 12px; color: #555; margin-bottom: 6px; line-height: 1.5;">
+                                   Base s/ IVA: <strong>${fat.baseVal.toLocaleString('pt-PT', {style: 'currency', currency: 'EUR'})}</strong><br>
+                                   IVA (${fat.ivaRate}%): <strong>+ ${fat.ivaVal.toLocaleString('pt-PT', {style: 'currency', currency: 'EUR'})}</strong>
+                               </div>`
+                            : `<div style="font-size: 11px; color: #666; margin-bottom: 6px;">IVA - Autoliquidação (0%)</div>`;
+
+                        pContainer.innerHTML += `
+                            <div style="display: flex; flex-direction: column; align-items: flex-end;">
+                                <span style="font-size: 13px; color: #666; margin-bottom: 4px;">A Faturar Agora: <strong style="color: #333;">${fat.baseDesc}</strong></span>
+                                ${breakdownHtml}
+                                <span style="font-size: 22px; color: #d9534f; font-weight: bold; background: #fff; padding: 10px 20px; border-radius: 8px; border: 1px solid #f5c6cb; box-shadow: 0 2px 4px rgba(0,0,0,0.05); white-space: nowrap;">
+                                    ${fat.val.toLocaleString('pt-PT', {style: 'currency', currency: 'EUR'})}
+                                </span>
+                            </div>
+                        `;
+                    });
+                }
+
+                modal.querySelectorAll('input[name="fat-iva-regime"]').forEach(r => {
+                    r.onchange = renderFaturaParcelas;
                 });
+                renderFaturaParcelas();
 
                 // 5. SUBMIT ACTION
                 document.getElementById('btn-confirmar-fatura').onclick = function() {
@@ -645,6 +1324,7 @@ function openEmitirFaturaModal(obraId) {
                                     renderAdminKanban(); // Instantly visually move the card
                                 }
                             }
+                            if (typeof globalPipeline !== 'undefined') globalPipeline = [];
                         } else {
                             alert("Erro ao gravar: " + dbRes.message); 
                             let btn = document.getElementById('btn-confirmar-fatura');
@@ -699,6 +1379,9 @@ function logoutERP() {
     localStorage.removeItem('cc_admin_nome');
     localStorage.removeItem('cc_admin_cargo');
     localStorage.removeItem('cc_admin_timestamp');
+    localStorage.removeItem('cc_user_permissions');
+    localStorage.removeItem('cc_last_active_tab');
+    window.userPermissionsMap = null;
     
     let loader = document.getElementById('loader');
     if (loader) {
@@ -715,7 +1398,14 @@ function logoutERP() {
 </script>
 
   <div class="erp-header">
-<img src="https://i.ibb.co/YTdqhk9K/CC-ERP.png" alt="ConcreteCare Logo">
+    <div style="display: inline-flex; align-items: center; gap: 10px; margin-right: 15px; user-select: none;" aria-label="ConcreteCare Logo">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="300 50 410 710" width="26" height="44" style="display: block;">
+        <path d="M 303 85 L 365 52 L 433 86 L 433 720 L 367 755 L 367 122 Z" fill="#ffffff" />
+        <polygon points="504,126 569,159 569,647 504,680" fill="#cbd5e1" />
+        <polygon points="640,194 705,227 705,574 640,607" fill="#94a3b8" />
+      </svg>
+      <span style="color: #ffffff; font-family: 'Agency FB', 'Teko', 'Inter', sans-serif; font-size: 20px; font-weight: 700; letter-spacing: 3.5px;">CONCRETE<span style="font-weight: 300; color: #cbd5e1;">CARE</span></span>
+    </div>
     
     <div class="header-actions" style="display: flex; align-items: center; gap: 15px;">
       
@@ -856,7 +1546,7 @@ function logoutERP() {
           Está a declarar a obra como <strong>100% Concluída</strong>. Por favor, ajuste a <span style="color:#28a745; font-weight:bold;">Qtd Executada</span> abaixo caso a equipa tenha realizado mais (trabalho extra) ou menos trabalho do que o inicialmente contratado.
         </p>
 
-        <div class="data-table-container" style="max-height: 350px; overflow-y: auto; margin-bottom: 20px;">
+        <div class="data-table-container" style="max-height: 280px; overflow-y: auto; margin-bottom: 18px;">
           <table class="data-table" style="font-size: 13px;">
             <thead style="background: #eef5f9;">
               <tr>
@@ -872,7 +1562,29 @@ function logoutERP() {
           </table>
         </div>
 
-        <div class="form-actions" style="margin-top: 25px;">
+        <div style="background: #fff8e6; border: 1px solid #ffe599; border-radius: 8px; padding: 15px; margin-bottom: 20px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 10px;">
+            <div>
+              <h4 style="margin: 0; font-size: 14px; color: #8a5a00; display: flex; align-items: center; gap: 6px;">
+                <span class="material-symbols-outlined" style="font-size: 18px;">local_shipping</span>
+                Custos Indiretos Executados
+              </h4>
+              <div style="font-size: 12px; color: #666; margin-top: 3px;">
+                Previsto em orçamento: <strong id="fecho-custos-previstos-label" style="color: #333;">0,00 €</strong>
+                <input type="hidden" id="fecho-custos-indiretos-previstos" value="0">
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <label for="fecho-custos-indiretos" style="font-size: 12px; font-weight: bold; color: #555; margin: 0;">Valor Executado (€):</label>
+              <input type="number" id="fecho-custos-indiretos" step="0.01" min="0" value="0" placeholder="0.00" style="width: 120px; padding: 7px 10px; text-align: right; border: 2px solid #d35400; border-radius: 6px; font-weight: bold; font-size: 14px; color: #d35400; background: #fff;">
+            </div>
+          </div>
+          <div>
+            <input type="text" id="fecho-custos-indiretos-obs" placeholder="Detalhe opcional (ex: estadias, deslocações, portagens, alugueres...)" style="width: 100%; padding: 8px 10px; border: 1px solid #e0cfa0; border-radius: 6px; font-size: 12px; background: #fff; box-sizing: border-box;">
+          </div>
+        </div>
+
+        <div class="form-actions" style="margin-top: 20px;">
           <button class="btn-primary" style="background:#28a745; width: 100%; padding: 15px; font-size: 16px;" onclick="submitFechoObra()">Submeter para Coordenação</button>
           <button class="btn-secondary" style="width: 100%;" onclick="document.getElementById('modal-fecho-obra').style.display='none'">Cancelar</button>
         </div>
@@ -1196,7 +1908,10 @@ function logoutERP() {
           <h1>Pipeline Administrativo</h1>
           <p style="color: #666; margin-top: -10px;">Gestão de Autos, Faturação e Recebimentos.</p>
         </div>
-        <button class="btn-secondary" onclick="loadAdminPipeline(true)"><span class="material-symbols-outlined">sync</span> Atualizar</button>
+        <div style="display: flex; gap: 10px;">
+          <button class="btn-secondary" onclick="reconciliarAdjudicadasFinanceiro()" title="Forçar alinhamento 1-para-1 da coluna Adjudicadas com o Pipeline Comercial"><span class="material-symbols-outlined">published_with_changes</span> Sincronizar Adjudicadas</button>
+          <button class="btn-secondary" onclick="loadAdminPipeline(true)"><span class="material-symbols-outlined">sync</span> Atualizar</button>
+        </div>
       </div>
       
       <div class="kanban-board" id="admin-kanban-container" style="margin-top: 20px;"></div>
@@ -1297,17 +2012,8 @@ function logoutERP() {
 </div>
 <div class="form-group" style="margin-top: 15px;">
     <label>Condição Base de Pagamento</label>
-    <select id="cli-cond-pagamento" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; background-color: #fff;">
+    <select id="cli-cond-pagamento" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; background-color: #fff;" onfocus="if(!this.options || this.options.length <= 1) loadEntityCondicoesPagamento(this.value);" onclick="if(!this.options || this.options.length <= 1) loadEntityCondicoesPagamento(this.value);">
         <option value="">-- Selecione a Condição Padrão --</option>
-        <option value="100% a Pronto Pagamento">100% a Pronto Pagamento</option>
-        <option value="100% a 30 Dias">100% a 30 Dias</option>
-        <option value="100% a 60 Dias">100% a 60 Dias</option>
-        <option value="100% a 90 Dias">100% a 90 Dias</option>
-        <option value="50/25/25% (Adjudicação / Inicio / final - Tudo a pronto)">50/25/25% (Adjudicação / Inicio / final - Tudo a pronto)</option>
-        <option value="50/25/25% (Adjudicação a Pronto / 30D / 60D)">50/25/25% (Adjudicação a Pronto / 30D / 60D)</option>
-        <option value="50% Adjudicação / 50% Entrega de materiais">50% Adjudicação / 50% Entrega de materiais</option>
-        <option value="50% Adjudicação / 50% autos mensais">50% Adjudicação / 50% autos mensais</option>
-        <option value="100% Confirming">100% Confirming</option>
     </select>
 </div>
 
@@ -1498,7 +2204,7 @@ function logoutERP() {
                 // Capture the exact GPS coordinates and routing link!
                 const lat = place.geometry.location.lat();
                 const lng = place.geometry.location.lng();
-                const mapsUrl = place.url || ("https://www.google.com/maps/search/?api=1&query=" + lat + "," + lng);
+                const mapsUrl = place.url || ("https:\x2f\x2fwww.google.com/maps/search/?api=1&query=" + lat + "," + lng);
 
                 document.getElementById('proj-lat').value = lat;
                 document.getElementById('proj-lng').value = lng;
@@ -1602,7 +2308,7 @@ function logoutERP() {
     <div class="form-group">
       <label>Promotor / Dono de Obra</label>
       <div style="display: flex; gap: 5px;">
-        <input type="text" id="proj-promotor" list="dl-proj-promotor" placeholder="Pesquisar..." onchange="loadContactosForSelect(this.value, 'proj-cont-promotor')" style="flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+        <input type="text" id="proj-promotor" list="dl-proj-promotor" placeholder="Pesquisar..." onchange="loadContactosForSelect(this.value, 'proj-cont-promotor')" oninput="loadContactosForSelect(this.value, 'proj-cont-promotor')" style="flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
         <datalist id="dl-proj-promotor"></datalist>
         <button type="button" class="btn-primary" style="padding: 0 12px; background: #28a745;" onclick="openQuickEntidadeModal('Dono Obra / Promotor', 'proj-promotor')" title="Adicionar Nova Entidade">+</button>
       </div>
@@ -1619,7 +2325,7 @@ function logoutERP() {
     <div class="form-group">
       <label>Atelier Arquitetura</label>
       <div style="display: flex; gap: 5px;">
-        <input type="text" id="proj-arq" list="dl-proj-arq" placeholder="Pesquisar..." onchange="loadContactosForSelect(this.value, 'proj-cont-arq')" style="flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+        <input type="text" id="proj-arq" list="dl-proj-arq" placeholder="Pesquisar..." onchange="loadContactosForSelect(this.value, 'proj-cont-arq')" oninput="loadContactosForSelect(this.value, 'proj-cont-arq')" style="flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
         <datalist id="dl-proj-arq"></datalist>
         <button type="button" class="btn-primary" style="padding: 0 12px; background: #28a745;" onclick="openQuickEntidadeModal('Atelier Arquitectura', 'proj-arq')" title="Adicionar Nova Entidade">+</button>
       </div>
@@ -1636,7 +2342,7 @@ function logoutERP() {
     <div class="form-group">
       <label>Gabinete Engenharia</label>
       <div style="display: flex; gap: 5px;">
-        <input type="text" id="proj-eng" list="dl-proj-eng" placeholder="Pesquisar..." onchange="loadContactosForSelect(this.value, 'proj-cont-eng')" style="flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+        <input type="text" id="proj-eng" list="dl-proj-eng" placeholder="Pesquisar..." onchange="loadContactosForSelect(this.value, 'proj-cont-eng')" oninput="loadContactosForSelect(this.value, 'proj-cont-eng')" style="flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
         <datalist id="dl-proj-eng"></datalist>
         <button type="button" class="btn-primary" style="padding: 0 12px; background: #28a745;" onclick="openQuickEntidadeModal('Gabinete Engenharia e Projeto', 'proj-eng')" title="Adicionar Nova Entidade">+</button>
       </div>
@@ -1653,7 +2359,7 @@ function logoutERP() {
     <div class="form-group">
       <label>Empresa Fiscalização</label>
       <div style="display: flex; gap: 5px;">
-        <input type="text" id="proj-fisc" list="dl-proj-fisc" placeholder="Pesquisar..." onchange="loadContactosForSelect(this.value, 'proj-cont-fisc')" style="flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+        <input type="text" id="proj-fisc" list="dl-proj-fisc" placeholder="Pesquisar..." onchange="loadContactosForSelect(this.value, 'proj-cont-fisc')" oninput="loadContactosForSelect(this.value, 'proj-cont-fisc')" style="flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
         <datalist id="dl-proj-fisc"></datalist>
         <button type="button" class="btn-primary" style="padding: 0 12px; background: #28a745;" onclick="openQuickEntidadeModal('Fiscalização', 'proj-fisc')" title="Adicionar Nova Entidade">+</button>
       </div>
@@ -1681,7 +2387,7 @@ function logoutERP() {
       <div class="form-group">
         <label>Empreiteiro Geral (Cliente)</label>
         <div style="display: flex; gap: 5px;">
-          <input type="text" id="proj-empresa" list="dl-proj-empresa" placeholder="Pesquisar..." onchange="loadContactosForSelect(this.value, 'proj-dir'); loadContactosForSelect(this.value, 'proj-enc');" style="flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+          <input type="text" id="proj-empresa" list="dl-proj-empresa" placeholder="Pesquisar..." onchange="loadContactosForSelect(this.value, 'proj-dir'); loadContactosForSelect(this.value, 'proj-enc');" oninput="loadContactosForSelect(this.value, 'proj-dir'); loadContactosForSelect(this.value, 'proj-enc');" style="flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
           <datalist id="dl-proj-empresa"></datalist>
           <button type="button" class="btn-primary" style="padding: 0 12px; background: #28a745;" onclick="openQuickEntidadeModal('Construtora', 'proj-empresa')" title="Adicionar Nova Entidade">+</button>
         </div>
@@ -1706,6 +2412,32 @@ function logoutERP() {
   </div>
 </div>
 
+      <!-- 🔐 PAINEL DE CONTROLO DE ACESSOS AO PORTAL DO CLIENTE -->
+      <div id="proj-portal-access-section" style="margin-top: 22px; background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #0284c7; border-radius: 8px; padding: 16px 18px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+          <div>
+            <h4 style="margin: 0; color: #0f172a; font-size: 15px; display: flex; align-items: center; gap: 6px;">
+              <span class="material-symbols-outlined" style="color: #0284c7; font-size: 20px;">admin_panel_settings</span>
+              Controlo de Acessos ao Portal & Timeline (Entidades do Processo)
+            </h4>
+            <p style="margin: 4px 0 0 0; font-size: 12px; color: #64748b;">
+              Todas as entidades associadas ao processo têm acesso ativo por defeito. Pode restringir entidades específicas ou alternar entre <b>Acesso Completo (€)</b> e <b>Apenas Técnico (Cronograma & Fotos)</b>.
+            </p>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button type="button" onclick="refreshInlinePortalAccessPanel()" style="background: #fff; color: #0284c7; border: 1px solid #bae6fd; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+              <span class="material-symbols-outlined" style="font-size: 16px;">sync</span> Atualizar Lista
+            </button>
+            <button type="button" onclick="saveInlinePortalAccessPanel(true)" style="background: #0284c7; color: white; border: none; padding: 6px 14px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+              <span class="material-symbols-outlined" style="font-size: 16px;">verified_user</span> Guardar Acessos
+            </button>
+          </div>
+        </div>
+        <div id="proj-portal-access-tbody-container">
+          <div style="padding: 14px; text-align: center; color: #64748b; font-size: 12px;">Preencha ou carregue um processo para gerir as permissões de acesso ao Portal.</div>
+        </div>
+      </div>
+
       <div class="form-actions" style="margin-top: 20px; border-top: 1px solid #eee; padding-top: 20px;">
         <button type="button" class="btn-primary" onclick="salvarProjeto()"><span class="material-symbols-outlined">save</span> Guardar Processo</button>
         <button type="button" class="btn-secondary" onclick="toggleForm('form-novo-projeto')">Fechar Painel</button>
@@ -1721,15 +2453,21 @@ function logoutERP() {
             </h3>
             <p style="margin: 5px 0 0 0; font-size: 13px; color: #666;">Gira as versões de propostas comerciais para este processo.</p>
           </div>
-          <button type="button" class="btn-primary" onclick="openOrcamentoBuilder()" style="display: flex; align-items: center; gap: 5px;">
-            <span class="material-symbols-outlined">add</span> Novo Orçamento
-          </button>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button type="button" onclick="openPortalAccessModalFromCurrentContext()" style="background: #f0f9ff; color: #0284c7; border: 1px solid #bae6fd; padding: 8px 14px; border-radius: 6px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 5px;">
+              <span class="material-symbols-outlined" style="font-size: 18px;">admin_panel_settings</span> Acessos ao Portal
+            </button>
+            <button type="button" class="btn-primary" onclick="openOrcamentoBuilder()" style="display: flex; align-items: center; gap: 5px;">
+              <span class="material-symbols-outlined">add</span> Novo Orçamento
+            </button>
+          </div>
         </div>
 
         <table class="data-table">
           <thead>
           <tr>
             <th>Versão</th>
+            <th>Nome / Identificação</th>
             <th>Work Type</th>
             <th>Data</th>
             <th>Criado por</th>
@@ -1761,7 +2499,12 @@ function logoutERP() {
             </div>
             <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
               <span id="orc-badge-status" style="display:inline-block; padding:5px 12px; background:#eee; border-radius:15px; font-size:12px; font-weight:bold; letter-spacing: 0.5px;">RASCUNHO</span>
-              <button type="button" class="btn-secondary" onclick="closeOrcamentoBuilder()">Voltar à Lista</button>
+              <div style="display: flex; gap: 8px; align-items: center;">
+                <button type="button" onclick="openPortalAccessModalFromCurrentContext()" style="background: #f0f9ff; color: #0284c7; border: 1px solid #bae6fd; padding: 6px 12px; border-radius: 6px; font-weight: 700; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                  <span class="material-symbols-outlined" style="font-size: 16px;">admin_panel_settings</span> Acessos ao Portal
+                </button>
+                <button type="button" class="btn-secondary" onclick="closeOrcamentoBuilder()">Voltar à Lista</button>
+              </div>
             </div>
           </div>
 
@@ -1774,8 +2517,13 @@ function logoutERP() {
 
         <div style="display: grid; grid-template-columns: 1fr 1.5fr; gap: 20px; margin-top: 15px; margin-bottom: 20px; align-items: start;">
   
-  <!-- Left Side: Tipo de Obra -->
+  <!-- Left Side: Tipo de Obra & Nome / Identificação -->
   <div class="form-group">
+    <div style="margin-bottom: 12px;">
+      <label style="font-weight: bold; color: #333;">Nome / Identificação do Orçamento</label>
+      <input type="text" id="orc-nome" placeholder="Ex: Villa 1, Lote B, Edifício Norte..." style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; display: block; margin-top: 5px; max-width: 400px;">
+      <p style="font-size: 11px; color: #777; margin-top: 4px;">Permite distinguir múltiplos orçamentos dentro do mesmo processo (ex: por moradia/zona).</p>
+    </div>
     <label style="font-weight: bold; color: #333;">Tipo de Obra</label>
     <select id="orc-worktype" onchange="atualizarFiltroWorkType(); if(typeof loadInlineChecklist === 'function') loadInlineChecklist(); recalcularTotaisOrcamento();" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; display: block; margin-top: 5px; max-width: 400px;">
       <option value="">-- Mostrar Todas as Atividades --</option>
@@ -1989,6 +2737,9 @@ function logoutERP() {
           <h3 style="margin: 0; color: #333;">Propostas Comerciais</h3>
           <p style="color: #666; margin-top: 5px; font-size: 13px;">Propostas geradas a partir de orçamentos técnicos base.</p>
         </div>
+        <button type="button" onclick="openPortalAccessModalFromCurrentContext()" style="background: #f0f9ff; color: #0284c7; border: 1px solid #bae6fd; padding: 8px 14px; border-radius: 6px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 5px;">
+          <span class="material-symbols-outlined" style="font-size: 18px;">admin_panel_settings</span> Acessos ao Portal
+        </button>
       </div>
       
       <div id="lista-propostas-container">
@@ -2000,13 +2751,16 @@ function logoutERP() {
 
       <div id="proposta-builder-view" style="display: none; padding: 20px; background: #f4f7f6; border: 1px solid #ddd; border-radius: 8px;">
         
-        <div style="background: #fff; padding: 15px 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; border-left: 5px solid #28a745;">
+        <div style="background: #fff; padding: 15px 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; border-left: 5px solid #28a745; flex-wrap: wrap; gap: 10px;">
           <div>
             <h2 id="prop-builder-title" style="margin: 0; color: #333; font-size: 20px;">Gerar Proposta Comercial</h2>
             <p style="margin: 5px 0 0 0; color: #666; font-size: 13px;">Orçamento Base: <span id="prop-base-orcamento" style="font-weight: bold; color: #007bff;">---</span></p>
           </div>
-          <div style="display: flex; gap: 10px; align-items: center;">
+          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
             <span id="prop-badge-status" style="background: #ffc107; color: #000; padding: 5px 12px; border-radius: 15px; font-size: 12px; font-weight: bold;">RASCUNHO</span>
+            <button type="button" onclick="openPortalAccessModalFromCurrentContext()" style="background: #f0f9ff; color: #0284c7; border: 1px solid #bae6fd; padding: 8px 12px; border-radius: 4px; font-weight: 700; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+              <span class="material-symbols-outlined" style="font-size: 16px;">admin_panel_settings</span> Acessos Portal
+            </button>
             <button type="button" class="btn-secondary" onclick="fecharConstrutorProposta()" style="background: #6c757d; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer;">
                 <span class="material-symbols-outlined" style="vertical-align: middle; font-size: 18px;">close</span> Cancelar
               </button>
@@ -2029,6 +2783,14 @@ function logoutERP() {
           
           <div style="display: flex; gap: 20px; align-items: flex-end; margin-top: 15px;">
   
+  <!-- Nome / Identificação da Proposta -->
+  <div style="flex: 0.9;">
+    <label style="font-weight: bold; font-size: 13px; color: #555;">Nome / Identificação (Opcional)</label>
+    <div style="display: flex; gap: 8px;">
+        <input type="text" id="prop-nome" class="form-control" style="width:100%; padding:8px; border:1px solid #ccc; border-radius:4px;" placeholder="Ex: Villa 1, Fase A...">
+    </div>
+  </div>
+
   <!-- Cliente Final (Stretches dynamically) -->
   <div style="flex: 1;" id="prop-cliente-wrapper">
     <label style="font-weight: bold; font-size: 13px; color: #555;">Cliente Final</label>
@@ -2090,6 +2852,7 @@ function logoutERP() {
   <th style="width: 80px; padding: 4px; text-align: right; color: #333; font-size: 11px;" title="Custo Direto Total">CD</th>
   <th style="width: 80px; padding: 4px; text-align: right; color: #333; font-size: 11px;" title="Venda Proposta Total">VD PROP</th>
   <th style="width: 85px; padding: 4px; text-align: right; color: #28a745; font-size: 11px;" title="Margem Bruta = VD PROP - CD">Margem €</th>
+  <th scope="col" class="prop-col-acoes" style="width: 36px; padding: 4px; text-align: center; font-size: 11px; color: #555;"><span class="visually-hidden">Ações</span></th>
 </tr>
               </thead>
               <tbody id="prop-linhas-tbody">
@@ -2697,10 +3460,17 @@ function logoutERP() {
       </div>
     </div>
 
-<div id="worker-dashboard" class="module-view" style="display: none; height: 100vh; display: flex; flex-direction: column; background: #f4f7f6;">
+<div id="worker-dashboard" class="module-view" style="display: none; height: 100vh; flex-direction: column; background: #f4f7f6;">
       <!-- Header -->
       <div style="background-color: #212529; padding: 0 20px; height: 65px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 8px rgba(0,0,0,0.2); z-index: 10;">
-          <img src="https://i.ibb.co/YTdqhk9K/CC-ERP.png" alt="ConcreteCare Logo" style="height: 45px; object-fit: contain;">
+          <div style="display: inline-flex; align-items: center; gap: 10px; user-select: none;" aria-label="ConcreteCare Logo">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="300 50 410 710" width="24" height="40" style="display: block;">
+              <path d="M 303 85 L 365 52 L 433 86 L 433 720 L 367 755 L 367 122 Z" fill="#ffffff" />
+              <polygon points="504,126 569,159 569,647 504,680" fill="#cbd5e1" />
+              <polygon points="640,194 705,227 705,574 640,607" fill="#94a3b8" />
+            </svg>
+            <span style="color: #ffffff; font-family: 'Agency FB', 'Teko', 'Inter', sans-serif; font-size: 18px; font-weight: 700; letter-spacing: 3px;">CONCRETE<span style="font-weight: 300; color: #cbd5e1;">CARE</span></span>
+          </div>
           <button onclick="logoutPontoUser()" style="background: #dc3545; color: white; border: none; border-radius: 4px; display: flex; align-items: center; gap: 5px; font-weight: bold; cursor: pointer; padding: 8px 12px; font-size: 13px; transition: background 0.2s;">
               <span class="material-symbols-outlined" style="font-size: 18px;">logout</span> Sair
           </button>
@@ -2761,7 +3531,7 @@ function logoutERP() {
                   <div id="wd-profile-photo-container" style="width: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">
                       <img id="wd-profile-photo" src="https://via.placeholder.com/80" style="width: 80px; height: 80px; border-radius: 50%; object-fit: cover; margin-bottom: 10px; border: 3px solid #0056b3;">
                       <button onclick="document.getElementById('wd-profile-photo-upload').click()" style="background: #0056b3; color: white; border: none; padding: 5px; border-radius: 5px; font-size: 11px; cursor: pointer; width: 100%; font-weight: bold;">+ Foto</button>
-                      <input type="file" id="wd-profile-photo-upload" accept="image/jpeg, image/png, image/jpg" style="display: none;" onchange="handleProfilePhotoChange(event)">
+                      <input type="file" id="wd-profile-photo-upload" accept=".jpg, .jpeg, .png, .webp, .heic, .heif, .gif, .bmp, image/jpeg, image/png, image/webp, image/heic, image/heif, image/gif" style="display: none;" onchange="handleProfilePhotoChange(event)">
                   </div>
               </div>
 
@@ -2771,7 +3541,7 @@ function logoutERP() {
 
               <h3 style="color: #333; font-size: 16px; margin-bottom: 10px;">Férias & Ausências</h3>
               <div style="background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">
-                  <button class="btn-secondary" style="width: 100%; border: 2px dashed #ffc107; color: #856404; padding: 15px; font-weight: bold; border-radius: 8px;" onclick="alert('Funcionalidade de ausências a ser migrada para aqui.')">
+                  <button class="btn-secondary" style="width: 100%; border: 2px dashed #ffc107; color: #856404; padding: 15px; font-weight: bold; border-radius: 8px; cursor: pointer;" onclick="openSolicitarAusenciaModal()">
                       📅 Solicitar Férias ou Ausência
                   </button>
               </div>
@@ -2938,7 +3708,7 @@ function logoutERP() {
             </div>
             <div class="form-group" style="margin-top: 15px;">
               <label>Foto da Guia de Remessa</label>
-              <input type="file" id="mdl-foto-guia" accept="image/jpeg, image/png, image/jpg" capture="environment" style="border: 1px dashed #ccc; padding: 10px; border-radius: 6px;">
+              <input type="file" id="mdl-foto-guia" accept=".jpg, .jpeg, .png, .webp, .heic, .heif, .gif, .bmp, image/jpeg, image/png, image/webp, image/heic, image/heif, image/gif" capture="environment" style="border: 1px dashed #ccc; padding: 10px; border-radius: 6px;">
             </div>
 
             <div class="form-actions" style="margin-top: 25px;">
@@ -3733,7 +4503,7 @@ window.addItemRow = function() {
         <h3 style="margin-top:0; color:#17a2b8;">1. Fotografar Fatura/Talão</h3>
         <p style="color: #666; font-size: 14px;">Tire uma foto o mais direita e iluminada possível.</p>
         
-        <input type="file" id="despesa-foto" accept="image/jpeg, image/png, image/jpg" capture="environment" style="display: none;" onchange="loadDespesaImage(event)">
+        <input type="file" id="despesa-foto" accept=".jpg, .jpeg, .png, .webp, .heic, .heif, .gif, .bmp, image/jpeg, image/png, image/webp, image/heic, image/heif, image/gif" capture="environment" style="display: none;" onchange="loadDespesaImage(event)">
         <button class="btn-primary" style="background:#17a2b8; width:100%; padding:20px; font-size:18px; margin-top:10px;" onclick="document.getElementById('despesa-foto').click()">
           📷 TIRAR FOTO
         </button>
@@ -3897,7 +4667,7 @@ window.addItemRow = function() {
             <div style="border-left: 2px solid #ccc; height: 25px; margin: 0 2px;"></div>
 
             <label class="btn-secondary" style="padding:4px 8px; margin:0; cursor:pointer; background:#fff;" title="Carregar Foto de Fundo">
-              🖼️ Foto <input type="file" accept="image/jpeg, image/png, image/jpg" style="display:none;" onchange="loadCroquisImage(this, 'coord-croquis-canvas')">
+              🖼️ Foto <input type="file" accept=".jpg, .jpeg, .png, .webp, .heic, .heif, .gif, .bmp, image/jpeg, image/png, image/webp, image/heic, image/heif, image/gif" style="display:none;" onchange="loadCroquisImage(this, 'coord-croquis-canvas')">
             </label>
 
             <div style="border-left: 2px solid #ccc; height: 25px; margin: 0 2px;"></div>
@@ -3937,7 +4707,7 @@ window.addItemRow = function() {
 
       <div class="form-group" style="margin-top: 15px;">
         <label>Foto Comprovativa (Opcional, mas recomendado)</label>
-        <input type="file" id="extra-foto" accept="image/jpeg, image/png, image/jpg" capture="environment" style="border: 1px solid #ccc; padding: 10px; border-radius: 6px; width: 100%; box-sizing: border-box;">
+        <input type="file" id="extra-foto" accept=".jpg, .jpeg, .png, .webp, .heic, .heif, .gif, .bmp, image/jpeg, image/png, image/webp, image/heic, image/heif, image/gif" capture="environment" style="border: 1px solid #ccc; padding: 10px; border-radius: 6px; width: 100%; box-sizing: border-box;">
       </div>
 
       <div class="form-actions" style="margin-top: 20px;">
@@ -4047,6 +4817,7 @@ window.addItemRow = function() {
   </div>
 
   <?!= include('JS_Main'); ?>
+  <?!= include('JS_UI'); ?>
 
 <div id="rgpd-modal-erp" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.85); z-index: 999999; justify-content: center; align-items: center; backdrop-filter: blur(5px);">
     <div style="background: #ffffff; width: 90%; max-width: 550px; border-radius: 12px; padding: 30px; box-shadow: 0 10px 40px rgba(0,0,0,0.5); font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
@@ -4088,12 +4859,12 @@ window.addItemRow = function() {
 <?!= include('JS_Core'); ?>
 
 <div id="biddingModalOverlay" style="display:none; position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(17, 24, 39, 0.85); z-index:9999; justify-content:center; align-items:center; opacity:0; transition: opacity 0.3s ease; backdrop-filter: blur(4px);">
-  <div style="background:#f9fafb; padding:30px; border-radius:12px; width:95%; max-width:1200px; max-height: 90vh; overflow-y:auto; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);">
+  <div style="background:#f9fafb; padding:30px; border-radius:12px; width:95%; max-width:1360px; max-height: 90vh; overflow-y:auto; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);">
     
     <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #e5e7eb; padding-bottom:15px; margin-bottom:25px;">
       <div>
         <h2 id="biddingModalProjectName" style="margin:0; color:#111827; font-size: 1.5rem; font-weight:bold;">Project Name</h2>
-        <span style="color:#6b7280; font-size:0.9rem;">Visualização de Entidades a Concurso</span>
+        <span id="biddingModalSubtitle" style="color:#6b7280; font-size:0.9rem;">Visualização de Entidades a Concurso</span>
       </div>
       <button onclick="closeBiddingModal()" style="background:none; border:none; font-size:2.5rem; cursor:pointer; color:#9ca3af; line-height: 1;">&times;</button>
     </div>
@@ -4251,91 +5022,6 @@ window.addItemRow = function() {
 </div>
 
 <style>
-    /* CSS para o Painel Lateral */
-    #timeline-overlay {
-        display: none;
-        position: fixed;
-        top: 0; left: 0; right: 0; bottom: 0;
-        background: rgba(0,0,0,0.6);
-        z-index: 9998;
-        backdrop-filter: blur(3px);
-        animation: fadeIn 0.3s ease;
-    }
-
-    .slide-panel {
-        position: fixed;
-        top: 0;
-        right: -100%; /* Escondido fora da tela à direita */
-        width: 100%; 
-        max-width: 850px; /* Largura máxima para Desktop */
-        height: 100vh;
-        background: #f4f7f6;
-        box-shadow: -10px 0 30px rgba(0,0,0,0.3);
-        z-index: 9999;
-        transition: right 0.4s cubic-bezier(0.25, 0.8, 0.25, 1); /* Animação suave */
-        display: flex;
-        flex-direction: column;
-    }
-
-    .slide-panel.active {
-        right: 0; /* Desliza para dentro da tela */
-    }
-
-    .slide-panel-header {
-        padding: 25px 30px;
-        background: #0056b3;
-        color: white;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        border-bottom: 4px solid #ffc107; /* Acento da marca */
-    }
-
-    .close-panel-btn {
-        background: transparent;
-        border: none;
-        color: white;
-        font-size: 28px;
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 5px;
-        border-radius: 50%;
-        transition: background 0.2s;
-    }
-    .close-panel-btn:hover { background: rgba(255,255,255,0.2); }
-
-    .slide-panel-content {
-        padding: 30px;
-        overflow-y: auto;
-        flex: 1;
-    }
-    
-    /* Scrollbar customizada para o painel */
-    .slide-panel-content::-webkit-scrollbar { width: 8px; }
-    .slide-panel-content::-webkit-scrollbar-track { background: #e9ecef; }
-    .slide-panel-content::-webkit-scrollbar-thumb { background: #adb5bd; border-radius: 4px; }
-    .slide-panel-content::-webkit-scrollbar-thumb:hover { background: #6c757d; }
-</style>
-
-
-
-<div id="timeline-overlay" onclick="closeTimelinePanel()"></div>
-<div id="timeline-slide-panel" class="slide-panel">
-    <div class="slide-panel-header">
-        <div style="display: flex; align-items: center; gap: 15px;">
-            <span class="material-symbols-outlined" style="font-size: 28px;">analytics</span>
-            <h2 id="timeline-panel-title" style="margin: 0; font-size: 22px; font-weight: 600;">Detalhes da Obra</h2>
-        </div>
-        <button class="close-panel-btn" onclick="closeTimelinePanel()">
-            <span class="material-symbols-outlined">close</span>
-        </button>
-    </div>
-    <div class="slide-panel-content" id="timeline-panel-content"></div>
-</div>
-
-<style>
     /* GARANTIA DE FUNCIONAMENTO DO PAINEL SLIDE */
     #timeline-overlay {
         display: none;
@@ -4386,8 +5072,6 @@ window.addItemRow = function() {
     }
 </style>
 
-<?!= include('JS_UI'); ?>
-
 <div id="modal-emitir-fatura" class="modal-overlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 999999; align-items: center; justify-content: center;">
     <div style="background: white; padding: 25px; border-radius: 8px; width: 850px; max-width: 95%; max-height: 90vh; overflow-y: auto; box-shadow: 0 4px 15px rgba(0,0,0,0.2);">
         <h3 style="margin-top: 0; color: #0056b3; border-bottom: 2px solid #eef2f5; padding-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
@@ -4423,13 +5107,29 @@ window.addItemRow = function() {
                 </div>
             </div>
 
-            <div style="background: #fff8e6; padding: 20px; border-radius: 8px; border: 1px solid #ffe599; display: flex; justify-content: space-between; align-items: flex-start; gap: 30px;">
-                <div style="flex: 1;">
+            <div style="background: #fff8e6; padding: 20px; border-radius: 8px; border: 1px solid #ffe599; display: flex; justify-content: space-between; align-items: flex-start; gap: 30px; flex-wrap: wrap;">
+                <div style="flex: 1; min-width: 260px;">
                     <p style="margin: 0 0 5px 0; font-size: 12px; color: #888; text-transform: uppercase; font-weight: bold;">Condições de Pagamento Acordadas:</p>
-                    <p id="fat-condicoes" style="margin: 0; font-size: 14px; color: #d9534f; font-weight: bold; line-height: 1.5;"></p>
+                    <p id="fat-condicoes" style="margin: 0 0 14px 0; font-size: 14px; color: #d9534f; font-weight: bold; line-height: 1.5;"></p>
+
+                    <p style="margin: 0 0 6px 0; font-size: 12px; color: #888; text-transform: uppercase; font-weight: bold;">Regime de IVA:</p>
+                    <div id="fat-iva-options" style="display: flex; flex-wrap: wrap; gap: 8px;">
+                        <label style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 6px; border: 1px solid #d4b157; background: #fff; cursor: pointer; font-size: 12px; font-weight: 600; color: #333;">
+                            <input type="radio" name="fat-iva-regime" value="autoliquidacao" data-rate="0" checked style="margin: 0; accent-color: #0d6efd;">
+                            IVA - Autoliquidação (0%)
+                        </label>
+                        <label style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 6px; border: 1px solid #d4b157; background: #fff; cursor: pointer; font-size: 12px; font-weight: 600; color: #333;">
+                            <input type="radio" name="fat-iva-regime" value="iva23" data-rate="23" style="margin: 0; accent-color: #0d6efd;">
+                            Incluir IVA (23%)
+                        </label>
+                        <label style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 6px; border: 1px solid #d4b157; background: #fff; cursor: pointer; font-size: 12px; font-weight: 600; color: #333;">
+                            <input type="radio" name="fat-iva-regime" value="iva6" data-rate="6" style="margin: 0; accent-color: #0d6efd;">
+                            Incluir IVA (6%)
+                        </label>
+                    </div>
                 </div>
                 <div id="fat-parcelas-container" style="flex-shrink: 0; text-align: right;">
-                    </div>
+                </div>
             </div>
             
             <div style="margin-top: 25px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid #eee; padding-top: 15px;">
@@ -4489,6 +5189,9 @@ window.addItemRow = function() {
             <div id="tab-prep-3" onclick="goToPrepStep(3)" style="flex: 1; text-align: center; padding: 12px; font-weight: bold; color: #777; cursor: pointer;">
                 3. Alocação de Recursos
             </div>
+            <div id="tab-prep-4" onclick="goToPrepStep(4)" style="flex: 1; text-align: center; padding: 12px; font-weight: bold; color: #777; cursor: pointer;">
+                4. Guia de Transporte
+            </div>
         </div>
 
         <div style="flex: 1; overflow-y: auto; padding: 25px; background: #fafafa; position: relative;">
@@ -4517,6 +5220,9 @@ window.addItemRow = function() {
                         <thead>
                             <tr style="background: #f8f9fa; border-bottom: 2px solid #ccc;">
                                 <th style="padding: 8px;">Atividade Contratada</th>
+                                <th style="padding: 8px;">Elemento</th>
+                                <th style="padding: 8px;">Notas / Observações</th>
+                                <th style="padding: 8px; text-align: center;">Artigo</th>
                                 <th style="padding: 8px; text-align: center;">Qtd</th>
                                 <th style="padding: 8px; text-align: center;">Un</th>
                             </tr>
@@ -4547,16 +5253,17 @@ window.addItemRow = function() {
                 </div>
 
                 <div style="background: #fff; border: 1px solid #ddd; border-left: 4px solid #ffc107; border-radius: 6px; padding: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-                    <h4 style="margin-top: 0; color: #333; border-bottom: 1px solid #eee; padding-bottom: 8px;">
-                        <span class="material-symbols-outlined" style="vertical-align: middle; font-size: 18px; color: #ffc107;">calendar_month</span> Datas Solicitadas pelo Cliente
+                    <h4 style="margin-top: 0; color: #333; border-bottom: 1px solid #eee; padding-bottom: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                        <span><span class="material-symbols-outlined" style="vertical-align: middle; font-size: 18px; color: #ffc107;">calendar_month</span> Datas Solicitadas pelo Cliente</span>
+                        <span id="prep-teo-badge" style="font-size: 12px; font-weight: 600; color: #8a5a00; background: #fff8e6; border: 1px solid #ffe599; padding: 3px 10px; border-radius: 12px;">TEO: --</span>
                     </h4>
                     <div style="display: flex; gap: 20px;">
                         <div style="flex: 1;">
                             <label style="font-weight: bold; color: #555; font-size: 13px;">Início</label>
-                            <input type="date" id="prep-data-inicio" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; margin-top: 4px;">
+                            <input type="date" id="prep-data-inicio" onchange="autoCalcPrepEndDate()" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; margin-top: 4px;">
                         </div>
                         <div style="flex: 1;">
-                            <label style="font-weight: bold; color: #555; font-size: 13px;">Fim</label>
+                            <label style="font-weight: bold; color: #555; font-size: 13px;">Fim <span style="font-weight: normal; font-size: 11px; color: #888;">(calculado via TEO)</span></label>
                             <input type="date" id="prep-data-fim" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; margin-top: 4px;">
                         </div>
                     </div>
@@ -4568,8 +5275,9 @@ window.addItemRow = function() {
                     </h4>
                     <div style="display: flex; gap: 20px;">
                         <div style="flex: 1;">
-                            <label style="font-weight: bold; color: #555; font-size: 13px;">📸 Fotos do Estado Atual</label>
-                            <input type="file" id="prep-fotos-upload" multiple accept="image/jpeg, image/png, image/jpg" style="width: 100%; padding: 6px; border: 1px dashed #ccc; border-radius: 4px; margin-top: 4px; background: #f8f9fa;">
+                            <label style="font-weight: bold; color: #555; font-size: 13px;">📸 Fotos / Croquis Digitalizados (Imagem ou PDF)</label>
+                            <input type="file" id="prep-fotos-upload" multiple accept=".jpg, .jpeg, .png, .webp, .heic, .heif, .gif, .bmp, .pdf, .mp4, .mov, .m4v, .webm, image/jpeg, image/png, image/webp, image/heic, image/heif, image/gif, application/pdf, video/mp4, video/quicktime, video/webm" onchange="handlePrepFotosUpload(this)" style="width: 100%; padding: 6px; border: 1px dashed #ccc; border-radius: 4px; margin-top: 4px; background: #f8f9fa;">
+                            <div id="prep-fotos-upload-status" style="font-size: 11px; color: #555; margin-top: 4px;"></div>
                         </div>
                         <div style="flex: 1;">
                             <label style="font-weight: bold; color: #555; font-size: 13px;">✍️ Croquis Geral da Obra</label>
@@ -4586,10 +5294,13 @@ window.addItemRow = function() {
                 <div id="erp-dashboard-container"></div>
 
                 <div style="background: #fff; border: 1px solid #ddd; border-left: 4px solid #6f42c1; border-radius: 6px; padding: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #eee; padding-bottom: 8px; margin-bottom: 15px;">
-                        <h4 style="margin: 0; color: #333; display: flex; align-items: center; gap: 5px;">
-                            <span class="material-symbols-outlined" style="font-size: 18px; color: #6f42c1;">groups</span> Equipa Alocada à Obra
-                        </h4>
+                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #eee; padding-bottom: 8px; margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <h4 style="margin: 0; color: #333; display: flex; align-items: center; gap: 5px;">
+                                <span class="material-symbols-outlined" style="font-size: 18px; color: #6f42c1;">groups</span> Equipa Alocada à Obra
+                            </h4>
+                            <span id="prep-equipa-prevista-badge" style="font-size: 12px; font-weight: 600; color: #5b21b6; background: #f3e8ff; border: 1px solid #d8b4fe; padding: 3px 10px; border-radius: 12px;">Previsto no Orçamento: --</span>
+                        </div>
                         <button onclick="openMasterPlannerModal()" style="background: #6f42c1; color: white; border: none; padding: 6px 15px; border-radius: 4px; cursor: pointer; font-weight: bold; display: flex; align-items: center; gap: 5px; font-size: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                         <span class="material-symbols-outlined" style="font-size: 16px;">person_add</span> + Adicionar Recurso
                         </button>
@@ -4612,6 +5323,79 @@ window.addItemRow = function() {
                 </div>
 
                 <div id="coord-activities-container"></div>
+            </div>
+
+            <div id="prep-step-4" style="display: none; flex-direction: column; gap: 20px;">
+                <div style="background: #fff; border: 1px solid #ddd; border-left: 4px solid #0056b3; border-radius: 6px; padding: 18px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #eee; padding-bottom: 10px; margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <h4 style="margin: 0; color: #0056b3; display: flex; align-items: center; gap: 6px;">
+                                <span class="material-symbols-outlined" style="font-size: 20px;">local_shipping</span>
+                                Guia de Transporte — Expedição de Materiais
+                            </h4>
+                            <p style="margin: 4px 0 0 0; font-size: 12px; color: #666;">
+                                Emite a Guia de Transporte oficial em PDF e regista o envio em stock. Pode ajustar as quantidades para <strong>envios parciais</strong>.
+                            </p>
+                        </div>
+                        <span id="prep-tanking-progress-badge" style="font-size: 12px; font-weight: 700; color: #0056b3; background: #e7f1ff; border: 1px solid #b6d4fe; padding: 4px 12px; border-radius: 12px;">Expedição: --</span>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px;">
+                        <div>
+                            <label style="font-weight: bold; color: #555; font-size: 12px; display: block; margin-bottom: 4px;">Origem (Local de Carga / Armazém)</label>
+                            <select id="prep-tanking-origem" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; background: #fff;"></select>
+                        </div>
+                        <div>
+                            <label style="font-weight: bold; color: #555; font-size: 12px; display: block; margin-bottom: 4px;">Destino (Obra / Local de Descarga)</label>
+                            <input type="text" id="prep-tanking-destino" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; box-sizing: border-box;">
+                        </div>
+                        <div>
+                            <label style="font-weight: bold; color: #555; font-size: 12px; display: block; margin-bottom: 4px;">Expedido por</label>
+                            <input type="text" id="prep-tanking-entregue" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; box-sizing: border-box;">
+                        </div>
+                        <div>
+                            <label style="font-weight: bold; color: #555; font-size: 12px; display: block; margin-bottom: 4px;">Transportado por / Matrícula</label>
+                            <input type="text" id="prep-tanking-transporte" placeholder="Ex: Transportadora / Nome / Matrícula" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; box-sizing: border-box;">
+                        </div>
+                    </div>
+
+                    <div style="border: 1px solid #dee2e6; border-radius: 6px; overflow: hidden; margin-bottom: 15px;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 12.5px;">
+                            <thead>
+                                <tr style="background: #f1f5f9; border-bottom: 2px solid #cbd5e1; color: #334155;">
+                                    <th style="padding: 9px 10px; text-align: left;">Material / Artigo</th>
+                                    <th style="padding: 9px 10px; text-align: center; width: 65px;">Un</th>
+                                    <th style="padding: 9px 10px; text-align: center; width: 105px;">Orçamentado</th>
+                                    <th style="padding: 9px 10px; text-align: center; width: 95px;">Já Enviado</th>
+                                    <th style="padding: 9px 10px; text-align: center; width: 95px;">Por Enviar</th>
+                                    <th style="padding: 9px 10px; text-align: center; width: 130px; color: #0056b3;">Qtd a Enviar Agora</th>
+                                </tr>
+                            </thead>
+                            <tbody id="prep-tanking-items-tbody">
+                                <tr><td colspan="6" style="text-align: center; padding: 18px; color: #888;">A calcular materiais da obra...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div id="prep-tanking-last-pdf" style="display: none; background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; border-radius: 6px; padding: 12px 15px; margin-bottom: 14px; font-size: 13px;"></div>
+
+                    <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                        <button type="button" id="btn-prep-emitir-guia" onclick="submitTankingGuiaFromPrep()" style="background: #28a745; color: #fff; border: none; padding: 10px 20px; border-radius: 6px; font-weight: bold; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            <span class="material-symbols-outlined" style="font-size: 18px;">local_shipping</span>
+                            Emitir Guia de Transporte (PDF)
+                        </button>
+                    </div>
+                </div>
+
+                <div style="background: #fff; border: 1px solid #ddd; border-left: 4px solid #6c757d; border-radius: 6px; padding: 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+                    <h4 style="margin: 0 0 12px 0; color: #333; border-bottom: 1px solid #eee; padding-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                        <span class="material-symbols-outlined" style="font-size: 18px; color: #6c757d;">receipt_long</span>
+                        Histórico de Guias Emitidas para esta Obra
+                    </h4>
+                    <div id="prep-tanking-history-container" style="font-size: 12.5px; color: #555;">
+                        Nenhuma guia emitida até ao momento.
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -4805,11 +5589,11 @@ window.addItemRow = function() {
       <div id="v-view-zonas" class="v-view-content" style="flex: 1; padding: 20px; overflow-y: auto; background: #f8f9fa; display: none; flex-direction: column;">
         <div style="background: white; padding: 15px 20px; border-radius: 8px; border: 1px solid #dee2e6; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 1px 3px rgba(0,0,0,0.05); flex-wrap: wrap; gap: 10px;">
           <div>
-            <h3 style="margin: 0; font-size: 16px; color: #0056b3; display: flex; align-items: center; gap: 8px;">
-              📐 Levantamento de Zonas & Patologias RESTORE
+            <h3 id="vistoria-zonas-header-title" style="margin: 0; font-size: 16px; color: #0056b3; display: flex; align-items: center; gap: 8px;">
+              📐 Levantamento de Zonas & Patologias
             </h3>
-            <p style="margin: 4px 0 0 0; font-size: 12px; color: #666;">
-              Registe as zonas da obra (ex: Master Bedroom, Sala, etc.), elementos construtivos, áreas (m²) e a percentagem estimada de cada tratamento.
+            <p id="vistoria-zonas-header-desc" style="margin: 4px 0 0 0; font-size: 12px; color: #666;">
+              Registe as zonas da obra, elementos construtivos, áreas/medições e tratamentos ou patologias identificadas.
             </p>
           </div>
           <div style="display: flex; gap: 8px; align-items: center;">
@@ -4824,7 +5608,7 @@ window.addItemRow = function() {
 
         <div style="background: white; border-radius: 8px; border: 1px solid #dee2e6; overflow-x: auto; box-shadow: 0 1px 3px rgba(0,0,0,0.05); max-height: calc(100vh - 270px);">
           <table id="vistoria-zonas-table" class="data-table" style="width: 100%; border-collapse: collapse; font-size: 12px; min-width: 950px;">
-            <thead style="background: #eef5f9; color: #333; position: sticky; top: 0; z-index: 2;">
+            <thead id="vistoria-zonas-thead" style="background: #eef5f9; color: #333; position: sticky; top: 0; z-index: 2;">
               <tr>
                 <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; width: 35px; text-align: center;">#</th>
                 <th style="padding: 10px 8px; border-bottom: 2px solid #ccc; min-width: 150px; text-align: left;">Zona / Compartimento</th>
@@ -4855,9 +5639,9 @@ window.addItemRow = function() {
       <div id="v-view-galeria" class="v-view-content" style="flex: 1; padding: 20px; overflow-y: auto; background: #fdfdfd; display: none; flex-direction: column;">
         <div style="text-align: right; margin-bottom: 15px;">
           <button type="button" onclick="document.getElementById('vistoria-photo-upload').click()" style="background: #28a745; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold;">
-            + Upload Foto
+            + Upload Foto / Vídeo
           </button>
-          <input type="file" id="vistoria-photo-upload" accept="image/jpeg, image/png, image/jpg" multiple style="display: none;" onchange="handleVistoriaPhotoUpload(this)">
+          <input type="file" id="vistoria-photo-upload" accept=".jpg, .jpeg, .png, .webp, .heic, .heif, .gif, .bmp, .pdf, .mp4, .mov, .m4v, .webm, image/jpeg, image/png, image/webp, image/heic, image/heif, image/gif, application/pdf, video/mp4, video/quicktime, video/webm" multiple style="display: none;" onchange="handleVistoriaPhotoUpload(this)">
         </div>
         <div id="vistoria-gallery-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 15px;">
            <div style="grid-column: 1 / -1; text-align: center; color: #999; margin-top: 20px;">Nenhuma foto nesta vistoria.</div>
@@ -4888,7 +5672,7 @@ window.addItemRow = function() {
 
     <label class="btn-secondary croquis-tool-btn" style="padding:4px 8px; margin:0; cursor:pointer;" title="Carregar Foto de Fundo">
         📷
-        <input type="file" accept="image/jpeg, image/png, image/jpg" style="display:none;" onchange="uploadVistoriaCroquisBackground(event)">
+        <input type="file" accept=".jpg, .jpeg, .png, .webp, .heic, .heif, .gif, .bmp, image/jpeg, image/png, image/webp, image/heic, image/heif, image/gif" style="display:none;" onchange="uploadVistoriaCroquisBackground(event)">
     </label>
 
     <div style="border-left: 2px solid #ccc; height: 25px; margin: 0 5px;"></div>
@@ -5033,6 +5817,181 @@ window.addItemRow = function() {
 </div>
 
 <datalist id="datalist-atividades-progresso"></datalist>
+
+<!-- =========================================================================
+     MODAL: VISÃO FINANCEIRA DA OBRA (360º JOB-SITE FINANCIAL OVERVIEW)
+========================================================================== -->
+<style>
+    .obra-fin-resp-wrap {
+        overflow: auto;
+        max-inline-size: 100%;
+        max-block-size: min(380px, 60vh);
+        container-type: inline-size;
+    }
+    .obra-fin-resp-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 12px;
+        --label-2: "Qtd.";
+        --label-3: "P. Unit.";
+        --label-4: "Desconto";
+        --label-5: "Total s/ IVA";
+    }
+    .obra-fin-resp-table thead {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 1;
+    }
+    .obra-fin-resp-table tbody th {
+        position: sticky;
+        inset-inline-start: 0;
+        background: #ffffff;
+    }
+    @container (width < 600px) {
+        .obra-fin-resp-table,
+        .obra-fin-resp-table thead,
+        .obra-fin-resp-table tbody,
+        .obra-fin-resp-table tr,
+        .obra-fin-resp-table th,
+        .obra-fin-resp-table td {
+            display: block;
+        }
+        .obra-fin-resp-table thead {
+            display: none;
+        }
+        .obra-fin-resp-table tr {
+            margin-block-end: 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .obra-fin-resp-table tbody th {
+            position: sticky;
+            inset-block-start: 0;
+            z-index: 2;
+            background: #f8fafc;
+        }
+        .obra-fin-resp-table td:nth-child(2)::before { content: var(--label-2) ": "; font-weight: 600; color: #64748b; }
+        .obra-fin-resp-table td:nth-child(3)::before { content: var(--label-3) ": "; font-weight: 600; color: #64748b; }
+        .obra-fin-resp-table td:nth-child(4)::before { content: var(--label-4) ": "; font-weight: 600; color: #64748b; }
+        .obra-fin-resp-table td:nth-child(5)::before { content: var(--label-5) ": "; font-weight: 600; color: #64748b; }
+    }
+</style>
+<div id="modal-obra-financeiro" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.72); z-index: 99998; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
+    <div style="background: #f8fafc; width: 95%; max-width: 1180px; height: 90vh; max-height: 880px; border-radius: 14px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.35); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #cbd5e1;">
+        
+        <!-- Header -->
+        <div style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: white; padding: 18px 24px; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0;">
+            <div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span class="material-symbols-outlined" style="color: #38bdf8; font-size: 26px;">account_balance</span>
+                    <h3 id="modal-obra-fin-title" style="margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.3px;">Visão Financeira da Obra</h3>
+                    <span id="modal-obra-fin-badge-estado" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); padding: 3px 10px; border-radius: 12px; font-size: 11px; font-weight: 700;">-</span>
+                </div>
+                <p id="modal-obra-fin-subtitle" style="margin: 4px 0 0 36px; font-size: 12px; color: #94a3b8;">A carregar dados financeiros...</p>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <button type="button" onclick="abrirAutoMedicaoFromObraFin()" style="background: #0284c7; color: white; border: none; padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(2,132,199,0.3); transition: 0.2s;" onmouseover="this.style.background='#0369a1'" onmouseout="this.style.background='#0284c7'" title="Gerar Proposta de Auto / Auto de Medição">
+                    <span class="material-symbols-outlined" style="font-size: 17px;">straighten</span> Gerar Auto de Medição
+                </button>
+                <button type="button" onclick="abrirEmitirFaturaFromObraFin()" style="background: #16a34a; color: white; border: none; padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(22,163,74,0.3); transition: 0.2s;" onmouseover="this.style.background='#15803d'" onmouseout="this.style.background='#16a34a'" title="Abrir Assistente de Emissão de Faturas">
+                    <span class="material-symbols-outlined" style="font-size: 17px;">receipt_long</span> Emitir / Faturar
+                </button>
+                <button type="button" onclick="fecharModalObraFinanceiro()" style="background: rgba(255,255,255,0.1); border: none; color: white; width: 34px; height: 34px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.2)'" onmouseout="this.style.background='rgba(255,255,255,0.1)'" title="Fechar">
+                    <span class="material-symbols-outlined" style="font-size: 20px;">close</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Top KPI Strip -->
+        <div style="background: #ffffff; border-bottom: 1px solid #e2e8f0; padding: 14px 24px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; flex-shrink: 0;">
+            <!-- KPI 1: Valor Contratado -->
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #0284c7; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px;">Valor Contratado Total</div>
+                <div id="obra-fin-kpi-contratado" style="font-size: 18px; font-weight: 800; color: #0f172a; margin-top: 3px;">0,00 €</div>
+                <div id="obra-fin-kpi-contratado-sub" style="font-size: 11px; color: #64748b; margin-top: 2px;">Base + Extras</div>
+            </div>
+            <!-- KPI 2: Produção Executada -->
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #6366f1; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px;">Produção Executada</div>
+                <div id="obra-fin-kpi-executado" style="font-size: 18px; font-weight: 800; color: #4338ca; margin-top: 3px;">0,00 €</div>
+                <div id="obra-fin-kpi-executado-sub" style="font-size: 11px; color: #64748b; margin-top: 2px;">Avanço Físico: 0%</div>
+            </div>
+            <!-- KPI 3: Total Faturado & Por Faturar -->
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #f59e0b; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px;">Total Faturado</div>
+                <div id="obra-fin-kpi-faturado" style="font-size: 18px; font-weight: 800; color: #b45309; margin-top: 3px;">0,00 €</div>
+                <div id="obra-fin-kpi-faturado-sub" style="font-size: 11px; color: #64748b; margin-top: 2px;">Por faturar: 0,00 €</div>
+            </div>
+            <!-- KPI 4: Recebido vs Pendente -->
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #16a34a; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px;">Valor Recebido (Pago)</div>
+                <div id="obra-fin-kpi-pago" style="font-size: 18px; font-weight: 800; color: #15803d; margin-top: 3px;">0,00 €</div>
+                <div id="obra-fin-kpi-pago-sub" style="font-size: 11px; color: #64748b; margin-top: 2px;">Pendente: 0,00 €</div>
+            </div>
+            <!-- KPI 5: Custos & Margem Estimada -->
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #0d9488; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px;">Margem Estimada</div>
+                <div id="obra-fin-kpi-margem" style="font-size: 18px; font-weight: 800; color: #0f766e; margin-top: 3px;">0,00 € (0%)</div>
+                <div id="obra-fin-kpi-margem-sub" style="font-size: 11px; color: #64748b; margin-top: 2px;">Custo: 0,00 €</div>
+            </div>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <div style="background: #ffffff; border-bottom: 1px solid #e2e8f0; padding: 0 24px; display: flex; gap: 6px; flex-shrink: 0;">
+            <button type="button" id="tab-btn-obra-fin-resumo" class="obra-fin-tab-btn" onclick="switchObraFinTab('resumo')" style="padding: 12px 16px; border: none; background: transparent; border-bottom: 3px solid #0284c7; color: #0284c7; font-size: 13px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+                <span class="material-symbols-outlined" style="font-size: 18px;">description</span> 1. Proposta Adjudicada & Evolução
+            </button>
+            <button type="button" id="tab-btn-obra-fin-faturacao" class="obra-fin-tab-btn" onclick="switchObraFinTab('faturacao')" style="padding: 12px 16px; border: none; background: transparent; border-bottom: 3px solid transparent; color: #64748b; font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+                <span class="material-symbols-outlined" style="font-size: 18px;">payments</span> 2. Faturação & Cobranças
+            </button>
+            <button type="button" id="tab-btn-obra-fin-producao" class="obra-fin-tab-btn" onclick="switchObraFinTab('producao')" style="padding: 12px 16px; border: none; background: transparent; border-bottom: 3px solid transparent; color: #64748b; font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+                <span class="material-symbols-outlined" style="font-size: 18px;">analytics</span> 3. Produção & Autos de Medição
+            </button>
+            <button type="button" id="tab-btn-obra-fin-custos" class="obra-fin-tab-btn" onclick="switchObraFinTab('custos')" style="padding: 12px 16px; border: none; background: transparent; border-bottom: 3px solid transparent; color: #64748b; font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+                <span class="material-symbols-outlined" style="font-size: 18px;">monitoring</span> 4. Custos Operacionais & Margem
+            </button>
+        </div>
+
+        <!-- Main Body Content -->
+        <div style="flex: 1; overflow-y: auto; padding: 20px 24px;">
+            
+            <!-- Loading State -->
+            <div id="modal-obra-fin-loading" style="display: none; text-align: center; padding: 60px 20px; color: #64748b;">
+                <div class="spinner" style="margin: 0 auto 14px auto; width: 38px; height: 38px; border: 4px solid #e2e8f0; border-top-color: #0284c7; border-radius: 50%; animation: spin 1s linear infinite;"></div>
+                <p style="margin: 0; font-size: 14px; font-weight: 600;">A consolidar propostas, faturas, autos de medição e custos da obra...</p>
+            </div>
+
+            <!-- TAB 1: CONTRATO & PROPOSTAS -->
+            <div id="obra-fin-tab-resumo" class="obra-fin-tab-pane" style="display: block;"></div>
+
+            <!-- TAB 2: FATURAÇÃO & COBRANÇAS -->
+            <div id="obra-fin-tab-faturacao" class="obra-fin-tab-pane" style="display: none;"></div>
+
+            <!-- TAB 3: PRODUÇÃO & AUTOS DE MEDIÇÃO -->
+            <div id="obra-fin-tab-producao" class="obra-fin-tab-pane" style="display: none;"></div>
+
+            <!-- TAB 4: CUSTOS OPERACIONAIS & MARGEM -->
+            <div id="obra-fin-tab-custos" class="obra-fin-tab-pane" style="display: none;"></div>
+
+        </div>
+
+        <!-- Footer -->
+        <div style="background: #ffffff; border-top: 1px solid #e2e8f0; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0;">
+            <div id="modal-obra-fin-footer-note" style="font-size: 12px; color: #64748b;">
+                Dados sincronizados em tempo real com Propostas, Faturação, Armazém e Registos de Obra.
+            </div>
+            <div style="display: flex; gap: 10px;">
+                <button type="button" onclick="fecharModalObraFinanceiro()" style="padding: 8px 18px; border-radius: 6px; border: 1px solid #cbd5e1; background: white; color: #334155; font-size: 13px; font-weight: 600; cursor: pointer;">
+                    Fechar
+                </button>
+            </div>
+        </div>
+
+    </div>
+</div>
 
 <?!= include('JS_Mod_Obras'); ?>
 <?!= include('JS_Mod_Engenharia'); ?>

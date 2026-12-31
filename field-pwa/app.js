@@ -154,7 +154,15 @@ function registerSW() {
       refreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((reg) => {
+      reg.update().catch(() => {});
+    }).catch(() => {});
+    let swReloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (swReloaded) return;
+      swReloaded = true;
+      window.location.reload();
+    });
   }
 }
 
@@ -295,6 +303,11 @@ async function handleLoginSubmit(e) {
       if (res.user.mustChangePin) {
         openForcePinChange(res.user, pin);
         return;
+      }
+      const prevSaved = await kvGet("session");
+      if (prevSaved?.user?.nome && prevSaved.user.nome !== res.user.nome) {
+        state.bootstrap = null;
+        await kvDelete("bootstrap");
       }
       state.session = { user: res.user, pin, pinHash, loggedInAt: new Date().toISOString() };
       await kvSet("session", state.session);
@@ -503,6 +516,8 @@ async function refreshBootstrap() {
         userStatus: res.userStatus || { status: "Saída", obra: "" },
         obras: res.obras || [],
         allActiveObras: res.allActiveObras || [],
+        tankingObras: res.tankingObras || [],
+        pendingGuides: res.pendingGuides || [],
         playlist: res.playlist || [],
         todayJobs: res.todayJobs || [],
         upcomingJobs: res.upcomingJobs || [],
@@ -776,6 +791,9 @@ function renderObras() {
       `;
     }).join("");
   }
+
+  renderPendingGuidesCard();
+  renderTankingFieldCard();
 }
 
 function isCurrentUserStarredLeader() {
@@ -1137,6 +1155,7 @@ async function handlePerfilSubmit(e) {
       if (state.session.user) state.session.user.mustChangePin = false;
       await kvSet("session", state.session);
       $("perfil-new-pin").value = "";
+      resetPasswordVisibility();
     }
 
     // Clear pending upload buffers once queued
@@ -1686,7 +1705,7 @@ async function triggerSync() {
   await syncOutbox(async () => {
     await updateStatusBanner();
     await renderOutbox();
-  });
+  }, state.session?.user?.nome || "");
   await updateStatusBanner();
   await renderOutbox();
 }
@@ -1732,21 +1751,54 @@ function switchTab(tabName) {
   if (tabName === "sync") renderOutbox();
 }
 
+function resetPasswordVisibility(root = document) {
+  root.querySelectorAll("[data-toggle-password]").forEach((btn) => {
+    const input = $(btn.dataset.togglePassword);
+    if (input && input.type !== "password") {
+      input.type = "password";
+    }
+    btn.setAttribute("aria-pressed", "false");
+    btn.setAttribute("aria-label", "Mostrar PIN");
+  });
+}
+
+function initPasswordToggles() {
+  document.querySelectorAll("[data-toggle-password]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = $(btn.dataset.togglePassword);
+      if (!input) return;
+      const reveal = input.type === "password";
+      input.type = reveal ? "text" : "password";
+      btn.setAttribute("aria-pressed", String(reveal));
+      btn.setAttribute("aria-label", reveal ? "Ocultar PIN" : "Mostrar PIN");
+      input.focus({ preventScroll: true });
+    });
+  });
+}
+
 // --- Init ---
 async function init() {
   registerSW();
   installDialogLightDismissFallback();
+  initPasswordToggles();
 
   // Bind Login + 2SV + Forced First-Sign-In PIN Change
-  $("login-form").addEventListener("submit", handleLoginSubmit);
+  $("login-form").addEventListener("submit", (e) => {
+    resetPasswordVisibility($("login-form"));
+    handleLoginSubmit(e);
+  });
   $("login-2sv-form").addEventListener("submit", handle2SVSubmit);
-  $("login-force-pin-form").addEventListener("submit", handleForcePinSubmit);
+  $("login-force-pin-form").addEventListener("submit", (e) => {
+    resetPasswordVisibility($("login-force-pin-form"));
+    handleForcePinSubmit(e);
+  });
   $("btn-force-pin-back").addEventListener("click", async () => {
     state.pendingForcePin = null;
     await kvDelete("session");
     $("login-force-pin-form").hidden = true;
     $("login-form").hidden = false;
     $("login-pin").value = "";
+    resetPasswordVisibility($("view-login"));
   });
   $("btn-2sv-whatsapp").addEventListener("click", () => request2SVChannel("whatsapp"));
   $("btn-2sv-email").addEventListener("click", () => request2SVChannel("email"));
@@ -1783,6 +1835,7 @@ async function init() {
     $("login-2sv-form").hidden = true;
     $("login-force-pin-form").hidden = true;
     $("login-pin").value = "";
+    resetPasswordVisibility();
     stopChronoLoop();
   });
 
@@ -1912,6 +1965,8 @@ async function init() {
   bindProfileDocPhoto("doc-em-input", "doc-em-img", "doc-em-empty", "docEm");
 
   // Bind Sync Tab & Status Bar
+  bindTankingFieldEvents();
+  initPwaGtSignPad();
   $("btn-sync-now").addEventListener("click", triggerSync);
   $("status-sync-btn").addEventListener("click", triggerSync);
   $("btn-clear-synced").addEventListener("click", async () => {
@@ -1933,6 +1988,16 @@ async function init() {
       if (isCurrentUserStarredLeader()) refreshBootstrap();
     }
   }, 60000);
+  // Live 15s multi-user sync while viewing a Tanking casting session (so team leader & technicians share the live truck queue)
+  setInterval(() => {
+    if (!navigator.onLine || !state.session) return;
+    if (document.visibilityState !== "visible") return;
+    const tkCard = $("tanking-field-card");
+    const dlgOpen = $("dlg-truck-passport")?.open;
+    if (tkCard && !tkCard.hidden && !dlgOpen && (state.bootstrap?.tankingObras || []).length) {
+      refreshBootstrap();
+    }
+  }, 15000);
 
   // Restore saved session automatically if present
   await loadCollaboratorNames();
@@ -1949,6 +2014,860 @@ async function init() {
   } else {
     await updateStatusBanner();
   }
+}
+
+// ============================================================================
+// TANKING FIELD MODULE — DYNAMIC JOINTS + 7+ SIMULTANEOUS TRUCKS (12:00 TIMER)
+// ============================================================================
+const TK_QUEUE_STORAGE_KEY = "cc_pwa_truck_queue_v2";
+const TK_MIX_SECONDS = 12 * 60;
+let tkTrucks = [];
+let tkTimerInterval = null;
+let tkActiveMode = "casting";
+
+try {
+  tkTrucks = JSON.parse(localStorage.getItem(TK_QUEUE_STORAGE_KEY) || "[]");
+  if (!Array.isArray(tkTrucks)) tkTrucks = [];
+} catch (_) {
+  tkTrucks = [];
+}
+
+function saveTkTrucks() {
+  try { localStorage.setItem(TK_QUEUE_STORAGE_KEY, JSON.stringify(tkTrucks)); } catch (_) {}
+}
+
+function tkNowTimeHHMM() {
+  return new Intl.DateTimeFormat("pt-PT", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+}
+
+function tkPlayReadyBeep() {
+  try {
+    if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 400]);
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = 880;
+    gain.gain.value = 0.12;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    setTimeout(() => { osc.stop(); ctx.close(); }, 320);
+  } catch (_) {}
+}
+
+function getSelectedTankingObra() {
+  const list = state.bootstrap?.tankingObras || [];
+  const selId = $("tk-obra-select")?.value;
+  return list.find((o) => o.id === selId) || list[0] || null;
+}
+
+function renderTankingFieldCard() {
+  const card = $("tanking-field-card");
+  if (!card) return;
+  const list = state.bootstrap?.tankingObras || [];
+  if (!list.length) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+
+  const obraSel = $("tk-obra-select");
+  const prevObra = obraSel.value;
+  obraSel.innerHTML = list.map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.obraCode)} — ${escapeHtml(o.projectName)}</option>`).join("");
+  if (prevObra && list.some((o) => o.id === prevObra)) obraSel.value = prevObra;
+
+  populateTankingObraDetails();
+  startTkTimerLoop();
+}
+
+function populateTankingObraDetails() {
+  const obra = getSelectedTankingObra();
+  if (!obra) return;
+
+  // Visits dropdown
+  const vSel = $("tk-visit-select");
+  const prevVisit = vSel.value;
+  const visits = obra.visits || [];
+  vSel.innerHTML = `<option value="">(Sem visita específica / Avulso)</option>` + visits.map((v) => {
+    const dt = v.scheduled_start ? new Date(v.scheduled_start).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+    const tLbl = v.visit_type === "betonagem" ? "🚛 Betonagem" : (v.visit_type === "juntas" ? "🔧 Juntas" : "👷 Assistência");
+    return `<option value="${escapeHtml(v.id)}">${tLbl} • ${escapeHtml(dt)}${v.predicted_element ? ` (${escapeHtml(v.predicted_element)})` : ""}</option>`;
+  }).join("");
+  if (prevVisit && visits.some((v) => v.id === prevVisit)) {
+    vSel.value = prevVisit;
+  } else {
+    // Auto-select today's closest visit if any
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayV = visits.find((v) => String(v.scheduled_start || "").slice(0, 10) === todayIso);
+    if (todayV) vSel.value = todayV.id;
+  }
+
+  // Populate activities for Joints panel (non-Aditivo hired items, plus fallback standard Tanking joints)
+  const actSel = $("tk-joint-act");
+  const hiredActs = [...new Set((obra.hiredItems || []).map((h) => h.activity_name).filter((n) => !/aditivo/i.test(n)))];
+  const fallbackActs = ["MWS", "EPEL", "EPEM"];
+  const allActs = hiredActs.length ? hiredActs : fallbackActs;
+  const prevAct = actSel.value;
+  actSel.innerHTML = allActs.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join("");
+  if (prevAct && allActs.includes(prevAct)) actSel.value = prevAct;
+
+  hydrateTkTrucksFromBootstrap(obra);
+  renderTankingXrefs();
+  renderTkTruckQueue();
+}
+
+function hydrateTkTrucksFromBootstrap(obra) {
+  const serverPours = obra?.todayPours || [];
+  if (!serverPours.length) return;
+  const hhmm = (v) => (v ? String(v).slice(0, 5) : "");
+  let changed = false;
+  const now = Date.now();
+  const stateRank = { waiting: 0, mixing: 1, ready: 2, done: 3 };
+  for (const p of serverPours) {
+    const cid = p.client_event_id || p.id;
+    const mixStartMs = p.mixing_started_at ? new Date(p.mixing_started_at).getTime() : null;
+    let derivedState = "waiting";
+    if (p.discharge_start_time || p.discharge_end_time) {
+      derivedState = "done";
+    } else if (p.mixing_finished_at) {
+      derivedState = "ready";
+    } else if (mixStartMs && !Number.isNaN(mixStartMs)) {
+      const elapsedSec = Math.floor((now - mixStartMs) / 1000);
+      derivedState = elapsedSec >= TK_MIX_SECONDS ? "ready" : "mixing";
+    }
+    const exists = tkTrucks.find((t) => (t.pourClientId && t.pourClientId === cid) || t.id === `SRV-${p.id}`);
+    if (exists) {
+      // Merge server updates from other team members without regressing local state
+      if ((stateRank[derivedState] || 0) > (stateRank[exists.state] || 0)) { exists.state = derivedState; changed = true; }
+      if (mixStartMs && !Number.isNaN(mixStartMs) && !exists.mixStartStamp) { exists.mixStartStamp = mixStartMs; changed = true; }
+      if (p.mixing_finished_at && !exists.mixFinishedAt) { exists.mixFinishedAt = p.mixing_finished_at; changed = true; }
+      if (p.additive_time && !exists.additiveTime) { exists.additiveTime = hhmm(p.additive_time); changed = true; }
+      if (p.departure_time && !exists.departureTime) { exists.departureTime = hhmm(p.departure_time); changed = true; }
+      if (p.arrival_time && !exists.arrivalTime) { exists.arrivalTime = hhmm(p.arrival_time); changed = true; }
+      if (p.discharge_start_time && !exists.dischargeStart) { exists.dischargeStart = hhmm(p.discharge_start_time); changed = true; }
+      if (p.discharge_end_time && !exists.dischargeEnd) { exists.dischargeEnd = hhmm(p.discharge_end_time); changed = true; }
+      if (p.discharge_type && !exists.dischargeType) { exists.dischargeType = p.discharge_type; changed = true; }
+      if (p.concrete_type && !exists.concreteType) { exists.concreteType = p.concrete_type; changed = true; }
+      if (p.additive_used && !exists.additiveUsed) { exists.additiveUsed = p.additive_used; changed = true; }
+      if (p.temperature_c != null && (exists.temp === "" || exists.temp == null)) { exists.temp = p.temperature_c; changed = true; }
+      if (p.slump_cm != null && (exists.slump === "" || exists.slump == null)) { exists.slump = p.slump_cm; changed = true; }
+      if (p.specimens_count != null && (exists.specimens === "" || exists.specimens == null)) { exists.specimens = p.specimens_count; changed = true; }
+      if (p.samples_notes && !exists.samplesNotes) { exists.samplesNotes = p.samples_notes; changed = true; }
+      if (p.guide_photo_doc_id && !exists.hasGuidePhoto) { exists.hasGuidePhoto = true; changed = true; }
+      continue;
+    }
+    tkTrucks.push({
+      id: `SRV-${p.id}`,
+      pourClientId: cid,
+      obraId: p.obra_id,
+      visitId: p.visit_id || null,
+      element: p.structural_element || p.area_name || "Fundações",
+      plate: p.truck_plate || "CAMIÃO",
+      vol: Number(p.volume_m3 || 0),
+      syncedVol: Number(p.volume_m3 || 0),
+      concreteType: p.concrete_type || "",
+      additiveUsed: p.additive_used || "",
+      additiveTime: hhmm(p.additive_time),
+      departureTime: hhmm(p.departure_time),
+      arrivalTime: hhmm(p.arrival_time),
+      dischargeStart: hhmm(p.discharge_start_time),
+      dischargeEnd: hhmm(p.discharge_end_time),
+      dischargeType: p.discharge_type || "",
+      temp: p.temperature_c ?? "",
+      slump: p.slump_cm ?? "",
+      specimens: p.specimens_count ?? "",
+      samplesNotes: p.samples_notes || "",
+      state: derivedState,
+      mixStartStamp: mixStartMs && !Number.isNaN(mixStartMs) ? mixStartMs : null,
+      mixFinishedAt: p.mixing_finished_at || null,
+      hasGuidePhoto: Boolean(p.guide_photo_doc_id),
+      createdAt: p.recorded_at ? new Date(p.recorded_at).getTime() : now,
+      synced: true
+    });
+    changed = true;
+  }
+  if (changed) saveTkTrucks();
+}
+
+function renderTankingXrefs() {
+  const obra = getSelectedTankingObra();
+  if (!obra) return;
+  const hired = obra.hiredItems || [];
+
+  // 1. Casting cross-reference (Aditivo + chosen element)
+  const castElem = $("tk-cast-element")?.value || "";
+  const aditivoForElem = hired.find((h) => /aditivo|beton/i.test(h.activity_name) && h.structural_element.toLowerCase() === castElem.toLowerCase());
+  const aditivoAllHired = hired.filter((h) => /aditivo|beton/i.test(h.activity_name)).reduce((s, h) => s + Number(h.hired_qty || 0), 0);
+  const aditivoAllExec = hired.filter((h) => /aditivo|beton/i.test(h.activity_name)).reduce((s, h) => s + Number(h.executed_qty || 0), 0);
+
+  if ($("tk-cast-xref")) {
+    if (aditivoForElem) {
+      const rem = Number((aditivoForElem.hired_qty - aditivoForElem.executed_qty).toFixed(1));
+      const over = rem < 0;
+      $("tk-cast-xref").innerHTML = `<strong>Contratado (${escapeHtml(aditivoForElem.structural_element)}):</strong> ${aditivoForElem.executed_qty} / ${aditivoForElem.hired_qty} ${escapeHtml(aditivoForElem.unit)} • <strong style="color:${over ? "#dc2626" : "#15803d"};">${over ? `Excesso ${Math.abs(rem)}` : `Restam ${rem}`} ${escapeHtml(aditivoForElem.unit)}</strong>`;
+    } else if (aditivoAllHired > 0) {
+      const rem = Number((aditivoAllHired - aditivoAllExec).toFixed(1));
+      $("tk-cast-xref").innerHTML = `<strong>Aditivo Total Obra:</strong> ${aditivoAllExec.toFixed(1)} / ${aditivoAllHired.toFixed(1)} m³ • <strong style="color:${rem < 0 ? "#dc2626" : "#15803d"};">${rem < 0 ? `Excesso ${Math.abs(rem)}` : `Restam ${rem}`} m³</strong>`;
+    } else {
+      $("tk-cast-xref").innerHTML = `Total registado na obra: <strong>${obra.totalPouredM3 || 0} m³</strong> (${obra.trucksCount || 0} camiões).`;
+    }
+  }
+
+  // 2. Joints cross-reference (Activity + Element)
+  const jAct = $("tk-joint-act")?.value || "";
+  const jElem = $("tk-joint-elem")?.value || "";
+  const match = hired.find((h) => h.activity_name.toLowerCase() === jAct.toLowerCase() && h.structural_element.toLowerCase() === jElem.toLowerCase())
+    || hired.find((h) => h.activity_name.toLowerCase() === jAct.toLowerCase());
+  if ($("tk-joint-xref")) {
+    if (match) {
+      const rem = Number((match.hired_qty - match.executed_qty).toFixed(2));
+      const pct = match.hired_qty > 0 ? Math.min(100, Math.round((match.executed_qty / match.hired_qty) * 100)) : 0;
+      $("tk-joint-xref").innerHTML = `<strong>${escapeHtml(match.activity_name)} (${escapeHtml(match.structural_element)}):</strong> Executado <strong>${match.executed_qty}</strong> / ${match.hired_qty} ${escapeHtml(match.unit)} (${pct}%) • <strong style="color:${rem < 0 ? "#dc2626" : "#15803d"};">${rem < 0 ? `Excesso ${Math.abs(rem)}` : `Por executar: ${rem}`} ${escapeHtml(match.unit)}</strong>`;
+    } else {
+      $("tk-joint-xref").innerHTML = `Sem linha contratada específica para <strong>${escapeHtml(jAct)} (${escapeHtml(jElem)})</strong> — será registado como execução em obra.`;
+    }
+  }
+}
+
+function renderTkTruckQueue() {
+  const box = $("tk-truck-queue");
+  const obra = getSelectedTankingObra();
+  if (!box || !obra) return;
+
+  const list = tkTrucks.filter((t) => t.obraId === obra.id);
+  // Sort priority for 7+ concurrent trucks: ready (0) -> mixing by soonest remaining (1) -> waiting (2) -> done (3)
+  const rank = { ready: 0, mixing: 1, waiting: 2, done: 3 };
+  const sorted = [...list].sort((a, b) => {
+    const r = (rank[a.state] ?? 9) - (rank[b.state] ?? 9);
+    if (r !== 0) return r;
+    if (a.state === "mixing") return (a.mixStartStamp || 0) - (b.mixStartStamp || 0);
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+
+  const sessionM3 = list.filter((t) => t.state === "done").reduce((s, t) => s + Number(t.vol || 0), 0);
+  const mixingCnt = list.filter((t) => t.state === "mixing").length;
+  const readyCnt = list.filter((t) => t.state === "ready").length;
+  if ($("tk-session-m3")) $("tk-session-m3").textContent = `${sessionM3.toFixed(1)} m³`;
+  if ($("tk-mixing-count")) $("tk-mixing-count").textContent = String(mixingCnt);
+  if ($("tk-ready-count")) $("tk-ready-count").textContent = String(readyCnt);
+
+  if (!sorted.length) {
+    box.innerHTML = `<p class="muted" style="text-align:center;padding:18px 8px;">Nenhum camião na fila desta obra. Insira a matrícula e m³ acima e clique em <strong>+ Camião</strong>.</p>`;
+    return;
+  }
+
+  box.innerHTML = sorted.map((t) => {
+    let btnTxt = "▶ INICIAR 12m";
+    if (t.state === "mixing") {
+      const rem = Math.max(0, TK_MIX_SECONDS - Math.floor((Date.now() - (t.mixStartStamp || Date.now())) / 1000));
+      const m = String(Math.floor(rem / 60)).padStart(2, "0");
+      const s = String(rem % 60).padStart(2, "0");
+      btnTxt = `⏱ ${m}:${s}`;
+    } else if (t.state === "ready") {
+      btnTxt = "✅ PRONTO";
+    } else if (t.state === "done") {
+      btnTxt = t.synced ? "✓ GRAVADO" : "DESCARGA";
+    }
+
+    return `<div class="tk-truck-row state-${t.state}" data-trk-open="${escapeHtml(t.id)}">
+      <div class="tk-truck-info">
+        <div class="tk-truck-plate">🚛 ${escapeHtml(t.plate)} • ${Number(t.vol || 0)} m³${t.hasGuidePhoto ? " 📸" : ""}</div>
+        <div class="tk-truck-meta">${escapeHtml(t.element || "Betonagem")}${t.concreteType ? ` • ${escapeHtml(t.concreteType)}` : ""}${t.additiveTime ? ` • Adit: ${escapeHtml(t.additiveTime)}` : ""}</div>
+      </div>
+      <button type="button" id="tk-tmr-${escapeHtml(t.id)}" class="tk-timer-btn" data-trk-step="${escapeHtml(t.id)}">${btnTxt}</button>
+    </div>`;
+  }).join("");
+}
+
+function startTkTimerLoop() {
+  if (tkTimerInterval) return;
+  tkTimerInterval = setInterval(() => {
+    let transitioned = false;
+    const newlyReady = [];
+    const now = Date.now();
+    for (const t of tkTrucks) {
+      if (t.state !== "mixing") continue;
+      const elapsed = Math.floor((now - (t.mixStartStamp || now)) / 1000);
+      const rem = TK_MIX_SECONDS - elapsed;
+      if (rem <= 0) {
+        t.state = "ready";
+        t.mixFinishedAt = new Date().toISOString();
+        transitioned = true;
+        newlyReady.push(t);
+        tkPlayReadyBeep();
+      } else {
+        const btn = document.getElementById(`tk-tmr-${t.id}`);
+        if (btn) {
+          const m = String(Math.floor(rem / 60)).padStart(2, "0");
+          const s = String(rem % 60).padStart(2, "0");
+          btn.textContent = `⏱ ${m}:${s}`;
+        }
+      }
+    }
+    if (transitioned) {
+      saveTkTrucks();
+      renderTkTruckQueue();
+      for (const t of newlyReady) {
+        syncTruckToOutbox(t);
+      }
+    }
+  }, 1000);
+}
+
+let tkPendingPhotoBase64 = null;
+let tkGuideCamStream = null;
+
+function stopTruckGuideCamera() {
+  if (tkGuideCamStream) {
+    try { tkGuideCamStream.getTracks().forEach((tr) => tr.stop()); } catch (_) {}
+    tkGuideCamStream = null;
+  }
+  const vid = $("trk-cam-video");
+  if (vid) {
+    try { vid.pause(); } catch (_) {}
+    vid.srcObject = null;
+  }
+  const box = $("trk-cam-box");
+  if (box) box.hidden = true;
+}
+
+async function startTruckGuideCamera() {
+  const box = $("trk-cam-box");
+  const vid = $("trk-cam-video");
+  const statusEl = $("trk-photo-status");
+  if (!box || !vid) return;
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (statusEl) statusEl.textContent = "ℹ️ Câmara rápida indisponível — a abrir seleção de ficheiro...";
+    $("trk-photo")?.click();
+    return;
+  }
+
+  stopTruckGuideCamera();
+  if (statusEl) statusEl.textContent = "⏳ A iniciar câmara traseira...";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1280, max: 1600 },
+        height: { ideal: 960, max: 1200 }
+      },
+      audio: false
+    });
+    tkGuideCamStream = stream;
+    vid.srcObject = stream;
+    box.hidden = false;
+    await vid.play();
+    if (statusEl) statusEl.textContent = "Aponte à guia de betão e prima 📷 Capturar Guia.";
+  } catch (_) {
+    stopTruckGuideCamera();
+    if (statusEl) statusEl.textContent = "⚠️ Não foi possível abrir a câmara rápida. Use 📁 Galeria.";
+  }
+}
+
+function captureTruckGuidePhoto() {
+  const vid = $("trk-cam-video");
+  const preview = $("trk-photo-preview");
+  const statusEl = $("trk-photo-status");
+  if (!vid || !tkGuideCamStream || !vid.videoWidth) return;
+
+  const maxDim = 1024;
+  let w = vid.videoWidth;
+  let h = vid.videoHeight;
+  if (w > maxDim || h > maxDim) {
+    if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+    else { w = Math.round((w * maxDim) / h); h = maxDim; }
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(vid, 0, 0, w, h);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+  canvas.width = 0;
+  canvas.height = 0;
+
+  stopTruckGuideCamera();
+  tkPendingPhotoBase64 = dataUrl;
+  if (preview) { preview.src = dataUrl; preview.hidden = false; }
+  if (statusEl) statusEl.textContent = `📸 Guia capturada (${Math.round((dataUrl.length * 0.75) / 1024)} KB) — pronta para guardar.`;
+}
+
+async function readAndCompressTruckPhoto(file) {
+  if (!file) return null;
+  try {
+    return await compressImageFile(file, 1024, 0.72);
+  } catch (_) {
+    // Low-memory retry at smaller resolution; never fall back to raw uncompressed multi-MB Base64
+    try {
+      return await compressImageFile(file, 720, 0.62);
+    } catch (__) {
+      return null;
+    }
+  }
+}
+
+async function syncTruckToOutbox(t, guidePhotoBase64 = null) {
+  const wasSynced = Boolean(t.synced);
+  const prevVol = Number(t.syncedVol || 0);
+  const nextVol = Number(t.vol || 0);
+  if (!t.pourClientId) {
+    t.pourClientId = generateUUID();
+  }
+  const photoData = guidePhotoBase64 || t.guidePhotoBase64 || null;
+  const payload = {
+    nome: state.session?.user?.nome || "",
+    pour_client_id: t.pourClientId,
+    obra_id: t.obraId,
+    visit_id: t.visitId || null,
+    structural_element: t.element || "Betonagem",
+    truck_plate: t.plate,
+    volume_m3: nextVol,
+    concrete_type: t.concreteType || null,
+    additive_used: t.additiveUsed || null,
+    additive_time: t.additiveTime || null,
+    departure_time: t.departureTime || null,
+    arrival_time: t.arrivalTime || null,
+    discharge_start_time: t.dischargeStart || null,
+    discharge_end_time: t.dischargeEnd || null,
+    discharge_type: t.dischargeType || null,
+    temperature_c: t.temp || null,
+    slump_cm: t.slump || null,
+    specimens_count: t.specimens || null,
+    samples_notes: t.samplesNotes || null,
+    mixing_started_at: t.mixStartStamp ? new Date(t.mixStartStamp).toISOString() : null,
+    mixing_finished_at: t.mixFinishedAt || null,
+    guide_photo_base64: photoData
+  };
+  await enqueueOutboxEvent("CONCRETE_POUR_LOG", payload);
+  t.synced = true;
+  t.syncedVol = nextVol;
+  if (photoData) t.hasGuidePhoto = true;
+  delete t.guidePhotoBase64; // Never store large base64 strings in localStorage
+  saveTkTrucks();
+
+  // Optimistic update of local hired cross-reference (only increment once per truck; apply delta on edits)
+  const deltaVol = wasSynced ? Number((nextVol - prevVol).toFixed(2)) : nextVol;
+  const obra = (state.bootstrap?.tankingObras || []).find((o) => o.id === t.obraId);
+  if (obra && (!wasSynced || deltaVol !== 0)) {
+    obra.totalPouredM3 = Number(((obra.totalPouredM3 || 0) + deltaVol).toFixed(2));
+    if (!wasSynced) obra.trucksCount = (obra.trucksCount || 0) + 1;
+    const m = (obra.hiredItems || []).find((x) => /aditivo|beton/i.test(x.activity_name) && x.structural_element.toLowerCase() === String(t.element || "").toLowerCase())
+      || (obra.hiredItems || []).find((x) => /aditivo|beton/i.test(x.activity_name));
+    if (m) m.executed_qty = Number((m.executed_qty + deltaVol).toFixed(2));
+  }
+  renderTankingXrefs();
+  renderTkTruckQueue();
+  await updateStatusBanner();
+  if (navigator.onLine) triggerSync();
+}
+
+function openTruckPassportDialog(truckId) {
+  const t = tkTrucks.find((x) => x.id === truckId);
+  const dlg = $("dlg-truck-passport");
+  if (!t || !dlg) return;
+  $("trk-dlg-title").textContent = `🚛 Camião ${t.plate} (${t.vol} m³)`;
+  $("trk-id").value = t.id;
+  $("trk-plate").value = t.plate || "";
+  $("trk-vol").value = t.vol || "";
+  $("trk-concrete").value = t.concreteType || "";
+  $("trk-additive").value = t.additiveUsed || "";
+  $("trk-dep").value = t.departureTime || "";
+  $("trk-arr").value = t.arrivalTime || "";
+  $("trk-add-time").value = t.additiveTime || "";
+  $("trk-disc-type").value = t.dischargeType || "";
+  $("trk-disc-start").value = t.dischargeStart || "";
+  $("trk-disc-end").value = t.dischargeEnd || "";
+  $("trk-temp").value = t.temp || "";
+  $("trk-slump").value = t.slump || "";
+  $("trk-spec").value = t.specimens || "";
+  $("trk-samples").value = t.samplesNotes || "";
+  stopTruckGuideCamera();
+  tkPendingPhotoBase64 = null;
+  if ($("trk-photo")) $("trk-photo").value = "";
+  if ($("trk-photo-preview")) {
+    $("trk-photo-preview").hidden = true;
+    $("trk-photo-preview").removeAttribute("src");
+  }
+  if ($("trk-photo-status")) {
+    $("trk-photo-status").textContent = t.hasGuidePhoto
+      ? "✅ Foto da guia já guardada. Selecione nova foto apenas para substituir."
+      : "";
+  }
+  dlg.showModal();
+}
+
+function bindTankingFieldEvents() {
+  const setMode = (mode) => {
+    tkActiveMode = mode;
+    $("tk-mode-casting")?.setAttribute("aria-pressed", String(mode === "casting"));
+    $("tk-mode-joints")?.setAttribute("aria-pressed", String(mode === "joints"));
+    $("tk-mode-cost")?.setAttribute("aria-pressed", String(mode === "cost"));
+    if ($("tk-panel-casting")) $("tk-panel-casting").hidden = mode !== "casting";
+    if ($("tk-panel-joints")) $("tk-panel-joints").hidden = mode !== "joints";
+    if ($("tk-panel-cost")) $("tk-panel-cost").hidden = mode !== "cost";
+  };
+
+  $("tk-mode-casting")?.addEventListener("click", () => setMode("casting"));
+  $("tk-mode-joints")?.addEventListener("click", () => setMode("joints"));
+  $("tk-mode-cost")?.addEventListener("click", () => setMode("cost"));
+
+  $("tk-obra-select")?.addEventListener("change", populateTankingObraDetails);
+  $("tk-cast-element")?.addEventListener("change", renderTankingXrefs);
+  $("tk-joint-act")?.addEventListener("change", renderTankingXrefs);
+  $("tk-joint-elem")?.addEventListener("change", renderTankingXrefs);
+
+  // Add new truck to concurrent queue
+  $("btn-tk-add-truck")?.addEventListener("click", async () => {
+    const obra = getSelectedTankingObra();
+    if (!obra) return;
+    const plate = ($("tk-new-plate")?.value || "").trim().toUpperCase();
+    const vol = Number($("tk-new-vol")?.value || 0);
+    if (!plate || !(vol > 0)) {
+      await pwaNotice("Indique a matrícula e o volume (m³) do camião.", false, "Dados em Falta");
+      return;
+    }
+    const newTruck = {
+      id: `TRK-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      pourClientId: generateUUID(),
+      obraId: obra.id,
+      visitId: $("tk-visit-select")?.value || null,
+      element: $("tk-cast-element")?.value || "Fundações",
+      plate,
+      vol,
+      state: "waiting",
+      mixStartStamp: null,
+      mixFinishedAt: null,
+      arrivalTime: tkNowTimeHHMM(),
+      createdAt: Date.now(),
+      synced: false
+    };
+    tkTrucks.push(newTruck);
+    saveTkTrucks();
+    $("tk-new-plate").value = "";
+    $("tk-new-vol").value = "";
+    renderTkTruckQueue();
+    await syncTruckToOutbox(newTruck);
+  });
+
+  // Truck queue tap handlers (timer button vs passport modal)
+  $("tk-truck-queue")?.addEventListener("click", async (e) => {
+    const stepBtn = e.target.closest("[data-trk-step]");
+    if (stepBtn) {
+      e.stopPropagation();
+      const t = tkTrucks.find((x) => x.id === stepBtn.dataset.trkStep);
+      if (!t) return;
+      if (t.state === "waiting") {
+        t.state = "mixing";
+        t.mixStartStamp = Date.now();
+        t.additiveTime = t.additiveTime || tkNowTimeHHMM();
+        saveTkTrucks();
+        await syncTruckToOutbox(t);
+      } else if (t.state === "ready") {
+        t.state = "done";
+        t.dischargeStart = t.dischargeStart || tkNowTimeHHMM();
+        saveTkTrucks();
+        await syncTruckToOutbox(t);
+      } else if (t.state === "mixing") {
+        // Allow tapping a mixing truck's button to open its passport without accidentally stopping the timer
+        openTruckPassportDialog(t.id);
+      } else {
+        openTruckPassportDialog(t.id);
+      }
+      return;
+    }
+    const row = e.target.closest("[data-trk-open]");
+    if (row) openTruckPassportDialog(row.dataset.trkOpen);
+  });
+
+  // Native <dialog> returnValue reset per modern-web-guidance + always release rear camera
+  $("dlg-truck-passport")?.addEventListener("close", (e) => {
+    e.currentTarget.returnValue = "";
+    stopTruckGuideCamera();
+  });
+
+  $("btn-trk-cam-open")?.addEventListener("click", startTruckGuideCamera);
+  $("btn-trk-cam-cancel")?.addEventListener("click", () => {
+    stopTruckGuideCamera();
+    if ($("trk-photo-status")) $("trk-photo-status").textContent = "";
+  });
+  $("btn-trk-cam-snap")?.addEventListener("click", captureTruckGuidePhoto);
+
+  $("btn-trk-delete")?.addEventListener("click", async () => {
+    const id = $("trk-id").value;
+    if (!id || !(await pwaNotice("Remover este camião da fila?", true, "Remover Camião"))) return;
+    tkTrucks = tkTrucks.filter((x) => x.id !== id);
+    saveTkTrucks();
+    renderTkTruckQueue();
+    $("dlg-truck-passport").close();
+  });
+
+  $("trk-photo")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    const preview = $("trk-photo-preview");
+    const statusEl = $("trk-photo-status");
+    if (!file) {
+      tkPendingPhotoBase64 = null;
+      if (preview) { preview.hidden = true; preview.removeAttribute("src"); }
+      if (statusEl) statusEl.textContent = "";
+      return;
+    }
+    if (statusEl) statusEl.textContent = "⏳ A otimizar foto da guia...";
+    stopTruckGuideCamera();
+    const compressed = await readAndCompressTruckPhoto(file);
+    if ($("trk-photo")) $("trk-photo").value = ""; // Release native File handle immediately
+    tkPendingPhotoBase64 = compressed;
+    if (compressed) {
+      if (preview) { preview.src = compressed; preview.hidden = false; }
+      if (statusEl) statusEl.textContent = `📸 Foto da guia pronta (${Math.round((compressed.length * 0.75) / 1024)} KB).`;
+    } else {
+      if (preview) { preview.hidden = true; preview.removeAttribute("src"); }
+      if (statusEl) statusEl.textContent = "⚠️ Memória insuficiente para esta foto. Use 📸 Câmara Rápida.";
+    }
+  });
+
+  $("btn-trk-save-sync")?.addEventListener("click", async () => {
+    const btn = $("btn-trk-save-sync");
+    const id = $("trk-id").value;
+    const t = tkTrucks.find((x) => x.id === id);
+    if (!t) return;
+    const origBtnText = btn?.textContent || "💾 Guardar & Sincronizar";
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ A guardar..."; }
+    try {
+      t.plate = $("trk-plate").value.trim().toUpperCase() || t.plate;
+      t.vol = Number($("trk-vol").value || t.vol);
+      t.concreteType = $("trk-concrete").value.trim();
+      t.additiveUsed = $("trk-additive").value.trim();
+      t.departureTime = $("trk-dep").value;
+      t.arrivalTime = $("trk-arr").value;
+      t.additiveTime = $("trk-add-time").value;
+      t.dischargeType = $("trk-disc-type").value;
+      t.dischargeStart = $("trk-disc-start").value;
+      t.dischargeEnd = $("trk-disc-end").value;
+      t.temp = $("trk-temp").value;
+      t.slump = $("trk-slump").value;
+      t.specimens = $("trk-spec").value;
+      t.samplesNotes = $("trk-samples").value.trim();
+
+      let guidePhotoBase64 = tkPendingPhotoBase64;
+      const photoFile = $("trk-photo")?.files?.[0];
+      if (!guidePhotoBase64 && photoFile) {
+        guidePhotoBase64 = await readAndCompressTruckPhoto(photoFile);
+      }
+
+      if (t.state === "ready" || t.dischargeEnd) t.state = "done";
+      if (guidePhotoBase64) t.hasGuidePhoto = true;
+      saveTkTrucks();
+      await syncTruckToOutbox(t, guidePhotoBase64);
+      tkPendingPhotoBase64 = null;
+      $("dlg-truck-passport").close();
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = origBtnText; }
+    }
+  });
+
+  // Panel B: Joints / Activity Logging
+  $("tk-joints-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const obra = getSelectedTankingObra();
+    if (!obra) return;
+    const act = $("tk-joint-act").value;
+    const elem = $("tk-joint-elem").value;
+    const qty = Number($("tk-joint-qty").value || 0);
+    const notes = $("tk-joint-notes").value.trim();
+    if (!act || !(qty > 0)) { await pwaNotice("Indique a atividade e uma quantidade superior a 0.", false, "Dados em Falta"); return; }
+
+    await enqueueOutboxEvent("TANKING_ACTIVITY_LOG", {
+      nome: state.session?.user?.nome || "",
+      obra_id: obra.id,
+      visit_id: $("tk-visit-select")?.value || null,
+      activity_name: act,
+      structural_element: elem,
+      qty_produced: qty,
+      notes
+    });
+
+    // Optimistic update of local hired cross-reference
+    const m = (obra.hiredItems || []).find((x) => x.activity_name.toLowerCase() === act.toLowerCase() && x.structural_element.toLowerCase() === elem.toLowerCase())
+      || (obra.hiredItems || []).find((x) => x.activity_name.toLowerCase() === act.toLowerCase());
+    if (m) m.executed_qty = Number((m.executed_qty + qty).toFixed(2));
+
+    $("tk-joint-qty").value = "";
+    $("tk-joint-notes").value = "";
+    renderTankingXrefs();
+    const fb = $("tk-joint-feedback");
+    if (fb) { fb.textContent = `✓ Registado: ${qty} em ${act} (${elem})!`; fb.hidden = false; setTimeout(() => { fb.hidden = true; }, 4000); }
+    await updateStatusBanner();
+    if (navigator.onLine) triggerSync();
+  });
+
+  // Panel C: Visit Cost Logging
+  $("tk-cost-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const obra = getSelectedTankingObra();
+    if (!obra) return;
+    const cat = $("tk-cost-cat").value;
+    const amt = Number($("tk-cost-amt").value || 0);
+    const notes = $("tk-cost-notes").value.trim();
+    if (!(amt >= 0)) { await pwaNotice("Indique o valor do custo.", false, "Dados em Falta"); return; }
+
+    await enqueueOutboxEvent("TANKING_VISIT_COST", {
+      nome: state.session?.user?.nome || "",
+      obra_id: obra.id,
+      visit_id: $("tk-visit-select")?.value || null,
+      cost_category: cat,
+      actual_amount: amt,
+      notes: `${cat}${notes ? ` — ${notes}` : ""}`
+    });
+
+    $("tk-cost-amt").value = "";
+    $("tk-cost-notes").value = "";
+    const fb = $("tk-cost-feedback");
+    if (fb) { fb.textContent = `✓ Custo (${amt.toFixed(2)} € — ${cat}) guardado!`; fb.hidden = false; setTimeout(() => { fb.hidden = true; }, 4000); }
+    await updateStatusBanner();
+    if (navigator.onLine) triggerSync();
+  });
+}
+
+// ============================================================================
+// ON-SITE GUIA DE TRANSPORTE SIGNATURE CAPTURE (WHEN TRANSPORTED BY TEAM)
+// ============================================================================
+let pwaGtSignState = { drawing: false, hasInk: false };
+
+function renderPendingGuidesCard() {
+  const card = $("pwa-guides-card");
+  const listEl = $("pwa-guides-list");
+  if (!card || !listEl) return;
+  const guides = state.bootstrap?.pendingGuides || [];
+  if (!guides.length) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  listEl.innerHTML = guides.map((g, idx) => {
+    const itemSummary = (g.items || []).map((it) => `${it.qty} ${it.unit} ${it.name}`).join(" • ");
+    return `<div class="item-card" style="margin-bottom:8px;">
+      <div class="item-card-head">
+        <div>
+          <h3 class="item-title">🚚 ${escapeHtml(g.guideCode)} — ${escapeHtml(g.projectName)}</h3>
+          <p class="item-meta">${escapeHtml(g.obraCode || "")}${g.driver ? ` • Transp: ${escapeHtml(g.driver)}` : ""}</p>
+          ${itemSummary ? `<p class="item-meta" style="color:#334155;">${escapeHtml(itemSummary)}</p>` : ""}
+        </div>
+      </div>
+      <button type="button" class="btn btn-success" data-pwa-sign-gt="${idx}">✍️ Recolher Assinatura de Receção</button>
+    </div>`;
+  }).join("");
+}
+
+function initPwaGtSignPad() {
+  const cv = $("pwa-gt-canvas");
+  if (!cv || cv.dataset.bound) return;
+  cv.dataset.bound = "1";
+  const ctx = cv.getContext("2d");
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  const pos = (ev) => {
+    const r = cv.getBoundingClientRect();
+    return { x: ((ev.clientX - r.left) / r.width) * cv.width, y: ((ev.clientY - r.top) / r.height) * cv.height };
+  };
+  cv.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();
+    cv.setPointerCapture(ev.pointerId);
+    pwaGtSignState.drawing = true;
+    pwaGtSignState.hasInk = true;
+    const p = pos(ev);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+  });
+  cv.addEventListener("pointermove", (ev) => {
+    if (!pwaGtSignState.drawing) return;
+    const p = pos(ev);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  });
+  const stop = () => { pwaGtSignState.drawing = false; };
+  cv.addEventListener("pointerup", stop);
+  cv.addEventListener("pointercancel", stop);
+
+  $("btn-pwa-gt-clear")?.addEventListener("click", () => {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    pwaGtSignState.hasInk = false;
+  });
+  $("dlg-pwa-gt-sign")?.addEventListener("close", (e) => { e.currentTarget.returnValue = ""; });
+
+  $("pwa-guides-list")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-pwa-sign-gt]");
+    if (!btn) return;
+    const g = (state.bootstrap?.pendingGuides || [])[Number(btn.dataset.pwaSignGt)];
+    if (!g) return;
+    $("pwa-gt-id").value = g.id;
+    $("pwa-gt-obra-id").value = g.obraId || "";
+    $("pwa-gt-sign-title").textContent = `✍️ Receção — ${g.guideCode}`;
+    $("pwa-gt-summary").innerHTML = `<strong>${escapeHtml(g.projectName)}</strong> (${escapeHtml(g.obraCode || "")})<br>${(g.items || []).map((it) => `• ${it.qty} ${escapeHtml(it.unit)} ${escapeHtml(it.name)}`).join("<br>")}`;
+    $("pwa-gt-name").value = "";
+    $("pwa-gt-role").value = "";
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    pwaGtSignState = { drawing: false, hasInk: false };
+    $("dlg-pwa-gt-sign").showModal();
+  });
+
+  $("btn-pwa-gt-submit")?.addEventListener("click", async () => {
+    const guideId = $("pwa-gt-id").value;
+    const obraId = $("pwa-gt-obra-id").value;
+    const name = ($("pwa-gt-name").value || "").trim();
+    const role = ($("pwa-gt-role").value || "").trim();
+    if (!name) { await pwaNotice("Indique o nome de quem recebe os materiais.", false, "Dados em Falta"); return; }
+    if (!pwaGtSignState.hasInk) { await pwaNotice("Por favor, recolha a assinatura no ecrã antes de confirmar.", false, "Assinatura Necessária"); return; }
+
+    const sigDataUrl = cv.toDataURL("image/png");
+    await enqueueOutboxEvent("GUIDE_DELIVERY_SIGN", {
+      nome: state.session?.user?.nome || "",
+      guide_id: guideId,
+      obra_id: obraId || null,
+      receiver_name: name,
+      receiver_role: role || null,
+      signature_base64: sigDataUrl
+    });
+
+    // Remove optimistically from pending list
+    if (state.bootstrap?.pendingGuides) {
+      state.bootstrap.pendingGuides = state.bootstrap.pendingGuides.filter((x) => x.id !== guideId);
+    }
+    renderPendingGuidesCard();
+    $("dlg-pwa-gt-sign").close();
+    await updateStatusBanner();
+    if (navigator.onLine) triggerSync();
+    await pwaNotice(`✓ Receção da Guia assinada por ${name}!\nA obra avança para Em Execução e o Financeiro foi notificado.`, false, "Entrega Confirmada");
+  });
+}
+
+function pwaNotice(msg, isConfirm = false, title = "Aviso") {
+  return new Promise((resolve) => {
+    const dlg = $("dlg-pwa-notice");
+    if (!dlg) { resolve(true); return; }
+    $("pwa-notice-title").textContent = title;
+    $("pwa-notice-msg").textContent = String(msg || "");
+    $("pwa-notice-cancel").hidden = !isConfirm;
+    $("pwa-notice-ok").textContent = isConfirm ? "Confirmar" : "OK";
+    const done = (v) => {
+      $("pwa-notice-ok").onclick = null;
+      $("pwa-notice-cancel").onclick = null;
+      dlg.onclose = null;
+      dlg.returnValue = "";
+      if (dlg.open) dlg.close();
+      resolve(v);
+    };
+    $("pwa-notice-ok").onclick = () => done(true);
+    $("pwa-notice-cancel").onclick = () => done(false);
+    dlg.onclose = () => done(false);
+    dlg.showModal();
+  });
 }
 
 init();

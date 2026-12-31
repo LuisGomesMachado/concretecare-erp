@@ -76,12 +76,13 @@ export const SyncAdapter = {
     });
   },
 
-  async pushEvent(event) {
+  async pushEvent(event, userName = "") {
     return apiPost({
       action: "field_push",
       event_id: event.event_id,
       type: event.type,
       recorded_at: event.recorded_at,
+      userName: userName || event.payload?.nome || event.payload?.colab || "",
       payload: event.payload
     });
   }
@@ -93,7 +94,7 @@ let syncInFlight = false;
  * Drains the IndexedDB outbox strictly FIFO (one event at a time)
  * so dependent events (Entrada -> Saída, TASK_START -> TASK_FINISH) stay in order.
  */
-export async function syncOutbox(onProgress) {
+export async function syncOutbox(onProgress, userName = "") {
   if (syncInFlight || !navigator.onLine) {
     return { skipped: true, syncedCount: 0, failedCount: 0 };
   }
@@ -114,12 +115,22 @@ export async function syncOutbox(onProgress) {
       if (onProgress) onProgress();
 
       try {
-        const res = await SyncAdapter.pushEvent(evt);
+        const res = await SyncAdapter.pushEvent(evt, userName);
         if (res && res.ok) {
           evt.status = "synced";
           evt.lastError = "";
           evt.syncedAt = new Date().toISOString();
           evt.serverResult = res.result || {};
+          // Free IndexedDB & RAM by stripping large base64 images once synced
+          if (evt.payload && typeof evt.payload === "object") {
+            for (const k of [
+              "guide_photo_base64", "fotoBase64", "fotoAntes", "fotoDepois",
+              "signature_base64", "fotoPerfilBase64", "fotoDocFrenteBase64",
+              "fotoDocVersoBase64", "docArFicheiroBase64", "docEmFicheiroBase64"
+            ]) {
+              if (evt.payload[k]) evt.payload[k] = "[synced]";
+            }
+          }
           await updateOutboxEvent(evt);
           syncedCount++;
         } else {

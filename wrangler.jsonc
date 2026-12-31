@@ -2,6 +2,9 @@
   "name": "concretecare-terreno",
   "main": "field-pwa/worker.js",
   "compatibility_date": "2026-12-01",
+  "vars": {
+    "USE_SUPABASE": "true"
+  },
   "assets": {
     "directory": "./field-pwa",
     "binding": "ASSETS"

@@ -6,12 +6,67 @@ const esc = (s) => String(s ?? "")
 const fmtEur = (v) => new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR" }).format(Number(v || 0));
 
 export function initSprint3Modules(supabase, coreState) {
-  // 1. AUTO DE MEDIÇÃO (+ PRINTABLE PDF)
-  $("btn-new-auto")?.addEventListener("click", () => {
+  // 1. AUTO DE MEDIÇÃO (+ PRINTABLE PDF + TANKING PRO-RATA VISITS)
+  async function loadAutoTankingPreview(obraId) {
+    const box = $("am-tanking-preview");
+    if (!box || !obraId) return;
+    const [vRes, pRes, cRes] = await Promise.all([
+      supabase.from("tanking_visits").select("id,visit_type,status,scheduled_start,predicted_element,is_offered,billable_unit_price,auto_id").eq("obra_id", obraId).neq("status", "cancelado").order("scheduled_start"),
+      supabase.from("concrete_pours").select("volume_m3").eq("obra_id", obraId),
+      supabase.from("obra_indirect_costs").select("visit_id,actual_amount").eq("obra_id", obraId).not("visit_id", "is", null)
+    ]);
+    const visits = vRes.data || [];
+    const pours = pRes.data || [];
+    const costs = cRes.data || [];
+    if (!visits.length && !pours.length) {
+      box.hidden = true;
+      box.innerHTML = "";
+      return;
+    }
+
+    const totalM3 = pours.reduce((s, p) => s + Number(p.volume_m3 || 0), 0);
+    const unbilledBillable = visits.filter((v) => !v.is_offered && !v.auto_id);
+    const offeredVisits = visits.filter((v) => v.is_offered);
+    const offeredCostTotal = costs
+      .filter((c) => offeredVisits.some((v) => v.id === c.visit_id))
+      .reduce((s, c) => s + Number(c.actual_amount || 0), 0);
+    const totalVisitBillable = unbilledBillable.reduce((s, v) => s + Number(v.billable_unit_price || 0), 0);
+
+    box.hidden = false;
+    box.innerHTML = `
+      <div style="font-weight:700;color:#0056b3;margin-bottom:6px;">💧 Resumo Tanking &amp; Assistência Técnica (Pro-Rata)</div>
+      <div style="margin-bottom:6px;">Betonado em obra: <strong>${totalM3.toFixed(1)} m³</strong> (${pours.length} camiões)</div>
+      ${unbilledBillable.length ? `
+        <div style="margin-bottom:6px;">
+          <div style="font-weight:600;margin-bottom:4px;">Visitas faturáveis pendentes de Auto (${unbilledBillable.length}):</div>
+          ${unbilledBillable.map((v) => `
+            <label style="display:flex;align-items:center;gap:6px;margin:2px 0;font-weight:400;cursor:pointer;">
+              <input type="checkbox" class="am-tk-visit-cb" value="${v.id}" data-price="${Number(v.billable_unit_price || 0)}" checked>
+              <span>${new Date(v.scheduled_start).toLocaleDateString("pt-PT")} — ${esc(v.visit_type)} ${v.predicted_element ? `(${esc(v.predicted_element)})` : ""} — <strong>${fmtEur(v.billable_unit_price)}</strong></span>
+            </label>
+          `).join("")}
+          <button type="button" id="btn-am-apply-visits" class="btn-secondary" style="margin-top:6px;font-size:11.5px;padding:4px 10px;">+ Somar Visitas Selecionadas (${fmtEur(totalVisitBillable)})</button>
+        </div>
+      ` : `<div class="muted">Sem visitas pro-rata pendentes de faturar.</div>`}
+      ${offeredVisits.length ? `<div style="margin-top:6px;color:#92400e;background:#fef3c7;padding:5px 8px;border-radius:6px;">🎁 <strong>${offeredVisits.length} visita(s) oferecida(s)</strong> (omitidas do Auto; custos internos rastreados: <strong>${fmtEur(offeredCostTotal)}</strong>).</div>` : ""}
+    `;
+
+    $("btn-am-apply-visits")?.addEventListener("click", () => {
+      const sum = Array.from(document.querySelectorAll(".am-tk-visit-cb:checked"))
+        .reduce((s, cb) => s + Number(cb.dataset.price || 0), 0);
+      const cur = Number($("am-val").value || 0);
+      $("am-val").value = (cur + sum).toFixed(2);
+    });
+  }
+
+  $("btn-new-auto")?.addEventListener("click", async () => {
     $("form-auto-medicao").reset();
     $("am-obra").innerHTML = (coreState.obras || []).map((o) => `<option value="${o.id}">${esc(o.obra_code)} — ${esc(o.project_name)}</option>`).join("");
     $("dlg-auto-medicao").showModal();
+    if ($("am-obra").value) await loadAutoTankingPreview($("am-obra").value);
   });
+
+  $("am-obra")?.addEventListener("change", () => loadAutoTankingPreview($("am-obra").value));
 
   $("form-auto-medicao")?.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -23,7 +78,7 @@ export function initSprint3Modules(supabase, coreState) {
     const net = Math.max(0, Number((val - ded).toFixed(2)));
     const code = `AUTO-${String(obra?.obra_code || "OB").replace(/^OBRA-|^OBR-/i, "")}-${String(num).padStart(2, "0")}`;
 
-    const { error } = await supabase.from("measurement_autos").insert({
+    const { data: autoRow, error } = await supabase.from("measurement_autos").insert({
       auto_code: code,
       obra_id: obraId,
       auto_number: num,
@@ -32,8 +87,14 @@ export function initSprint3Modules(supabase, coreState) {
       net_value: net,
       notes: $("am-notes").value.trim() || null,
       created_by_id: coreState.employee?.id || null
-    });
+    }).select("id").single();
     if (error) { alert("Erro ao registar Auto: " + error.message); return; }
+
+    // Mark selected pro-rata billable Tanking visits as billed in this Auto
+    const checkedVisitIds = Array.from(document.querySelectorAll(".am-tk-visit-cb:checked")).map((cb) => cb.value);
+    if (checkedVisitIds.length && autoRow?.id) {
+      await supabase.from("tanking_visits").update({ auto_id: autoRow.id }).in("id", checkedVisitIds);
+    }
 
     await supabase.from("obras").update({ status: "autos_e_entregas" }).eq("id", obraId);
 

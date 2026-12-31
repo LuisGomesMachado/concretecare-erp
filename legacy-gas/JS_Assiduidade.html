@@ -148,10 +148,10 @@ function openSelfieScannerIn(nome, pin, cat, obra) {
     document.getElementById("loader-text").innerText = "A carregar câmara e Inteligência Artificial...";
 
     Promise.all([
-        loadScript("https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js")
+        loadScript("https:\x2f\x2fcdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js")
     ]).then(() => {
         document.getElementById("loader-text").innerText = "A carregar modelos faciais...";
-        const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
+        const MODEL_URL = 'https:\x2f\x2fjustadudewhohacks.github.io/face-api.js/models';
         return faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
     }).then(() => {
         document.getElementById("loader").style.display = "none";
@@ -209,7 +209,7 @@ function initCameraUI(nome, pin, cat, obra) {
         const detection = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions());
         
         if (!detection) {
-            let errBeep = new Audio('https://www.soundjay.com/buttons/sounds/button-10.mp3');
+            let errBeep = new Audio('https:\x2f\x2fwww.soundjay.com/buttons/sounds/button-10.mp3');
             errBeep.play().catch(e => console.log("Som bloqueado"));
             
             alert("⚠️ ROSTO NÃO DETETADO!\nPor favor, olhe diretamente para a câmara e certifique-se que há boa iluminação.");
@@ -230,7 +230,7 @@ function initCameraUI(nome, pin, cat, obra) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         let photoBase64 = canvas.toDataURL('image/jpeg', 0.7);
 
-        let beep = new Audio('https://www.soundjay.com/buttons/sounds/button-09.mp3');
+        let beep = new Audio('https:\x2f\x2fwww.soundjay.com/buttons/sounds/button-09.mp3');
         beep.play().catch(e => console.log("Som bloqueado"));
 
         closeKioskCamera();

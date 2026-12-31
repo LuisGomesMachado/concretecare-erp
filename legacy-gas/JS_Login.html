@@ -19,15 +19,30 @@
             document.getElementById('login-tab-' + tab).style.display = 'block';
             document.getElementById('tab-btn-' + tab).style.background = 'white';
             
+            const loginCard = document.getElementById('master-login-card');
             if(tab === 'colab') {
                 document.getElementById('tab-btn-colab').style.borderBottom = '3px solid #0056b3';
                 document.getElementById('tab-btn-colab').style.color = '#0056b3';
+                if (loginCard) loginCard.style.maxWidth = '420px';
             } else if(tab === 'cliente') {
                 document.getElementById('tab-btn-cliente').style.borderBottom = '3px solid #17a2b8';
                 document.getElementById('tab-btn-cliente').style.color = '#17a2b8';
+                try {
+                    const savedSessionRaw = localStorage.getItem('cc_client_session');
+                    if (savedSessionRaw) {
+                        const savedSession = JSON.parse(savedSessionRaw);
+                        if (savedSession && Array.isArray(savedSession.processos) && savedSession.processos.length > 0 &&
+                            (!savedSession.timestamp || (Date.now() - savedSession.timestamp) < 86400000)) {
+                            if (typeof renderClienteProcessosList === 'function') {
+                                renderClienteProcessosList(savedSession, false);
+                            }
+                        }
+                    }
+                } catch (e) {}
             } else if(tab === 'admin') {
                 document.getElementById('tab-btn-admin').style.borderBottom = '3px solid #343a40';
                 document.getElementById('tab-btn-admin').style.color = '#343a40';
+                if (loginCard) loginCard.style.maxWidth = '420px';
             }
             document.getElementById('login-error-msg').style.display = 'none';
         }

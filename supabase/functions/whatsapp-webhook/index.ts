@@ -256,7 +256,13 @@ async function handleIncomingMessage(msg: any, phoneNumberId: string) {
     return;
   }
 
-  const data = await brainResp.json();
+  let data: any = null;
+  const rawRespText = await brainResp.text();
+  try {
+    data = rawRespText ? JSON.parse(rawRespText) : null;
+  } catch {
+    data = { ok: false, raw: rawRespText.slice(0, 300) };
+  }
   if (!brainResp.ok || !data?.ok) {
     console.error("emma-brain returned error:", brainResp.status, data);
     await sendWhatsAppText(

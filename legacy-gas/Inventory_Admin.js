@@ -3,48 +3,53 @@
 // =========================================================
 
 function getPontoDropdownData() {
-  const ssAssiduidade = SpreadsheetApp.openById(typeof DB_SPREADSHEET_ID !== 'undefined' ? DB_SPREADSHEET_ID : "186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E"); 
-  
-  // 1. Load DB-Cargos to build the "Leader Map"
-  const cargosSheet = ssAssiduidade.getSheetByName("DB-Cargos");
-  let cargosMap = {};
-  if (cargosSheet && cargosSheet.getLastRow() > 1) {
-    const cData = cargosSheet.getDataRange().getValues();
-    for (let c = 1; c < cData.length; c++) {
-       let cName = String(cData[c][1]).trim().toLowerCase();  // Column B (Cargo)
-       let cLider = String(cData[c][3]).trim().toLowerCase(); // Column D (Líder de Equipa?)
-       cargosMap[cName] = (cLider === "sim");
+  try {
+    const ssAssiduidade = SpreadsheetApp.openById(typeof DB_SPREADSHEET_ID !== 'undefined' ? DB_SPREADSHEET_ID : "186aSmL9bWFh7QPR4Xm5yJkvtdzJ6aTwIX7uRHhLDj7E"); 
+    
+    // 1. Load DB-Cargos to build the "Leader Map"
+    const cargosSheet = ssAssiduidade.getSheetByName("DB-Cargos");
+    let cargosMap = {};
+    if (cargosSheet && cargosSheet.getLastRow() > 1) {
+      const cData = cargosSheet.getDataRange().getValues();
+      for (let c = 1; c < cData.length; c++) {
+         let cName = String(cData[c][1] || "").trim().toLowerCase();  // Column B (Cargo)
+         let cLider = String(cData[c][3] || "").trim().toLowerCase(); // Column D (Líder de Equipa?)
+         if (cName) cargosMap[cName] = (cLider === "sim");
+      }
     }
-  }
 
-  // 2. Load Colaboradores and attach the isLeader flag
-  const colabSheet = ssAssiduidade.getSheetByName("DB-Colaboradores"); 
-  let colaboradores = [];
-  if (colabSheet && colabSheet.getLastRow() > 1) {
-    const data = colabSheet.getDataRange().getValues();
-    colaboradores = data.slice(1).filter(r => r[1]).map(r => { 
-        let rawCat = String(r[2]).trim().toLowerCase();
-        return { 
-            nome: String(r[1]).trim(), 
-            cat: rawCat,
-            isLeader: cargosMap[rawCat] === true // Dynamically assigned!
-        }; 
-    });
-  }
-
-  // 3. Load Obras
-  const obrasSheet = ssAssiduidade.getSheetByName("DB-Obras");
-  let obras = [];
-  if (obrasSheet && obrasSheet.getLastRow() > 1) {
-    const data = obrasSheet.getDataRange().getValues();
-    for (let i=1; i<data.length; i++) {
-        // Creates the dropdown string: "OBRA-2026-001 - Name of the project"
-        if(data[i][5] && data[i][3]) obras.push(String(data[i][5]).trim() + " - " + String(data[i][3]).trim());
+    // 2. Load Colaboradores and attach the isLeader flag
+    const colabSheet = ssAssiduidade.getSheetByName("DB-Colaboradores"); 
+    let colaboradores = [];
+    if (colabSheet && colabSheet.getLastRow() > 1) {
+      const data = colabSheet.getDataRange().getValues();
+      colaboradores = data.slice(1).filter(r => r[1]).map(r => { 
+          let rawCat = String(r[2] || "").trim().toLowerCase();
+          return { 
+              nome: String(r[1]).trim(), 
+              cat: rawCat,
+              isLeader: cargosMap[rawCat] === true // Dynamically assigned!
+          }; 
+      });
     }
+
+    // 3. Load Obras
+    const obrasSheet = ssAssiduidade.getSheetByName("DB-Obras");
+    let obras = [];
+    if (obrasSheet && obrasSheet.getLastRow() > 1) {
+      const data = obrasSheet.getDataRange().getValues();
+      for (let i=1; i<data.length; i++) {
+          // Creates the dropdown string: "OBRA-2026-001 - Name of the project"
+          if(data[i][5] && data[i][3]) obras.push(String(data[i][5]).trim() + " - " + String(data[i][3]).trim());
+      }
+    }
+    
+    obras.unshift("Estaleiro / Sede"); 
+    return { colaboradores: colaboradores, obras: obras };
+  } catch (e) {
+    console.error("Erro em getPontoDropdownData: " + e.message);
+    return { colaboradores: [], obras: ["Estaleiro / Sede"] };
   }
-  
-  obras.unshift("Estaleiro / Sede"); 
-  return { colaboradores: colaboradores, obras: obras };
 }
 
 function getUserStatus(nome) {
@@ -282,7 +287,31 @@ function getHRDashboardData() {
       upcomingBirthdays.sort((a, b) => a.dias - b.dias);
     }
     
-    return { success: true, sisoTasks: sisoTasks, expiringDocs: expiringDocs, colaboradores: colaboradores.sort((a,b) => a.nome.localeCompare(b.nome)), birthdays: upcomingBirthdays };
+    // Load DB-Cargos (Column B) for the Cargo dropdown
+    let cargos = [];
+    try {
+      let cargosSheet = ss.getSheetByName("DB-Cargos");
+      if ((!cargosSheet || cargosSheet.getLastRow() < 2) && typeof ASSIDUIDADE_DB_ID !== 'undefined' && ASSIDUIDADE_DB_ID) {
+        try {
+          cargosSheet = SpreadsheetApp.openById(ASSIDUIDADE_DB_ID).getSheetByName("DB-Cargos");
+        } catch (eAssid) {}
+      }
+      if (cargosSheet && cargosSheet.getLastRow() > 1) {
+        const cargosData = cargosSheet.getDataRange().getValues();
+        const seenCargos = new Set();
+        for (let i = 1; i < cargosData.length; i++) {
+          let nomeCargo = String(cargosData[i][1] || "").trim(); // Column B
+          if (nomeCargo && !seenCargos.has(nomeCargo.toLowerCase())) {
+            seenCargos.add(nomeCargo.toLowerCase());
+            cargos.push(nomeCargo);
+          }
+        }
+      }
+    } catch (eCargos) {
+      console.warn("Aviso ao ler DB-Cargos:", eCargos);
+    }
+
+    return { success: true, sisoTasks: sisoTasks, expiringDocs: expiringDocs, colaboradores: colaboradores.sort((a,b) => a.nome.localeCompare(b.nome)), birthdays: upcomingBirthdays, cargos: cargos };
   } catch(e) { 
     return { success: false, message: e.message }; 
   }

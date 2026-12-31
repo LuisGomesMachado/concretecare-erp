@@ -14,23 +14,56 @@ function isClienteParticular(clienteNome) {
   // 1. Keyword check
   if (cleanCli === "particular") return true;
 
-  // 2. Check if selected entity is a contact in CRM Contactos
-  if (window.erpData && window.erpData.contactos && window.erpData.contactos.length > 0) {
-    const contMatch = window.erpData.contactos.find(c => cleanStr(c.nome) === cleanCli);
-    if (contMatch) {
-      const emp = cleanStr(contMatch.empresa);
-      const crg = cleanStr(contMatch.cargo);
-      if (emp === "particular" || emp === "" || emp === "-" || crg === "particular" || crg === "dono de obra") {
+  // 1.5. If it matches a known B2B company in CRM Clientes (not explicitly classified as Particular) or a B2B role on a Project, it is NOT particular
+  if (window.erpData && Array.isArray(window.erpData.clientes)) {
+    const cliMatch = window.erpData.clientes.find(c => cleanStr(c.nome) === cleanCli);
+    if (cliMatch) {
+      const cls = cleanStr(cliMatch.classe);
+      const cat = cleanStr(cliMatch.categorias);
+      const tip = cleanStr(cliMatch.tipo || '');
+      if (cls === "particular" || cat.includes("particular") || tip.includes("particular")) {
         return true;
       }
-      const isCompanyInCli = window.erpData.clientes && window.erpData.clientes.some(cl => cleanStr(cl.nome) === cleanCli);
-      if (!isCompanyInCli) {
+      return false;
+    }
+  }
+  if (window.erpData && Array.isArray(window.erpData.projetos)) {
+    const isB2BOnProject = window.erpData.projetos.some(p => {
+      if (cleanStr(p.cliente) === cleanCli || cleanStr(p.arquitetura) === cleanCli || cleanStr(p.engenharia) === cleanCli || cleanStr(p.fiscalizacao) === cleanCli) return true;
+      if (cleanStr(p.promotor) === cleanCli && cleanStr(p.promotor) !== cleanStr(p.contPromotor)) return true;
+      return false;
+    });
+    if (isB2BOnProject) return false;
+  }
+
+  // 2. Check project data — only if the client name IS the particular person from the project
+  //    (A project can be "particular" but still have a B2B company as client)
+  const pName = document.getElementById('prop-project-name') ? document.getElementById('prop-project-name').value : "";
+  if (pName && window.erpData && window.erpData.projetos) {
+    const proj = window.erpData.projetos.find(p => cleanStr(p.nomeProjeto) === cleanStr(pName));
+    if (proj && proj.isParticular === true) {
+      // Only treat as particular if the client IS the private person (promotor/donoObra),
+      // NOT if it's a company assigned to a particular project
+      const partPerson = cleanStr(proj.contPromotor) || cleanStr(proj.promotor);
+      if (partPerson && partPerson === cleanCli) {
         return true;
       }
     }
   }
 
-  // 3. Check in CRM Clientes if marked as Particular OR if NOT a registered company
+  // 3. Check if selected entity is an individual contact in CRM Contactos whose empresa is explicitly "Particular"
+  if (window.erpData && window.erpData.contactos && window.erpData.contactos.length > 0) {
+    const contMatch = window.erpData.contactos.find(c => cleanStr(c.nome) === cleanCli);
+    if (contMatch) {
+      const emp = cleanStr(contMatch.empresa);
+      const crg = cleanStr(contMatch.cargo);
+      if (emp === "particular" || crg === "particular") {
+        return true;
+      }
+    }
+  }
+
+  // 4. Check in CRM Clientes if explicitly classified as Particular
   if (window.erpData && window.erpData.clientes && window.erpData.clientes.length > 0) {
     const cliMatch = window.erpData.clientes.find(c => cleanStr(c.nome) === cleanCli);
     if (cliMatch) {
@@ -40,33 +73,10 @@ function isClienteParticular(clienteNome) {
       if (cls === "particular" || cat.includes("particular") || tip.includes("particular")) {
         return true;
       }
-    } else {
-      // If entity is not found in the companies database (DB-Clientes), it's a private individual / particular!
-      return true;
     }
   }
 
-  // 4. Check if current project context is a Processo Particular
-  const pName = document.getElementById('prop-project-name') ? document.getElementById('prop-project-name').value : "";
-  if (pName && window.erpData && window.erpData.projetos) {
-    const proj = window.erpData.projetos.find(p => cleanStr(p.nomeProjeto) === cleanStr(pName));
-    if (proj) {
-      if ((proj.promotor && proj.promotor === proj.contPromotor) || (proj.promotor && cleanStr(proj.promotor) === cleanCli)) {
-        return true;
-      }
-    }
-  }
-  const chkPart = document.getElementById('proj-is-particular');
-  if (chkPart && chkPart.checked) {
-    return true;
-  }
-
-  // 5. Fallback: If contact select element has 0 registered contacts, treat as direct contact / particular
-  const contactSel = document.getElementById('prop-contacto');
-  if (contactSel && contactSel.options && contactSel.options.length <= 1) {
-    return true;
-  }
-
+  // Standard B2B Client by default: Return false (Contact selector MUST be visible)
   return false;
 }
 
@@ -74,33 +84,116 @@ function popularDropdownClientesProposta() {
   const cliInput = document.getElementById('prop-cliente');
   if (!cliInput) return;
 
-  let priorityEntities = [];
-  let pName = document.getElementById('prop-project-name') ? document.getElementById('prop-project-name').value : "";
-  
-  // 1. Extract EVERYTHING from the Memory Cache dynamically
-  if (pName && window.erpData && window.erpData.projetos) {
-      let cachedProject = window.erpData.projetos.find(p => p.nomeProjeto && p.nomeProjeto.trim().toLowerCase() === pName.trim().toLowerCase());
-      if (cachedProject) {
-          const keys = ['promotor', 'donoObra', 'cliente', 'empreiteiro', 'arquitetura', 'atelier', 'engenharia', 'gabinete', 'fiscalizacao', 'fiscal', 'clienteFinal'];
-          keys.forEach(k => {
-              if (cachedProject[k] && typeof cachedProject[k] === 'string' && cachedProject[k].trim() !== "" && cachedProject[k].trim() !== "-") {
-                  priorityEntities.push(cachedProject[k].trim());
-              }
-          });
-      }
+  const isInvalidEntity = (val) => {
+    const s = String(val || "").trim().toLowerCase();
+    return !s || s === "-" || s === "interno" || s === "cliente desconhecido" || s === "n/d" || s === "desconhecido" || s === "entidade a definir";
+  };
+
+  let priorityEntries = [];
+  const seenPriority = new Set();
+  const addPriorityEntity = (nome, papel) => {
+    const cleanNome = String(nome || "").trim();
+    if (isInvalidEntity(cleanNome)) return;
+    const key = cleanNome.toLowerCase();
+    if (seenPriority.has(key)) return;
+    seenPriority.add(key);
+    priorityEntries.push({ nome: cleanNome, papel: papel || "Entidade Relacionada" });
+  };
+
+  // 0. Extract from server-resolved entidadesLista / entidadesProjeto on currentPropData (always available immediately!)
+  if (window.currentPropData) {
+    if (Array.isArray(window.currentPropData.entidadesLista)) {
+      window.currentPropData.entidadesLista.forEach(item => {
+        if (item && item.nome) addPriorityEntity(item.nome, item.papel);
+      });
+    }
+    if (window.currentPropData.entidadesProjeto) {
+      const ep = window.currentPropData.entidadesProjeto;
+      addPriorityEntity(ep.promotor, "Promotor / Dono de Obra");
+      addPriorityEntity(ep.cliente, "Empreiteiro Geral");
+      addPriorityEntity(ep.arquitetura, "Atelier de Arquitetura");
+      addPriorityEntity(ep.engenharia, "Gabinete de Engenharia");
+      addPriorityEntity(ep.fiscalizacao, "Fiscalização");
+    }
   }
 
-  // 2. Fallback: Aggressive DOM Scraping
-  const domFields = ['proj-promotor', 'proj-cliente', 'proj-empreiteiro', 'proj-arquitetura', 'proj-engenharia', 'proj-fiscalizacao', 'proj-cliente-particular'];
-  domFields.forEach(id => {
-      let el = document.getElementById(id);
-      if (el && el.value && el.value.trim() !== "" && el.value.trim() !== "-") {
-          priorityEntities.push(el.value.trim());
+  let pName = document.getElementById('prop-project-name') ? document.getElementById('prop-project-name').value : "";
+  const baseOrcText = document.getElementById('prop-base-orcamento') ? String(document.getElementById('prop-base-orcamento').innerText || "").trim() : "";
+  const mOrcCode = baseOrcText.match(/^O-(\d{5})/i);
+  const inferredProjId = mOrcCode ? ("PRJ-" + mOrcCode[1]) : ((window.currentPropData && window.currentPropData.idProjeto) ? String(window.currentPropData.idProjeto).trim() : "");
+
+  // 1. Extract EVERYTHING from the Memory Cache dynamically
+  if (window.erpData && Array.isArray(window.erpData.projetos) && window.erpData.projetos.length > 0) {
+      let cachedProject = window.erpData.projetos.find(p =>
+          (inferredProjId && p.id === inferredProjId) ||
+          (pName && p.nomeProjeto && p.nomeProjeto.trim().toLowerCase() === pName.trim().toLowerCase())
+      );
+      if (cachedProject) {
+          addPriorityEntity(cachedProject.promotor || cachedProject.donoObra, "Promotor / Dono de Obra");
+          addPriorityEntity(cachedProject.cliente || cachedProject.empreiteiro, "Empreiteiro Geral");
+          addPriorityEntity(cachedProject.arquitetura || cachedProject.atelier, "Atelier de Arquitetura");
+          addPriorityEntity(cachedProject.engenharia || cachedProject.gabinete, "Gabinete de Engenharia");
+          addPriorityEntity(cachedProject.fiscalizacao || cachedProject.fiscal, "Fiscalização");
+          addPriorityEntity(cachedProject.clienteFinal, "Cliente Final");
+      }
+  } else if (!window._projetosFetchedForProposta) {
+      window._projetosFetchedForProposta = true;
+      google.script.run.withSuccessHandler(projs => {
+          if (!window.erpData) window.erpData = {};
+          window.erpData.projetos = projs || [];
+          popularDropdownClientesProposta();
+      }).getProjetosData();
+  }
+
+  // 2. Fallback: Aggressive DOM Scraping with Role Labels
+  const domRoleMap = [
+      { id: 'proj-promotor', papel: 'Promotor / Dono de Obra' },
+      { id: 'proj-empresa', papel: 'Empreiteiro Geral' },
+      { id: 'proj-cliente', papel: 'Empreiteiro Geral' },
+      { id: 'proj-empreiteiro', papel: 'Empreiteiro Geral' },
+      { id: 'proj-arq', papel: 'Atelier de Arquitetura' },
+      { id: 'proj-arquitetura', papel: 'Atelier de Arquitetura' },
+      { id: 'proj-eng', papel: 'Gabinete de Engenharia' },
+      { id: 'proj-engenharia', papel: 'Gabinete de Engenharia' },
+      { id: 'proj-fisc', papel: 'Fiscalização' },
+      { id: 'proj-fiscalizacao', papel: 'Fiscalização' },
+      { id: 'proj-cliente-particular', papel: 'Cliente Particular' }
+  ];
+  domRoleMap.forEach(item => {
+      let el = document.getElementById(item.id);
+      if (el && el.value) {
+          addPriorityEntity(el.value, item.papel);
       }
   });
 
-  // 3. Remove duplicates and clean
-  priorityEntities = [...new Set(priorityEntities)];
+  if (window.currentPropData && window.currentPropData.cliente) {
+      addPriorityEntity(window.currentPropData.cliente, "Entidade Relacionada");
+  }
+
+  const priorityEntities = priorityEntries.map(e => e.nome);
+
+  // Attach focus/mousedown/blur handlers on #prop-cliente so clicking the dropdown ALWAYS displays all related entities (bypassing Chrome's datalist filter by current value)
+  if (cliInput.tagName !== 'SELECT' && !cliInput.dataset.dropdownFixAttached) {
+      cliInput.dataset.dropdownFixAttached = "true";
+      const clearForFullDropdown = function() {
+          const cur = String(this.value || "").trim();
+          if (cur) {
+              this.dataset.savedClient = cur;
+              this.placeholder = cur + " (clique numa opção ou escreva...)";
+              this.value = "";
+          }
+      };
+      cliInput.addEventListener('mousedown', function() {
+          clearForFullDropdown.call(this);
+      });
+      cliInput.addEventListener('blur', function() {
+          const cur = String(this.value || "").trim();
+          if (!cur && this.dataset.savedClient) {
+              this.value = this.dataset.savedClient;
+              this.placeholder = "🔍 Escreva para pesquisar cliente...";
+          }
+      });
+  }
 
   // 🚀 HELPER FUNCTION: Renders the options so we don't repeat code
   function renderOptions(clientesData) {
@@ -108,10 +201,10 @@ function popularDropdownClientesProposta() {
           cliInput.innerHTML = '<option value="">-- Selecione o Cliente --</option>';
           
           // Render Priority First
-          priorityEntities.forEach(nome => {
+          priorityEntries.forEach(entry => {
               let opt = document.createElement('option');
-              opt.value = nome;
-              opt.text = "⭐ " + nome; 
+              opt.value = entry.nome;
+              opt.text = "⭐ " + entry.nome + " (" + entry.papel + ")"; 
               cliInput.appendChild(opt);
           });
 
@@ -121,7 +214,7 @@ function popularDropdownClientesProposta() {
                   let cName = typeof c === 'string' ? c : (c.nome || c.empresa || (Array.isArray(c) ? c[1] : ""));
                   if (cName && typeof cName === 'string') {
                       cName = cName.trim();
-                      if (cName !== "" && !priorityEntities.includes(cName)) {
+                      if (cName !== "" && !seenPriority.has(cName.toLowerCase())) {
                           let opt = document.createElement('option');
                           opt.value = cName;
                           opt.text = cName;
@@ -131,16 +224,18 @@ function popularDropdownClientesProposta() {
               });
           }
 
-          // Render Contacts (Particulares)
+          // Render ONLY Contacts that are genuine Particulares
           if (window.erpData && window.erpData.contactos) {
               window.erpData.contactos.forEach(c => {
                   let cName = c && c.nome ? c.nome.trim() : "";
-                  if (cName && !priorityEntities.includes(cName)) {
-                      let isPart = !c.empresa || String(c.empresa).trim().toLowerCase() === 'particular' || String(c.cargo || '').toLowerCase() === 'particular';
-                      let opt = document.createElement('option');
-                      opt.value = cName;
-                      opt.text = isPart ? ("👤 Particular: " + cName) : ("👤 " + cName + (c.empresa ? " (" + c.empresa + ")" : ""));
-                      cliInput.appendChild(opt);
+                  if (cName && !seenPriority.has(cName.toLowerCase())) {
+                      let isPart = String(c.empresa || '').trim().toLowerCase() === 'particular' || String(c.cargo || '').toLowerCase() === 'particular';
+                      if (isPart) {
+                          let opt = document.createElement('option');
+                          opt.value = cName;
+                          opt.text = "👤 Particular: " + cName;
+                          cliInput.appendChild(opt);
+                      }
                   }
               });
           }
@@ -157,11 +252,11 @@ function popularDropdownClientesProposta() {
           }
           dataList.innerHTML = ''; 
           
-          // Render Priority First
-          priorityEntities.forEach(nome => {
+          // Render Priority First (All entities involved in the Process with their Role!)
+          priorityEntries.forEach(entry => {
               let opt = document.createElement('option');
-              opt.value = nome;
-              opt.text = "⭐ Entidade Relacionada"; 
+              opt.value = entry.nome;
+              opt.text = "⭐ " + entry.papel + " (Processo)"; 
               dataList.appendChild(opt);
           });
 
@@ -171,7 +266,7 @@ function popularDropdownClientesProposta() {
                   let cName = typeof c === 'string' ? c : (c.nome || c.empresa || (Array.isArray(c) ? c[1] : ""));
                   if (cName && typeof cName === 'string') {
                       cName = cName.trim();
-                      if (cName !== "" && !priorityEntities.includes(cName)) {
+                      if (cName !== "" && !seenPriority.has(cName.toLowerCase())) {
                           let opt = document.createElement('option');
                           opt.value = cName;
                           opt.text = "Base de Dados CRM"; 
@@ -181,16 +276,18 @@ function popularDropdownClientesProposta() {
               });
           }
 
-          // Render Contacts (Particulares)
+          // Render ONLY Contacts that are genuine Particulares
           if (window.erpData && window.erpData.contactos) {
               window.erpData.contactos.forEach(c => {
                   let cName = c && c.nome ? c.nome.trim() : "";
-                  if (cName && !priorityEntities.includes(cName)) {
-                      let isPart = !c.empresa || String(c.empresa).trim().toLowerCase() === 'particular' || String(c.cargo || '').toLowerCase() === 'particular';
-                      let opt = document.createElement('option');
-                      opt.value = cName;
-                      opt.text = isPart ? ("👤 Particular: " + cName) : ("👤 " + cName + (c.empresa ? " (" + c.empresa + ")" : ""));
-                      dataList.appendChild(opt);
+                  if (cName && !seenPriority.has(cName.toLowerCase())) {
+                      let isPart = String(c.empresa || '').trim().toLowerCase() === 'particular' || String(c.cargo || '').toLowerCase() === 'particular';
+                      if (isPart) {
+                          let opt = document.createElement('option');
+                          opt.value = cName;
+                          opt.text = "👤 Particular: " + cName;
+                          dataList.appendChild(opt);
+                      }
                   }
               });
           }
@@ -209,18 +306,40 @@ function popularDropdownClientesProposta() {
       }).getClientesData();
   }
 
-  if (!window.erpData || !window.erpData.contactos) {
+  if (!window.erpData || !Array.isArray(window.erpData.contactos) || window.erpData.contactos.length === 0) {
       google.script.run.withSuccessHandler(data => {
           if (!window.erpData) window.erpData = {};
-          window.erpData.contactos = data;
+          window.erpData.contactos = data || [];
           if (window.erpData.clientes) renderOptions(window.erpData.clientes);
+          const cliInputNow = document.getElementById('prop-cliente');
+          if (cliInputNow && cliInputNow.value && typeof mudouClienteProposta === 'function') {
+              mudouClienteProposta();
+          }
       }).getContactosData();
   }
 }
 
 function mudouClienteProposta() {
   const cliInput = document.getElementById('prop-cliente');
-  const clienteNome = cliInput ? String(cliInput.value || '').trim() : "";
+  let rawCliVal = cliInput ? String(cliInput.value || '').trim() : "";
+  // If input was temporarily cleared on mousedown to display the full datalist dropdown, keep current contacts until a new client is picked
+  if (!rawCliVal && cliInput && cliInput.dataset.savedClient && document.activeElement === cliInput) {
+    return;
+  }
+  let clienteNome = rawCliVal.replace(/^⭐\s*/, '').replace(/^👤\s*Particular:\s*/i, '').trim();
+  if (cliInput && clienteNome) {
+    cliInput.dataset.savedClient = clienteNome;
+    cliInput.placeholder = "🔍 Escreva para pesquisar cliente...";
+    // If selected value matches a datalist option, blur so next click opens the full dropdown again
+    const listId = cliInput.getAttribute('list');
+    const dl = listId ? document.getElementById(listId) : null;
+    if (dl && document.activeElement === cliInput) {
+      const exactOpt = Array.from(dl.options || []).some(o => String(o.value || '').trim().toLowerCase() === clienteNome.toLowerCase());
+      if (exactOpt) {
+        setTimeout(() => { if (document.activeElement === cliInput) cliInput.blur(); }, 60);
+      }
+    }
+  }
   const contactSel = document.getElementById('prop-contacto');
   const contactWrapper = document.getElementById('prop-contacto-wrapper') || (contactSel ? contactSel.closest('div[style*="flex: 1"]') : null);
   const condPagSel = document.getElementById('prop-cond-pagamento');
@@ -231,17 +350,24 @@ function mudouClienteProposta() {
     return;
   }
 
-  // Se os contactos ainda não estiverem em memória, carregar em background e reexecutar
-  if (!window.erpData || !window.erpData.contactos) {
-    google.script.run.withSuccessHandler(data => {
-      if (!window.erpData) window.erpData = {};
-      window.erpData.contactos = data;
-      mudouClienteProposta();
-    }).getContactosData();
-    return;
-  }
-
   const cleanStr = s => String(s || '').trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const normCompany = s => cleanStr(s)
+    .replace(/^⭐\s*/, '')
+    .replace(/[.,\-_/()]+/g, ' ')
+    .replace(/\b(lda|limitada|s\s*a|sa|unipessoal|sociedade)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const isSameCompany = (a, b) => {
+    const ca = cleanStr(a);
+    const cb = cleanStr(b);
+    if (!ca || !cb) return false;
+    if (ca === cb || (ca.length > 3 && cb.includes(ca)) || (cb.length > 3 && ca.includes(cb))) return true;
+    const na = normCompany(a);
+    const nb = normCompany(b);
+    if (!na || !nb) return false;
+    return na === nb || (na.length > 3 && nb.includes(na)) || (nb.length > 3 && na.includes(nb));
+  };
+
   const cleanCli = cleanStr(clienteNome);
 
   if (isClienteParticular(clienteNome)) {
@@ -267,28 +393,131 @@ function mudouClienteProposta() {
     return;
   }
 
-  // 🚀 CLIENTE B2B / EMPRESA: Campo de contacto visível
+  // 🚀 CLIENTE B2B / EMPRESA: Campo de contacto OBRIGATORIAMENTE VISÍVEL!
   if (contactWrapper) {
     contactWrapper.style.display = 'block';
+  }
+
+  // Se os contactos ainda não estiverem em memória, carregar em background e reexecutar
+  if (!window.erpData || !Array.isArray(window.erpData.contactos) || (window.erpData.contactos.length === 0 && !window._contactosFetchedOnce)) {
+    window._contactosFetchedOnce = true;
+    google.script.run.withSuccessHandler(data => {
+      if (!window.erpData) window.erpData = {};
+      window.erpData.contactos = data || [];
+      mudouClienteProposta();
+    }).getContactosData();
+    return;
   }
 
   let html = '<option value="">-- Selecione o Contacto --</option>';
   let condDefault = "";
 
   if (clienteNome && window.erpData && window.erpData.clientes) {
-    const cli = window.erpData.clientes.find(c => cleanStr(c.nome) === cleanCli);
-    if(cli && cli.condPagamento) {
+    const cli = window.erpData.clientes.find(c => isSameCompany(c.nome, clienteNome));
+    if (cli && cli.condPagamento) {
         condDefault = cli.condPagamento;
     }
+  }
 
-    if (window.erpData.contactos) {
-        const matches = window.erpData.contactos.filter(c => c.empresa && cleanStr(c.empresa) === cleanCli);
-        matches.forEach(c => html += `<option value="${c.nome}">${c.nome} (${c.cargo || 'S/ Cargo'})</option>`);
-        if(matches.length === 0) html = '<option value="">Sem contactos registados...</option>';
+  const matchedContacts = [];
+  const seenContactNames = new Set();
+  const addContactCandidate = (nome, cargo) => {
+    const cleanName = String(nome || '').trim();
+    if (!cleanName) return;
+    const low = cleanStr(cleanName);
+    if (!low || low === "-" || low === "comercial / tecnico" || low === "n/d" || low === "particular" || low.includes("selecione") || low.includes("nenhum contacto")) return;
+    if (seenContactNames.has(low)) return;
+    seenContactNames.add(low);
+    matchedContacts.push({ nome: cleanName, cargo: String(cargo || '').trim() });
+  };
+
+  if (window.erpData && Array.isArray(window.erpData.contactos)) {
+    window.erpData.contactos.forEach(c => {
+      const empRaw = c.empresa || c.entidade || "";
+      if (!empRaw) return;
+      if (cleanStr(empRaw) === "particular") return;
+      if (isSameCompany(empRaw, clienteNome)) {
+        addContactCandidate(c.nome, c.cargo || "S/ Cargo");
+      }
+    });
+  }
+
+  // Fallback / Enrichment: Include contacts linked to this company on the active Project or Quote
+  const pName = document.getElementById('prop-project-name') ? String(document.getElementById('prop-project-name').value || '').trim() : "";
+  const entProj = (window.currentPropData && window.currentPropData.entidadesProjeto) ? window.currentPropData.entidadesProjeto : null;
+  let activeProj = null;
+  if (window.erpData && Array.isArray(window.erpData.projetos)) {
+    activeProj = window.erpData.projetos.find(p =>
+      (entProj && entProj.id && p.id === entProj.id) ||
+      (pName && cleanStr(p.nomeProjeto) === cleanStr(pName))
+    );
+  }
+  const getDomVal = id => {
+    const el = document.getElementById(id);
+    return el && el.value ? String(el.value).trim() : "";
+  };
+
+  const entityContactPairs = [
+    { emp: (entProj && entProj.cliente) || (activeProj && activeProj.cliente) || getDomVal('proj-empresa'), cont: (entProj && entProj.diretorObra) || (activeProj && activeProj.diretorObra) || getDomVal('proj-dir'), cargo: 'Diretor de Obra' },
+    { emp: (entProj && entProj.cliente) || (activeProj && activeProj.cliente) || getDomVal('proj-empresa'), cont: (entProj && entProj.encarregado) || (activeProj && activeProj.encarregado) || getDomVal('proj-enc'), cargo: 'Encarregado' },
+    { emp: (entProj && entProj.promotor) || (activeProj && activeProj.promotor) || getDomVal('proj-promotor'), cont: (entProj && entProj.contPromotor) || (activeProj && activeProj.contPromotor) || getDomVal('proj-cont-promotor'), cargo: 'Promotor / Dono de Obra' },
+    { emp: (entProj && entProj.arquitetura) || (activeProj && activeProj.arquitetura) || getDomVal('proj-arq'), cont: (entProj && entProj.arquiteto) || (activeProj && activeProj.arquiteto) || getDomVal('proj-cont-arq'), cargo: 'Arquiteto' },
+    { emp: (entProj && entProj.engenharia) || (activeProj && activeProj.engenharia) || getDomVal('proj-eng'), cont: (entProj && entProj.engenheiro) || (activeProj && activeProj.engenheiro) || getDomVal('proj-cont-eng'), cargo: 'Engenheiro' },
+    { emp: (entProj && entProj.fiscalizacao) || (activeProj && activeProj.fiscalizacao) || getDomVal('proj-fisc'), cont: (entProj && entProj.engFiscal) || (activeProj && activeProj.engFiscal) || getDomVal('proj-cont-fisc'), cargo: 'Fiscalização' }
+  ];
+
+  let processRoleContactForThisClient = "";
+  entityContactPairs.forEach(pair => {
+    if (pair.emp && pair.cont && isSameCompany(pair.emp, clienteNome)) {
+      addContactCandidate(pair.cont, pair.cargo);
+      if (!processRoleContactForThisClient && seenContactNames.has(cleanStr(pair.cont))) {
+        processRoleContactForThisClient = String(pair.cont).trim();
+      }
+    }
+  });
+
+  if (window.currentPropData) {
+    const quoteCli = window.currentPropData.cliente || "";
+    const quoteCont = window.currentPropData.contacto || window.currentPropData.diretor || "";
+    // Only add quoteCont if quoteCli matches clienteNome AND quoteCont does not belong to a DIFFERENT entity on the project
+    const belongsToOtherProjectEntity = entityContactPairs.some(pair =>
+      pair.emp && pair.cont && cleanStr(pair.cont) === cleanStr(quoteCont) && !isSameCompany(pair.emp, clienteNome)
+    );
+    if (quoteCont && quoteCli && isSameCompany(quoteCli, clienteNome) && !belongsToOtherProjectEntity) {
+      addContactCandidate(quoteCont, "Contacto do Orçamento");
     }
   }
+
+  // If still 0 matches and we haven't refreshed contacts in this session, fetch fresh contacts from server once
+  if (matchedContacts.length === 0 && window._lastRefreshedContactosCli !== cleanCli) {
+    window._lastRefreshedContactosCli = cleanCli;
+    google.script.run.withSuccessHandler(freshData => {
+      if (Array.isArray(freshData)) {
+        if (!window.erpData) window.erpData = {};
+        window.erpData.contactos = freshData;
+        mudouClienteProposta();
+      }
+    }).getContactosData();
+  }
+
+  matchedContacts.forEach(c => {
+    html += `<option value="${c.nome}">${c.nome} (${c.cargo || 'S/ Cargo'})</option>`;
+  });
+  if (matchedContacts.length === 0) {
+    html = '<option value="">Sem contactos registados (use + para adicionar)</option>';
+  }
   
-  if (contactSel) contactSel.innerHTML = html;
+  if (contactSel) {
+      const prevVal = contactSel.value;
+      contactSel.innerHTML = html;
+      if (prevVal && Array.from(contactSel.options).some(o => o.value === prevVal)) {
+          contactSel.value = prevVal;
+      } else if (processRoleContactForThisClient && Array.from(contactSel.options).some(o => o.value === processRoleContactForThisClient)) {
+          contactSel.value = processRoleContactForThisClient;
+      } else if (matchedContacts.length === 1) {
+          contactSel.value = matchedContacts[0].nome;
+      }
+  }
   
   if (condPagSel && !condPagSel.value && condDefault) {
       condPagSel.value = condDefault; 
@@ -373,6 +602,7 @@ function abrirModalGerarProposta(orcIdToUse) {
                 }
 
                 setTimeout(() => {
+                    try {
                     if (typeof switchProcessoTab === 'function') switchProcessoTab('propostas');
 
                     const listaContainer = document.getElementById('lista-propostas-container');
@@ -391,6 +621,7 @@ function abrirModalGerarProposta(orcIdToUse) {
                     console.log("🟢 8. A preencher os campos do construtor...");
                     if (document.getElementById('prop-base-orcamento')) document.getElementById('prop-base-orcamento').innerText = orcId;
                     if (document.getElementById('prop-project-name')) document.getElementById('prop-project-name').value = nomeDoProcesso;
+                    if (document.getElementById('prop-nome')) document.getElementById('prop-nome').value = res.data.nomeOrcamento || res.data.quoteName || "";
                     if (document.getElementById('prop-badge-status')) document.getElementById('prop-badge-status').innerText = "NOVA PROPOSTA";
                     if (document.getElementById('prop-current-id')) document.getElementById('prop-current-id').value = newPcId; 
                     if (document.getElementById('prop-builder-title')) document.getElementById('prop-builder-title').innerText = `Gerar Proposta Comercial (${newPcId})`; 
@@ -403,10 +634,84 @@ function abrirModalGerarProposta(orcIdToUse) {
                     const cliInput = document.getElementById('prop-cliente');
                     const contInput = document.getElementById('prop-contacto');
                     
+                    const isPlaceholderCli = (v) => {
+                        const s = String(v || "").trim().toLowerCase();
+                        return !s || s === "-" || s === "interno" || s === "n/d" || s === "cliente desconhecido" || s === "desconhecido" || s === "entidade a definir";
+                    };
+                    const isPlaceholderCont = (v) => {
+                        const s = String(v || "").trim().toLowerCase();
+                        return !s || s === "-" || s === "comercial / técnico" || s === "comercial / tecnico" || s === "n/d" || s.includes("selecione");
+                    };
+
+                    let defaultCli = !isPlaceholderCli(res.data.cliente) ? String(res.data.cliente).trim() : "";
+                    let defaultContacto = !isPlaceholderCont(res.data.contacto) ? String(res.data.contacto).trim() : (!isPlaceholderCont(res.data.diretor) ? String(res.data.diretor).trim() : "");
+
+                    if (!defaultCli || !defaultContacto) {
+                        const entProj = (res.data && res.data.entidadesProjeto) ? res.data.entidadesProjeto : null;
+                        let projObj = null;
+                        if (window.erpData && Array.isArray(window.erpData.projetos)) {
+                            projObj = window.erpData.projetos.find(x => (trueProcessId && x.id === trueProcessId) || (entProj && entProj.id && x.id === entProj.id) || (nomeDoProcesso && String(x.nomeProjeto || "").trim().toLowerCase() === String(nomeDoProcesso).trim().toLowerCase()));
+                        }
+                        const getDom = id => document.getElementById(id) ? String(document.getElementById(id).value || "").trim() : "";
+                        const domEmp = getDom('proj-empresa');
+                        const domDir = getDom('proj-dir');
+                        const domEnc = getDom('proj-enc');
+                        const domProm = getDom('proj-promotor');
+                        const domContProm = getDom('proj-cont-promotor');
+                        const domArq = getDom('proj-arq');
+                        const domContArq = getDom('proj-cont-arq');
+                        const domEng = getDom('proj-eng');
+                        const domContEng = getDom('proj-cont-eng');
+                        const domFisc = getDom('proj-fisc');
+                        const domContFisc = getDom('proj-cont-fisc');
+                        const domPart = getDom('proj-cliente-particular');
+                        const fonte = ((entProj && entProj.fonteProcesso) || (projObj && projObj.fonteProcesso) || getDom('proj-fonte') || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+                        const pairMap = {
+                            "cliente": { emp: (entProj && entProj.cliente) || (projObj && projObj.cliente) || domEmp, cont: (entProj && entProj.diretorObra) || (projObj && projObj.diretorObra) || domDir || (entProj && entProj.encarregado) || (projObj && projObj.encarregado) || domEnc },
+                            "empreiteiro": { emp: (entProj && entProj.cliente) || (projObj && projObj.cliente) || domEmp, cont: (entProj && entProj.diretorObra) || (projObj && projObj.diretorObra) || domDir || (entProj && entProj.encarregado) || (projObj && projObj.encarregado) || domEnc },
+                            "promotor": { emp: (entProj && entProj.promotor) || (projObj && projObj.promotor) || domProm, cont: (entProj && entProj.contPromotor) || (projObj && projObj.contPromotor) || domContProm },
+                            "dono de obra": { emp: (entProj && entProj.promotor) || (projObj && projObj.promotor) || domProm, cont: (entProj && entProj.contPromotor) || (projObj && projObj.contPromotor) || domContProm },
+                            "arquitetura": { emp: (entProj && entProj.arquitetura) || (projObj && projObj.arquitetura) || domArq, cont: (entProj && entProj.arquiteto) || (projObj && projObj.arquiteto) || domContArq },
+                            "engenharia": { emp: (entProj && entProj.engenharia) || (projObj && projObj.engenharia) || domEng, cont: (entProj && entProj.engenheiro) || (projObj && projObj.engenheiro) || domContEng },
+                            "fiscalizacao": { emp: (entProj && entProj.fiscalizacao) || (projObj && projObj.fiscalizacao) || domFisc, cont: (entProj && entProj.engFiscal) || (projObj && projObj.engFiscal) || domContFisc }
+                        };
+                        const allPairs = [];
+                        if (fonte && pairMap[fonte]) allPairs.push(pairMap[fonte]);
+                        allPairs.push(
+                            pairMap["promotor"],
+                            pairMap["cliente"],
+                            pairMap["arquitetura"],
+                            pairMap["engenharia"],
+                            pairMap["fiscalizacao"],
+                            { emp: domPart, cont: domPart }
+                        );
+
+                        if (!defaultCli) {
+                            const bestPair = allPairs.find(pr => pr && !isPlaceholderCli(pr.emp));
+                            if (bestPair) {
+                                defaultCli = String(bestPair.emp).trim();
+                                if (!defaultContacto && !isPlaceholderCont(bestPair.cont)) {
+                                    defaultContacto = String(bestPair.cont).trim();
+                                }
+                            }
+                        }
+                        if (!defaultContacto) {
+                            const normC = s => String(s || "").trim().toLowerCase();
+                            const matchingPair = allPairs.find(pr => pr && !isPlaceholderCli(pr.emp) && normC(pr.emp) === normC(defaultCli) && !isPlaceholderCont(pr.cont));
+                            if (matchingPair) {
+                                defaultContacto = String(matchingPair.cont).trim();
+                            }
+                        }
+                    }
+
+                    if (defaultCli && window.currentPropData) {
+                        window.currentPropData.cliente = defaultCli;
+                        if (defaultContacto) window.currentPropData.contacto = defaultContacto;
+                        if (typeof popularDropdownClientesProposta === 'function') popularDropdownClientesProposta();
+                    }
+
                     if (cliInput) {
-                        let defaultCli = res.data.cliente || "";
-                        if (defaultCli.trim().toLowerCase() === "interno" || defaultCli.trim().toLowerCase() === "n/d") defaultCli = ""; 
-                        
                         if (defaultCli !== "" && cliInput.tagName === 'SELECT') {
                             let optionExists = Array.from(cliInput.options).some(opt => opt.value === defaultCli);
                             if (!optionExists) {
@@ -418,18 +723,29 @@ function abrirModalGerarProposta(orcIdToUse) {
                         }
 
                         cliInput.value = defaultCli;
-                        cliInput.onclick = function() { this.select(); };
+                        cliInput.dataset.savedClient = defaultCli;
                         if (typeof mudouClienteProposta === 'function') mudouClienteProposta();
                     }
 
                     setTimeout(() => {
-                        if (contInput) {
+                        const activeCli = cliInput ? String(cliInput.value || cliInput.dataset.savedClient || "").trim() : defaultCli;
+                        if (contInput && activeCli === defaultCli) {
+                            const contactWrapper = document.getElementById('prop-contacto-wrapper');
                             if (typeof isClienteParticular === 'function' && isClienteParticular(defaultCli)) {
-                                contInput.value = res.data.contacto || defaultCli;
-                                const contactWrapper = document.getElementById('prop-contacto-wrapper');
+                                contInput.value = defaultContacto || defaultCli;
                                 if (contactWrapper) contactWrapper.style.display = 'none';
                             } else {
-                                contInput.value = res.data.contacto || "";
+                                if (contactWrapper) contactWrapper.style.display = 'block';
+                                if (defaultContacto) {
+                                    let exists = Array.from(contInput.options).some(o => o.value === defaultContacto);
+                                    if (!exists && defaultContacto !== "") {
+                                        let opt = document.createElement('option');
+                                        opt.value = defaultContacto;
+                                        opt.text = defaultContacto;
+                                        contInput.appendChild(opt);
+                                    }
+                                    contInput.value = defaultContacto;
+                                }
                             }
                         }
                     }, 500);
@@ -502,7 +818,11 @@ function abrirModalGerarProposta(orcIdToUse) {
                     if (loader) loader.style.display = 'none';
                     isGeneratingProposta = false;
                     console.log("🟢 10. Processo concluído com transição de ecrã!");
-
+                    } catch (innerErr) {
+                        console.error("🔴 ERRO na transição da proposta:", innerErr);
+                        if (loader) loader.style.display = 'none';
+                        isGeneratingProposta = false;
+                    }
                 }, 800); 
             }, 500); 
 
@@ -544,7 +864,11 @@ function guardarProposta(statusFinal, callbackAfterSave = null) {
       let el = document.getElementById(id);
       if (!el) return "";
       if (el.tagName === 'SELECT' || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-          return String(el.value || "").trim();
+          let val = String(el.value || "").trim();
+          if (!val && id === 'prop-cliente' && el.dataset && el.dataset.savedClient) {
+              val = String(el.dataset.savedClient || "").trim();
+          }
+          return val;
       }
       return String(el.value || el.innerText || "").trim(); 
   };
@@ -568,19 +892,19 @@ function guardarProposta(statusFinal, callbackAfterSave = null) {
   });
 
   if (!finalCliente || finalCliente === "") {
-      alert("⚠️ Ação Necessária:\nPor favor, selecione o Cliente Final antes de guardar ou gerar a proposta.");
+      openAlertModal("⚠️ Ação Necessária", "Por favor, selecione o Cliente Final antes de guardar ou gerar a proposta.");
       return; 
   }
   if (!finalContacto || finalContacto === "") {
       if (isContactHidden || (typeof isClienteParticular === 'function' && isClienteParticular(finalCliente))) {
           finalContacto = finalCliente;
       } else {
-          alert("⚠️ Ação Necessária:\nPor favor, selecione o Contacto / A/C antes de guardar ou gerar a proposta.");
+          openAlertModal("⚠️ Ação Necessária", "Por favor, selecione o Contacto / A/C antes de guardar ou gerar a proposta.");
           return; 
       }
   }
   if (condPagamentoArray.length === 0) {
-      alert("⚠️ Ação Necessária:\nPor favor, selecione pelo menos uma Condição de Pagamento antes de guardar ou gerar a proposta.");
+      openAlertModal("⚠️ Ação Necessária", "Por favor, selecione pelo menos uma Condição de Pagamento antes de guardar ou gerar a proposta.");
       return; 
   }
 
@@ -658,6 +982,7 @@ function guardarProposta(statusFinal, callbackAfterSave = null) {
       atividade: ativNome, 
       elemento: elemNome, 
       notas: notasNome, 
+      artigo: row.querySelector('.prop-artigo-nome') ? row.querySelector('.prop-artigo-nome').value : "",
       qtd: qty, 
       unidade: un,
       precoUnitario: precoUnitario, // 🚀 Now sends exactly €22.50 to the PDF
@@ -668,6 +993,11 @@ function guardarProposta(statusFinal, callbackAfterSave = null) {
       custo: rowCustoTotal 
     });
   });
+
+  if (linhasAtuais.length === 0) {
+      openAlertModal("⚠️ Ação Necessária", "A proposta deve conter pelo menos uma linha de trabalho antes de guardar.");
+      return;
+  }
 
   let cod500Val = parseNum(safeExtract('prop-cod500'));
   let shipmentCost = window.currentPropData ? (parseFloat(window.currentPropData.shipmentCost) || 0) : 0;
@@ -699,6 +1029,7 @@ function guardarProposta(statusFinal, callbackAfterSave = null) {
   const p = {
     idProposta: safeExtract('prop-current-id'), 
     orcBase: safeExtract('prop-base-orcamento'),
+    nomeProposta: safeExtract('prop-nome'),
     projeto: safeExtract('prop-project-name'), 
     cliente: finalCliente, 
     contacto: finalContacto, 
@@ -712,7 +1043,7 @@ function guardarProposta(statusFinal, callbackAfterSave = null) {
   };
 
   if (!p.idProposta || JSON.stringify(p) === "{}") {
-      alert("⚠️ Erro Crítico:\nA recolha de dados falhou. Atualize a página e tente novamente.");
+      openAlertModal("⚠️ Erro Crítico", "A recolha de dados falhou. Atualize a página e tente novamente.");
       return;
   }
 
@@ -730,26 +1061,390 @@ function guardarProposta(statusFinal, callbackAfterSave = null) {
       } else {
           document.getElementById('loader').style.display = 'none';
           if (typeof showCustomToast === 'function') showCustomToast("✅ Proposta Comercial guardada com sucesso!", "success");
-          else alert("✅ Proposta Comercial guardada com sucesso!");
+          else openAlertModal("Sucesso", "✅ Proposta Comercial guardada com sucesso!");
       }
     } else {
       document.getElementById('loader').style.display = 'none';
-      alert("❌ Erro ao guardar:\n" + res.message);
+      openAlertModal("❌ Erro ao guardar", res.message);
     }
   }).withFailureHandler(err => {
     document.getElementById('loader').style.display = 'none';
-    alert("❌ Erro de Servidor:\n" + err.message);
+    openAlertModal("❌ Erro de Servidor", err.message);
   }).savePropostaBackend(p, myEmail); 
 }
 
 function preVisualizarProposta() {
     // 🚀 UNIFIED WORKFLOW: 
     // 1. Force a save through our new bulletproof guardarProposta.
-    // 2. Pass 'executarGeracaoPDF' as the callback so it only prints if the save succeeds.
-    guardarProposta('Rascunho', executarGeracaoPDF);
+    // 2. Open the Measurements Confirmation Modal so the user can review/edit Page 3 before generating the PDF.
+    guardarProposta('Rascunho', abrirModalConfirmacaoMedicoesPDF);
 }
 
-function executarGeracaoPDF(validatedPayload) {
+function normalizarElementoMedicaoPDF(str) {
+    if (!str) return null;
+    let s = String(str).trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (s.includes("piscina") || s.includes("reservat")) return "Piscinas";
+    if (s.includes("teto") || s.includes("tecto")) return "Tetos";
+    if (s.includes("colun") || s.includes("pilar")) return "Colunas";
+    if (s.includes("fundac") || s.includes("sapata") || s.includes("ensoleir")) return "Fundações";
+    if (s.includes("muro") || s.includes("conten") || s.includes("empena")) return "Muros";
+    if (s.includes("laje") || s.includes("paviment")) return "Lajes";
+    if (s.includes("fosso")) return "Fossos";
+    return null;
+}
+
+function calcularMedicoesMaxEDetalhesDaProposta(linhas) {
+    const elementos = ["Fundações", "Muros", "Lajes", "Piscinas", "Fossos", "Tetos", "Colunas"];
+    const maximos = {};
+    const detalhes = {};
+
+    elementos.forEach(k => {
+        maximos[k] = { m2: 0, m3: 0, ml: 0 };
+        detalhes[k] = [];
+    });
+
+    (linhas || []).forEach(l => {
+        const elem = normalizarElementoMedicaoPDF(l.elemento);
+        const qtd = Number(l.qtd) || 0;
+        let u = String(l.unidade || "").toLowerCase().trim();
+        if (u === 'm²') u = 'm2';
+        if (u === 'm³') u = 'm3';
+
+        if (elem && qtd > 0 && maximos[elem] && (u === 'm2' || u === 'm3' || u === 'ml')) {
+            maximos[elem][u] = Math.max(maximos[elem][u], qtd);
+
+            const existing = detalhes[elem].find(d => d.unit === u && Math.abs(d.qtd - qtd) < 0.001);
+            const ativLabel = String(l.atividade || l.notas || "Atividade").trim();
+            if (existing) {
+                existing.count++;
+                if (ativLabel && !existing.atividades.includes(ativLabel)) {
+                    existing.atividades.push(ativLabel);
+                }
+            } else {
+                detalhes[elem].push({
+                    qtd: qtd,
+                    unit: u,
+                    count: 1,
+                    atividades: ativLabel ? [ativLabel] : []
+                });
+            }
+        }
+    });
+
+    elementos.forEach(k => {
+        detalhes[k].sort((a, b) => b.qtd - a.qtd);
+    });
+
+    return { maximos, detalhes };
+}
+
+function abrirModalConfirmacaoMedicoesPDF(validatedPayload) {
+    const loader = document.getElementById('loader');
+    const proj = String(validatedPayload.projeto || "").trim();
+
+    if (proj && window.currentMedicoesPropostaProj !== proj) {
+        if (loader) {
+            loader.style.display = 'flex';
+            const lt = document.getElementById('loader-text');
+            if (lt) lt.innerText = "A verificar quadro de medições...";
+        }
+        google.script.run.withSuccessHandler(res => {
+            if (loader) loader.style.display = 'none';
+            if (res && res.success && res.data) {
+                window.currentMedicoesProposta = res.data;
+                window.hasCustomMedicoesProposta = !!res.hasCustom;
+                window.currentMedicoesPropostaProj = proj;
+                if (typeof renderizarTabelaMedicoesProposta === 'function') {
+                    renderizarTabelaMedicoesProposta(res.data);
+                }
+            }
+            renderizarModalConfirmacaoMedicoesPDF(validatedPayload);
+        }).withFailureHandler(() => {
+            if (loader) loader.style.display = 'none';
+            renderizarModalConfirmacaoMedicoesPDF(validatedPayload);
+        }).getMedicoesProposta(proj);
+    } else {
+        if (loader) loader.style.display = 'none';
+        renderizarModalConfirmacaoMedicoesPDF(validatedPayload);
+    }
+}
+
+function renderizarModalConfirmacaoMedicoesPDF(validatedPayload) {
+    window._pendingPdfValidatedPayload = validatedPayload;
+
+    const existingModal = document.getElementById('modal-confirmar-medicoes-pdf');
+    if (existingModal) existingModal.remove();
+
+    const listaElementos = (typeof ELEMENTOS_PROPOSTA !== 'undefined' && Array.isArray(ELEMENTOS_PROPOSTA)) ? ELEMENTOS_PROPOSTA : [
+        { key: "Fundações", label: "Fundações", desc: "Sapatas, ensoleiramentos e vigas de fundação" },
+        { key: "Muros", label: "Muros", desc: "Muros de suporte, contenção e empenas" },
+        { key: "Lajes", label: "Lajes", desc: "Lajes de piso, vigadas e fungiformes" },
+        { key: "Piscinas", label: "Piscinas / Reservatórios", desc: "Tanques, piscinas e reservatórios de água" },
+        { key: "Fossos", label: "Fossos", desc: "Fossos de elevador e caixas de bombagem" },
+        { key: "Tetos", label: "Tetos", desc: "Tetos e palas de betão aparente" },
+        { key: "Colunas", label: "Colunas", desc: "Pilares e colunas estruturais" }
+    ];
+
+    const { maximos, detalhes } = calcularMedicoesMaxEDetalhesDaProposta(validatedPayload.linhas || []);
+    window._pendingPdfMaxSugestao = maximos;
+
+    // Ler valores atualmente preenchidos na sub-aba Medições da Proposta (se existirem)
+    const domMedicoes = {};
+    let hasDomValues = false;
+    document.querySelectorAll('.med-prop-input').forEach(inp => {
+        const el = inp.dataset.elem;
+        const un = inp.dataset.unit;
+        const val = parseFloat(inp.value) || 0;
+        if (el && un) {
+            if (!domMedicoes[el]) domMedicoes[el] = { m2: 0, m3: 0, ml: 0 };
+            domMedicoes[el][un] = val;
+            if (val > 0) hasDomValues = true;
+        }
+    });
+
+    let hasSavedValues = false;
+    if (window.hasCustomMedicoesProposta && window.currentMedicoesProposta) {
+        Object.keys(window.currentMedicoesProposta).forEach(k => {
+            const r = window.currentMedicoesProposta[k];
+            if (r && (r.m2 > 0 || r.m3 > 0 || r.ml > 0)) hasSavedValues = true;
+        });
+    }
+
+    const usarPersonalizados = hasDomValues || hasSavedValues;
+    const fonteInicial = hasDomValues ? domMedicoes : (hasSavedValues ? window.currentMedicoesProposta : maximos);
+
+    let rowsHtml = '';
+    listaElementos.forEach((item, idx) => {
+        const vals = fonteInicial[item.key] || { m2: 0, m3: 0, ml: 0 };
+        const m2Val = vals.m2 > 0 ? Number(vals.m2.toFixed ? vals.m2.toFixed(2) : vals.m2) : '';
+        const m3Val = vals.m3 > 0 ? Number(vals.m3.toFixed ? vals.m3.toFixed(2) : vals.m3) : '';
+        const mlVal = vals.ml > 0 ? Number(vals.ml.toFixed ? vals.ml.toFixed(2) : vals.ml) : '';
+        const bgRow = (idx % 2 === 0) ? '#ffffff' : '#f8fafc';
+
+        const chips = (detalhes[item.key] || []).map(d => {
+            const unitLabel = d.unit === 'm2' ? 'm²' : (d.unit === 'm3' ? 'm³' : 'ml');
+            const countBadge = d.count > 1 ? ` <span style="background:#0056b3; color:#fff; border-radius:8px; padding:1px 5px; font-size:10px; margin-left:3px;" title="${d.count} atividades nesta área">${d.count}×</span>` : '';
+            const tip = (d.atividades && d.atividades.length > 0)
+                ? `Clique para aplicar ${d.qtd} ${unitLabel} (${d.atividades.join(' | ')})`
+                : `Clique para aplicar ${d.qtd} ${unitLabel}`;
+            const safeTip = tip.replace(/"/g, '&quot;');
+            return `<button type="button" onclick="aplicarChipMedicaoModal('${item.key}', '${d.unit}', ${d.qtd})" title="${safeTip}" style="background:#eef6ff; border:1px solid #b8daff; color:#004085; border-radius:14px; padding:3px 9px; font-size:11px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; transition:all 0.15s;">${d.qtd} ${unitLabel}${countBadge}</button>`;
+        }).join(' ');
+
+        const chipsHtml = chips || `<span style="color:#adb5bd; font-size:11px; font-style:italic;">Sem linhas cotadas</span>`;
+
+        rowsHtml += `
+        <tr style="border-bottom: 1px solid #e9ecef; background: ${bgRow};">
+          <td style="padding: 9px 12px; vertical-align: middle;">
+            <div style="font-weight: 700; color: #212529; font-size: 13px;">${item.label}</div>
+            <div style="font-size: 11px; color: #6c757d;">${item.desc}</div>
+          </td>
+          <td style="padding: 9px 10px; vertical-align: middle;">
+            <div style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center;">
+              ${chipsHtml}
+            </div>
+          </td>
+          <td style="padding: 7px 10px; vertical-align: middle;">
+            <div style="position: relative; display: flex; align-items: center;">
+              <input type="number" step="any" min="0" class="modal-med-pdf-input" data-elem="${item.key}" data-unit="m2" value="${m2Val}" placeholder="-" style="width: 100%; text-align: right; padding: 6px 26px 6px 8px; border: 1px solid #ced4da; border-radius: 4px; font-size: 13px; font-weight: 600;">
+              <span style="position: absolute; right: 7px; color: #888; font-size: 11px; pointer-events: none;">m²</span>
+            </div>
+          </td>
+          <td style="padding: 7px 10px; vertical-align: middle;">
+            <div style="position: relative; display: flex; align-items: center;">
+              <input type="number" step="any" min="0" class="modal-med-pdf-input" data-elem="${item.key}" data-unit="m3" value="${m3Val}" placeholder="-" style="width: 100%; text-align: right; padding: 6px 26px 6px 8px; border: 1px solid #ced4da; border-radius: 4px; font-size: 13px; font-weight: 600;">
+              <span style="position: absolute; right: 7px; color: #888; font-size: 11px; pointer-events: none;">m³</span>
+            </div>
+          </td>
+          <td style="padding: 7px 10px; vertical-align: middle;">
+            <div style="position: relative; display: flex; align-items: center;">
+              <input type="number" step="any" min="0" class="modal-med-pdf-input" data-elem="${item.key}" data-unit="ml" value="${mlVal}" placeholder="-" style="width: 100%; text-align: right; padding: 6px 26px 6px 8px; border: 1px solid #ced4da; border-radius: 4px; font-size: 13px; font-weight: 600;">
+              <span style="position: absolute; right: 7px; color: #888; font-size: 11px; pointer-events: none;">ml</span>
+            </div>
+          </td>
+        </tr>`;
+    });
+
+    const bannerInfo = usarPersonalizados
+        ? `✅ <strong>Medições guardadas carregadas.</strong> Verifique ou edite os valores abaixo antes de emitir o PDF.`
+        : `💡 <strong>Sugestão inteligente aplicada (Máx. por elemento):</strong> Atividades repetidas na mesma área não foram somadas. Clique nas etiquetas azuis ou edite qualquer valor se necessário.`;
+
+    const modalHtml = `
+    <div id="modal-confirmar-medicoes-pdf" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.72); z-index: 2147483640; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(3px); padding: 15px; box-sizing: border-box;">
+      <div style="background: #ffffff; border-radius: 10px; width: 880px; max-width: 96vw; max-height: 92vh; display: flex; flex-direction: column; box-shadow: 0 20px 45px rgba(0,0,0,0.45); overflow: hidden; font-family: inherit;">
+        
+        <div style="background: #0056b3; color: #ffffff; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span class="material-symbols-outlined" style="font-size: 24px;">straighten</span>
+            <div>
+              <h3 style="margin: 0; font-size: 17px; font-weight: 700; color: #fff;">Confirmar Quadro "3 | MEDIÇÕES" (Pág. 3 do PDF)</h3>
+              <div style="font-size: 12px; color: #d0e4ff; margin-top: 2px;">Confirme ou ajuste as quantidades estruturais que irão aparecer na tabela de Medições do PDF</div>
+            </div>
+          </div>
+          <button type="button" onclick="fecharModalConfirmacaoMedicoesPDF()" style="background: transparent; border: none; color: #fff; font-size: 22px; cursor: pointer; line-height: 1;">&times;</button>
+        </div>
+
+        <div style="padding: 12px 20px; background: #f1f5f9; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <div id="modal-med-pdf-status" style="font-size: 12px; color: #1e293b; flex: 1; min-width: 240px;">
+            ${bannerInfo}
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" onclick="reaplicarSugestaoMaxModalPDF()" style="background: #17a2b8; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" title="Preencher com a maior área/volume de cada elemento nas linhas da proposta (sem somar atividades)">
+              <span class="material-symbols-outlined" style="font-size: 15px;">auto_fix_high</span> Sugerir Máx. da Proposta
+            </button>
+            <button type="button" onclick="limparInputsModalMedicoesPDF()" style="background: #6c757d; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" title="Colocar todos os campos a vazio (-)">
+              <span class="material-symbols-outlined" style="font-size: 15px;">clear_all</span> Limpar Tudo
+            </button>
+          </div>
+        </div>
+
+        <div style="padding: 15px 20px; overflow-y: auto; flex: 1;">
+          <table style="width: 100%; border-collapse: collapse; border: 1px solid #dee2e6;">
+            <thead>
+              <tr style="background: #f8f9fa; border-bottom: 2px solid #dee2e6; color: #334155;">
+                <th style="width: 28%; text-align: left; padding: 10px 12px; font-size: 12px; font-weight: 700;">Elemento</th>
+                <th style="width: 30%; text-align: left; padding: 10px 10px; font-size: 12px; font-weight: 700;">Quantidades nas Linhas <span style="font-weight:400; color:#64748b;">(clique p/ usar)</span></th>
+                <th style="width: 14%; text-align: center; padding: 10px; font-size: 12px; font-weight: 700;">M2</th>
+                <th style="width: 14%; text-align: center; padding: 10px; font-size: 12px; font-weight: 700;">M3</th>
+                <th style="width: 14%; text-align: center; padding: 10px; font-size: 12px; font-weight: 700;">Ml</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+          <div style="margin-top: 8px; font-size: 11px; color: #64748b;">
+            Nota: Campos vazios ou a zero serão apresentados como hífen (<strong>-</strong>) na tabela <strong>3 | MEDIÇÕES</strong> do PDF. As alterações ficam sincronizadas com o separador <em>Medições da Proposta (Pág. 3)</em>.
+          </div>
+        </div>
+
+        <div style="padding: 14px 20px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 10px;">
+          <button type="button" onclick="fecharModalConfirmacaoMedicoesPDF()" style="background: #e2e8f0; color: #334155; border: none; padding: 10px 18px; border-radius: 5px; font-size: 13px; font-weight: 600; cursor: pointer;">
+            Cancelar / Voltar
+          </button>
+          <button type="button" onclick="confirmarMedicoesEAvancarPDF()" style="background: #28a745; color: #ffffff; border: none; padding: 10px 22px; border-radius: 5px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(40,167,69,0.3);">
+            <span class="material-symbols-outlined" style="font-size: 18px;">picture_as_pdf</span> Confirmar e Gerar PDF
+          </button>
+        </div>
+
+      </div>
+    </div>`;
+
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+}
+
+function aplicarChipMedicaoModal(elem, unit, qtd) {
+    const inp = document.querySelector(`.modal-med-pdf-input[data-elem="${elem}"][data-unit="${unit}"]`);
+    if (inp) {
+        inp.value = qtd;
+        inp.style.borderColor = '#28a745';
+        inp.style.backgroundColor = '#f0fff4';
+        setTimeout(() => {
+            inp.style.borderColor = '#ced4da';
+            inp.style.backgroundColor = '#ffffff';
+        }, 500);
+    }
+}
+
+function reaplicarSugestaoMaxModalPDF() {
+    const maximos = window._pendingPdfMaxSugestao || {};
+    document.querySelectorAll('.modal-med-pdf-input').forEach(inp => {
+        const el = inp.dataset.elem;
+        const un = inp.dataset.unit;
+        const val = (maximos[el] && maximos[el][un] > 0) ? maximos[el][un] : '';
+        inp.value = val;
+    });
+    const st = document.getElementById('modal-med-pdf-status');
+    if (st) st.innerHTML = '💡 <strong>Valores atualizados com o máximo de cada elemento na proposta</strong> (sem somar atividades repetidas).';
+}
+
+function limparInputsModalMedicoesPDF() {
+    document.querySelectorAll('.modal-med-pdf-input').forEach(inp => {
+        inp.value = '';
+    });
+    const st = document.getElementById('modal-med-pdf-status');
+    if (st) st.innerHTML = '🧹 <strong>Campos limpos.</strong> Todos os elementos a vazio aparecerão como <strong>-</strong> no PDF.';
+}
+
+function fecharModalConfirmacaoMedicoesPDF() {
+    const m = document.getElementById('modal-confirmar-medicoes-pdf');
+    if (m) m.remove();
+}
+
+function confirmarMedicoesEAvancarPDF() {
+    const validatedPayload = window._pendingPdfValidatedPayload;
+    if (!validatedPayload) {
+        fecharModalConfirmacaoMedicoesPDF();
+        return;
+    }
+
+    const elementosKeys = ["Fundações", "Muros", "Lajes", "Piscinas", "Fossos", "Tetos", "Colunas"];
+    const medicoesConfirmadas = {};
+    elementosKeys.forEach(k => {
+        medicoesConfirmadas[k] = { m2: 0, m3: 0, ml: 0 };
+    });
+
+    document.querySelectorAll('.modal-med-pdf-input').forEach(inp => {
+        const el = inp.dataset.elem;
+        const un = inp.dataset.unit;
+        const val = parseFloat(String(inp.value).replace(',', '.')) || 0;
+        if (el && un && medicoesConfirmadas[el]) {
+            medicoesConfirmadas[el][un] = val;
+        }
+    });
+
+    // Sincronizar imediatamente com o separador Medições da Proposta (Pág. 3)
+    window.currentMedicoesProposta = medicoesConfirmadas;
+    window.hasCustomMedicoesProposta = true;
+    window.currentMedicoesPropostaProj = String(validatedPayload.projeto || "").trim();
+    if (typeof renderizarTabelaMedicoesProposta === 'function') {
+        renderizarTabelaMedicoesProposta(medicoesConfirmadas);
+    }
+    const statusMsg = document.getElementById('med-proposta-status-msg');
+    if (statusMsg) {
+        statusMsg.innerHTML = '✅ <strong>Medições confirmadas e sincronizadas na geração do PDF.</strong>';
+    }
+
+    validatedPayload.medicoesConfirmadas = medicoesConfirmadas;
+    fecharModalConfirmacaoMedicoesPDF();
+    executarGeracaoPDF(validatedPayload);
+}
+
+window.acquireIlovePdfSession = async function() {
+    try {
+        const pubKey = "project_public_c6cbf46a51003d7944500e717300cd22_BsYKQ59db0ca6966e90de3bcfb1883907b97c";
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 4500);
+        const authRes = await fetch("https:\x2f\x2fapi.ilovepdf.com/v1/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ public_key: pubKey }),
+            signal: ctrl.signal
+        });
+        if (!authRes.ok) { clearTimeout(timer); return null; }
+        const authJson = await authRes.json();
+        if (!authJson || !authJson.token) { clearTimeout(timer); return null; }
+        const startRes = await fetch("https:\x2f\x2fapi.ilovepdf.com/v1/start/compress", {
+            method: "GET",
+            headers: { "Authorization": "Bearer " + authJson.token },
+            signal: ctrl.signal
+        });
+        clearTimeout(timer);
+        if (!startRes.ok) return null;
+        const startJson = await startRes.json();
+        if (!startJson || !startJson.server || !startJson.task) return null;
+        return {
+            token: authJson.token,
+            server: startJson.server,
+            task: startJson.task
+        };
+    } catch (e) {
+        console.warn("acquireIlovePdfSession skipped:", e);
+        return null;
+    }
+};
+
+async function executarGeracaoPDF(validatedPayload) {
     const btnPdf = document.getElementById('btn-prop-pre-visualizar');
     const originalText = btnPdf ? btnPdf.innerHTML : "Gerar PDF";
     if (btnPdf) {
@@ -768,10 +1463,13 @@ function executarGeracaoPDF(validatedPayload) {
     
     const loaderText = document.getElementById('loader-text');
     if (loaderText) {
-        loaderText.innerText = "A guardar e gerar PDF...";
+        loaderText.innerText = "A guardar, gerar e comprimir PDF...";
     }
 
     let myEmail = localStorage.getItem('cc_admin_email') || localStorage.getItem('cc_colab_email');
+    if (typeof window.acquireIlovePdfSession === 'function') {
+        validatedPayload._ilovePdf = await window.acquireIlovePdfSession();
+    }
 
     google.script.run.withSuccessHandler(res => {
         if (loader) loader.style.display = 'none';
@@ -810,7 +1508,7 @@ function executarGeracaoPDF(validatedPayload) {
 
         } else {
             if (typeof showCustomToast === 'function') showCustomToast("Erro ao gerar: " + res.message, "error");
-            else alert("Erro: " + res.message);
+            else openAlertModal("Erro", res.message);
         }
     }).withFailureHandler(err => {
         if (loader) loader.style.display = 'none';
@@ -821,7 +1519,7 @@ function executarGeracaoPDF(validatedPayload) {
             btnPdf.disabled = false;
         }
         if (typeof showCustomToast === 'function') showCustomToast("Erro Servidor: " + err.message, "error");
-        else alert("Erro Servidor: " + err.message);
+        else openAlertModal("Erro Servidor", err.message);
     }).gerarPropostaComercialPDF(validatedPayload, myEmail);
 }
 
@@ -847,7 +1545,7 @@ function confirmarEnvioProposta() {
       
       // 🚀 THE FIX: Use simple inline HTML so the modal doesn't strip or cut off the button
       // And use the direct draft link if the backend provides it!
-      let link = res.draftLink ? res.draftLink : 'https://mail.google.com/mail/u/0/#drafts';
+      let link = res.draftLink ? res.draftLink : 'https:\x2f\x2fmail.google.com/mail/u/0/#drafts';
       let msg = "✅ Rascunho criado com sucesso no seu Gmail!<br><br>" +
                 "<div style='text-align:center;'>" +
                 "<a href='" + link + "' target='_blank' style='display:inline-block; padding:10px 15px; background:#007bff; color:white; text-decoration:none; border-radius:5px; font-weight:bold;'>👉 Abrir Rascunho no Gmail</a>" +
@@ -941,9 +1639,17 @@ function addOrcamentoLine() {
   });
 
   let elemOptions = '<option value="">-- Selecione --</option>';
-  if (window.erpData && window.erpData.calc && window.erpData.calc.elementos) {
-      window.erpData.calc.elementos.forEach(e => elemOptions += `<option value="${e}">${e}</option>`);
-  }
+  const defaultElementos = ["Fundações", "Muros", "Lajes", "Piscinas", "Fossos", "Tetos", "Colunas"];
+  const liveElementos = (window.erpData && window.erpData.calc && Array.isArray(window.erpData.calc.elementos) && window.erpData.calc.elementos.length > 0)
+      ? window.erpData.calc.elementos
+      : defaultElementos;
+  const mergedElementos = [...defaultElementos];
+  liveElementos.forEach(e => {
+      if (e && !mergedElementos.some(m => m.toLowerCase() === String(e).trim().toLowerCase())) {
+          mergedElementos.push(String(e).trim());
+      }
+  });
+  mergedElementos.forEach(e => elemOptions += `<option value="${e}">${e}</option>`);
 
   trMain.innerHTML = `
   <td style="padding:2px;">
@@ -957,6 +1663,7 @@ function addOrcamentoLine() {
   </td>
   <td style="padding:2px;"><select class="novo-orc-elem" style="${slimInput}" onchange="if(typeof calcularNovoOrcamento === 'function') calcularNovoOrcamento()">${elemOptions}</select></td>
   <td style="padding:2px;"><input type="text" class="orc-notes" style="${slimInput}"></td>
+  <td style="padding:2px; width:110px;"><input type="text" class="orc-artigo" list="artigos-datalist" placeholder="ex: 01.02" style="${slimInput} text-align:center;"></td>
   <td style="padding:2px; width:40px;"><input type="text" class="novo-orc-unit" style="${slimInput} background:#eee; text-align:center;" readonly></td>
   <td style="padding:2px; width:60px;"><input type="number" class="novo-orc-qtd" style="${slimInput} text-align:center;" value="1" min="0.1" step="0.1" onchange="calcularNovoOrcamento()"></td>
   
@@ -983,7 +1690,7 @@ function addOrcamentoLine() {
   `;
 
   trControls.innerHTML = `
-  <td colspan="13" style="padding:8px; text-align:right;">
+  <td colspan="14" style="padding:8px; text-align:right;">
       <span style="font-size:11px; color:#666; margin-right:15px; font-style:italic;">Adicionar Item Extra:</span>
       <button type="button" onclick="adicionarItemManualBOM(this, 'mat')" style="background:#17a2b8; color:#fff; border:none; padding:4px 8px; font-size:11px; border-radius:3px; cursor:pointer; margin-right:5px;">+ Material</button>
       <button type="button" onclick="adicionarItemManualBOM(this, 'mo')" style="background:#fd7e14; color:#fff; border:none; padding:4px 8px; font-size:11px; border-radius:3px; cursor:pointer; margin-right:5px;">+ Mão de Obra</button>
@@ -1023,12 +1730,20 @@ function renderizarLinhasComerciais(orcData) {
       if (tempoTh) {
           tempoTh.innerText = 'Tempo (d)'; // Updated to Days!
       }
+      if (!thead.querySelector('.prop-col-acoes')) {
+          const acoesTh = document.createElement('th');
+          acoesTh.scope = 'col';
+          acoesTh.className = 'prop-col-acoes';
+          acoesTh.style.cssText = 'width: 36px; padding: 4px; text-align: center; font-size: 11px; color: #555;';
+          acoesTh.innerHTML = '<span class="visually-hidden">Ações</span>';
+          thead.appendChild(acoesTh);
+      }
   }
   
   tbody.innerHTML = "";
   
   if (!linhasTecnicas || linhasTecnicas.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="16" style="text-align: center; padding: 20px; color: #888;">Nenhuma linha técnica encontrada.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="17" style="text-align: center; padding: 20px; color: #888;">Nenhuma linha técnica encontrada.</td></tr>`;
     return;
   }
 
@@ -1082,11 +1797,17 @@ function renderizarLinhasComerciais(orcData) {
     const slimInput = `width:100%; padding:2px; font-size:11px; border:1px solid #ddd; border-radius:3px; height:22px; text-align:center;`;
     const readonlyInput = `width:100%; padding:2px; font-size:11px; background:transparent; border:none; text-align:right; font-weight:bold; height:22px;`;
 
+    const escAttr = (s) => String(s || "").replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const rowContext = [linha.atividade, linha.elemento && linha.elemento !== '-' ? linha.elemento : '', linha.notas && linha.notas !== '-' ? linha.notas : ''].filter(Boolean).join(' - ');
+    const deleteAriaLabel = escAttr(`Remover linha: ${rowContext || 'Atividade'}`);
+
     tr.innerHTML = `
       <td style="padding: 2px 8px; border-bottom: 1px solid #eee;">
         <strong style="font-size: 11px; color: #333;">${linha.atividade}</strong>
+        ${linha.artigo ? `<span style="display:inline-block; margin-left:6px; padding:1px 5px; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; border-radius:3px; font-size:10px; font-weight:600;">Art. ${linha.artigo}</span>` : ''}
         <div style="font-size: 9px; color: #888;">Elem: ${linha.elemento || '-'}</div>
         <div style="font-size: 9px; color: #aaa;">Notas: ${linha.notas || '-'}</div>
+        <input type="hidden" class="prop-artigo-nome" value="${linha.artigo || ''}">
         <input type="hidden" class="prop-ativ-nome" value="${linha.atividade}">
         <input type="hidden" class="prop-elem-nome" value="${linha.elemento || ''}">
         <input type="hidden" class="prop-notas-nome" value="${linha.notas || ''}">
@@ -1142,6 +1863,11 @@ function renderizarLinhasComerciais(orcData) {
       <td style="padding: 2px 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: bold; font-size: 11px;" class="display-gross-margin">
         0.00 €
       </td>
+      <td style="padding: 2px 4px; border-bottom: 1px solid #eee; text-align: center; width: 36px;">
+        <button type="button" class="btn-prop-delete-line" onclick="removerLinhaProposta(this)" title="Remover linha" aria-label="${deleteAriaLabel}">
+          <span class="material-symbols-outlined" aria-hidden="true" style="font-size: 18px;">delete</span>
+        </button>
+      </td>
     `;
     tbody.appendChild(tr);
   });
@@ -1176,6 +1902,31 @@ function renderizarLinhasComerciais(orcData) {
           calcularTotaisProposta();
       }
   }, 350); 
+}
+
+window.removerLinhaProposta = removerLinhaProposta;
+
+function removerLinhaProposta(btn) {
+  if (!btn) return;
+  const tr = btn.closest('tr');
+  const tbody = document.getElementById('prop-linhas-tbody');
+  if (!tr || !tbody) return;
+
+  const nextRow = tr.nextElementSibling;
+  const prevRow = tr.previousElementSibling;
+  const nextFocusTarget = (nextRow && nextRow.querySelector('.btn-prop-delete-line')) || (prevRow && prevRow.querySelector('.btn-prop-delete-line'));
+
+  tr.remove();
+
+  if (tbody.querySelectorAll('tr .prop-ativ-nome').length === 0) {
+    tbody.innerHTML = `<tr><td colspan="17" style="text-align: center; padding: 20px; color: #888;">Nenhuma linha na proposta.</td></tr>`;
+  } else if (nextFocusTarget) {
+    nextFocusTarget.focus();
+  }
+
+  if (typeof calcularTotaisProposta === 'function') {
+    calcularTotaisProposta();
+  }
 }
 
 // ==========================================================
@@ -1390,18 +2141,19 @@ function addCustoIndiretoAoOrcamento() {
   const qtd = parseFloat(qtdInput.value) || 0;
 
   if (!selectedId) {
-    alert("Por favor, selecione um Custo Indireto da lista.");
+    openAlertModal("Aviso", "Por favor, selecione um Custo Indireto da lista.");
     return;
   }
   if (qtd <= 0) {
-    alert("Por favor, introduza uma Quantidade superior a 0.");
-    qtdInput.focus();
+    openAlertModal("Aviso", "Por favor, introduza uma Quantidade superior a 0.", function() {
+      qtdInput.focus();
+    });
     return;
   }
 
   const masterItem = window.custosIndiretosMasterCache.find(x => String(x.ID) === String(selectedId));
   if (!masterItem) {
-    alert("Custo não encontrado no sistema.");
+    openAlertModal("Erro", "Custo não encontrado no sistema.");
     return;
   }
 
@@ -1629,7 +2381,7 @@ function enviarPropostaEmailUnico(pcId) {
         document.getElementById('loader').style.display = 'none';
         if(res.success) {
             // 🚀 THE FIX: Uses the direct draftLink from the backend!
-            var link = res.draftLink ? res.draftLink : 'https://mail.google.com/mail/u/0/#drafts';
+            var link = res.draftLink ? res.draftLink : 'https:\x2f\x2fmail.google.com/mail/u/0/#drafts';
             var msg = "Rascunho criado com sucesso!<br><br><a href='" + link + "' target='_blank' style='display:inline-block; padding:10px 15px; margin-top:15px; background:#0056b3; color:white; text-decoration:none; border-radius:5px;'>👉 Abrir Rascunho Direto no Gmail</a>";
             openModal("Sucesso", msg);
         } else {
@@ -1661,7 +2413,7 @@ function iniciarEnvioMultiplo() {
         document.getElementById('loader').style.display = 'none';
         if(res.success) {
             // 🚀 THE FIX: Uses the direct draftLink from the backend!
-            var link = res.draftLink ? res.draftLink : 'https://mail.google.com/mail/u/0/#drafts';
+            var link = res.draftLink ? res.draftLink : 'https:\x2f\x2fmail.google.com/mail/u/0/#drafts';
             var msg = "Rascunho criado com sucesso!<br><br><a href='" + link + "' target='_blank' style='display:inline-block; padding:10px 15px; margin-top:15px; background:#0056b3; color:white; text-decoration:none; border-radius:5px;'>👉 Abrir Rascunho Direto no Gmail</a>";
             openModal("Sucesso", msg);
         } else {
@@ -1790,6 +2542,11 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
     let globalAdminData = [];
 
     function loadAdminPipeline(force = false) {
+        if (force) {
+            globalAdminData = [];
+            if (typeof globalPipeline !== 'undefined') globalPipeline = [];
+            if (typeof globalObrasData !== 'undefined') globalObrasData = [];
+        }
         if (!force && globalAdminData && globalAdminData.length > 0) {
             renderAdminKanban();
             return;
@@ -1810,6 +2567,18 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
             document.getElementById('loader').style.display = 'none';
             openModal("Erro Servidor", err.message);
         }).getAdminPipelineData(); // This is the backend function we will build next
+    }
+
+    function reconciliarAdjudicadasFinanceiro() {
+        document.getElementById('loader').style.display = 'flex';
+        document.getElementById('loader-text').innerText = "A sincronizar Adjudicadas com o Pipeline Comercial...";
+        google.script.run.withSuccessHandler(function(res) {
+            if (typeof globalPipeline !== 'undefined') globalPipeline = [];
+            loadAdminPipeline(true);
+        }).withFailureHandler(function(err) {
+            document.getElementById('loader').style.display = 'none';
+            openModal("Erro Servidor", err.message);
+        }).syncAdjudicadasComercialToFinanceiro(true);
     }
 
     function renderAdminKanban() {
@@ -1849,28 +2618,44 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
 
     let h = '';
     const allColumns = zones.flatMap(z => z.columns);
+    const fmtAdminEur = (v) => {
+        const n = Number(v) || 0;
+        return n.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+    };
+    const getCardPipelineAmount = (x, colId) => {
+        if (colId === "Faturas Vencidas") {
+            if (x.hasFaturas) return (Number(x.valorVencido) > 0 ? Number(x.valorVencido) : Number(x.valorPendente)) || 0;
+            return Number(x.valorContratado) || 0;
+        }
+        if (colId === "Faturas Enviadas") {
+            if (x.hasFaturas) return Number(x.valorPendente) || 0;
+            return Number(x.valorContratado) || 0;
+        }
+        return Number(x.valorContratado) || 0;
+    };
 
     zones.forEach(zone => {
-        h += `
-        <div style="background: ${zone.bgColor}; border: 1px solid ${zone.borderColor}; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; flex-shrink: 0; margin-right: 10px;">
-            <h3 style="margin: 0 0 15px 0; color: ${zone.titleColor}; text-align: center; font-size: 16px; font-weight: bold; letter-spacing: 1px;">
-                ZONA: ${zone.name}
-            </h3>
-            <div style="display: flex; gap: 20px; height: 100%;">
-        `;
+        let zoneColsHtml = '';
+        let zoneActiveTotal = 0;
 
         zone.columns.forEach(col => {
             const c = globalAdminData.filter(x => {
-                let rawEst = String(x.estado).trim();
+                let rawEst = String(x.estado || "").trim();
+                let rawLower = rawEst.toLowerCase();
                 let mappedEst = rawEst;
-                if (rawEst === "Auto Inicial") mappedEst = "Adjudicadas";
-                if (rawEst.toLowerCase() === "adjudicadas" || rawEst.toLowerCase() === "adjudicada") mappedEst = "Adjudicadas";
-                if (rawEst === "Admin - Termo de entrega") mappedEst = "Auto por Enviar";
-                if (rawEst === "Auto Cliente") mappedEst = "Auto por Aprovar";
-                if (rawEst === "Faturado - Aguarda Pagamento") mappedEst = "Faturas Enviadas";
-                if (rawEst === "Faturado - Vencido") mappedEst = "Faturas Vencidas";
-                if (rawEst.toLowerCase() === "em preparação" || rawEst.toLowerCase() === "em preparacao") mappedEst = "Enviado a Produção";
-                if (rawEst.toLowerCase() === "terminada" || rawEst.toLowerCase() === "concluída" || rawEst.toLowerCase() === "concluida" || rawEst.toLowerCase() === "pago" || rawEst.toLowerCase() === "autos e entregas") mappedEst = "Terminadas";
+                if (rawLower === "auto inicial" || rawLower === "adjudicadas" || rawLower === "adjudicada") mappedEst = "Adjudicadas";
+                else if (rawLower === "proposta auto") mappedEst = "Proposta Auto";
+                else if (rawLower === "fatura inicial") mappedEst = "Fatura Inicial";
+                else if (rawLower === "enviado a produção" || rawLower === "enviado a producao" || rawLower === "em preparação" || rawLower === "em preparacao") mappedEst = "Enviado a Produção";
+                else if (rawLower === "em produção" || rawLower === "em producao") mappedEst = "Em Produção";
+                else if (rawLower === "termo entrega p/ executar") mappedEst = "Termo Entrega P/ Executar";
+                else if (rawLower === "termo entrega enviado") mappedEst = "Termo Entrega Enviado";
+                else if (rawLower === "auto por enviar" || rawLower === "admin - termo de entrega") mappedEst = "Auto por Enviar";
+                else if (rawLower === "auto por aprovar" || rawLower === "auto cliente") mappedEst = "Auto por Aprovar";
+                else if (rawLower === "faturas por emitir") mappedEst = "Faturas por Emitir";
+                else if (rawLower === "faturas enviadas" || rawLower === "faturado - aguarda pagamento") mappedEst = "Faturas Enviadas";
+                else if (rawLower === "faturas vencidas" || rawLower === "faturado - vencido") mappedEst = "Faturas Vencidas";
+                else if (rawLower === "terminadas" || rawLower === "terminada" || rawLower === "concluída" || rawLower === "concluida" || rawLower === "pago" || rawLower === "autos e entregas") mappedEst = "Terminadas";
                 return mappedEst === col.id;
             });
 
@@ -1882,6 +2667,10 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                 return 0;
             });
             
+            let colTotal = c.reduce((sum, x) => sum + getCardPipelineAmount(x, col.id), 0);
+            if (col.id !== "Terminadas") {
+                zoneActiveTotal += colTotal;
+            }
             let ch = '';
             
             c.forEach(x => {
@@ -1930,9 +2719,10 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                         
                     } else {
                         // Standard Fallback (Manual Adjudication without Portal)
+                        const safeProjEsc = String(x.projeto || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                         actionButton = `
                         <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
-                            <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; sendPortalLinkDraft('${x.obraId}', '${x.projeto}')" style="width:100%; background:#17a2b8; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                            <button onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; sendPortalLinkDraft('${x.obraId}', '${safeProjEsc}')" style="width:100%; background:#17a2b8; color:white; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                                 📧 Pedir Confirmação ao Cliente
                             </button>
                             
@@ -2000,14 +2790,28 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                     cardStyles += ` border: 2px solid #dc3545; box-shadow: 0 0 8px rgba(220,53,69,0.3);`;
                 }
 
+                let cardAmount = getCardPipelineAmount(x, col.id);
+                let amountLabel = "";
+                if (col.id === "Faturas Vencidas" && x.hasFaturas) amountLabel = "Vencido: ";
+                else if (col.id === "Faturas Enviadas" && x.hasFaturas) amountLabel = "Por receber: ";
+                let cardAmountHtml = cardAmount > 0
+                    ? `<div style="margin-top:6px; display:flex; align-items:center; justify-content:space-between; font-size:12px;">
+                           <span style="background:${col.id === 'Faturas Vencidas' ? '#fef2f2' : '#f0fdf4'}; color:${col.id === 'Faturas Vencidas' ? '#dc2626' : '#15803d'}; border:1px solid ${col.id === 'Faturas Vencidas' ? '#fecaca' : '#bbf7d0'}; padding:2px 8px; border-radius:6px; font-weight:700;">${amountLabel}${fmtAdminEur(cardAmount)}</span>
+                       </div>`
+                    : `<div style="margin-top:6px;"><span style="background:#f8fafc; color:#94a3b8; border:1px solid #e2e8f0; padding:2px 7px; border-radius:6px; font-size:10px; font-weight:600;">Sem valor</span></div>`;
+
                 ch += `
                 <div class="k-card" style="${cardStyles}">
                     <div style="display:flex; justify-content:space-between; margin-bottom:8px; align-items:center;">
-                        <span class="k-badge cold" style="font-size:11px; background:#eef2f5; color:#0056b3; border:1px solid #b8daff; margin-right: 5px;">${x.obraId}</span>${badgeHtml}
-                        <span class="material-symbols-outlined action-icon" style="font-size:18px; color:#888; cursor:pointer;" onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; openObraDetails('${x.obraId}')" title="Ver Histórico da Obra">history</span>
+                        <div><span class="k-badge cold" style="font-size:11px; background:#eef2f5; color:#0056b3; border:1px solid #b8daff; margin-right: 5px;">${x.obraId}</span>${badgeHtml}</div>
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <span class="material-symbols-outlined action-icon" style="font-size:18px; color:#15803d; cursor:pointer;" onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; if(typeof window.openObraFinanceiroModal==='function') window.openObraFinanceiroModal('${x.obraId}');" title="Visão Financeira da Obra">account_balance</span>
+                            <span class="material-symbols-outlined action-icon" style="font-size:18px; color:#888; cursor:pointer;" onclick="try{arguments[0] = arguments[0] || window.event; if(arguments[0]) arguments[0].stopPropagation();}catch(e){}; openObraDetails('${x.obraId}')" title="Ver Histórico da Obra">history</span>
+                        </div>
                     </div>
                     <div class="k-card-title" style="font-size:14px; color:#333;">${x.cliente}</div>
                     <div class="k-card-sub" style="font-weight:bold; font-size:15px; color:#0056b3;">${x.projeto}</div>
+                    ${cardAmountHtml}
                     
                     <div style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed #eee;">
                         <span style="font-size: 10px; color: #888; font-weight: bold; text-transform: uppercase;">Mudar Estado Manualmente:</span>
@@ -2019,15 +2823,30 @@ window.addEventListener('load', function() { google.script.run.autoExpirarPropos
                 </div>`;
             });
             
-            h += `<div class="kanban-column" style="min-width: 290px; width: 290px; background: rgba(255,255,255,0.6); border-top: 4px solid ${col.color}; border-radius: 8px;">
-                    <div class="kanban-header" style="border-bottom: 2px solid ${col.color}40; padding-bottom: 10px; margin-bottom: 15px;">
-                        <h3 style="font-size:14px; color:#444; margin: 0; font-weight:bold;">${col.title} <span style="color:#888; font-size:12px; font-weight:normal;">(${c.length})</span></h3>
+            zoneColsHtml += `<div class="kanban-column" style="min-width: 290px; width: 290px; background: rgba(255,255,255,0.6); border-top: 4px solid ${col.color}; border-radius: 8px;">
+                    <div class="kanban-header" style="border-bottom: 2px solid ${col.color}40; padding-bottom: 10px; margin-bottom: 15px; display:flex; flex-direction:column; align-items:flex-start; gap:6px;">
+                        <h3 style="font-size:13.5px; color:#444; margin: 0; font-weight:bold;">${col.title} <span style="color:#888; font-size:12px; font-weight:normal;">(${c.length})</span></h3>
+                        <span style="background:white; color:${col.color}; border:1px solid ${col.color}55; padding:2px 9px; border-radius:10px; font-size:12px; font-weight:800; white-space:nowrap;">${fmtAdminEur(colTotal)}</span>
                     </div>
                     <div class="kanban-cards">${ch}</div>
                   </div>`;
         });
         
-        h += `</div></div>`; 
+        const zoneLabelSuffix = zone.name.includes("FATURAÇÃO") ? "Ativo: " : "";
+        h += `
+        <div style="background: ${zone.bgColor}; border: 1px solid ${zone.borderColor}; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; flex-shrink: 0; margin-right: 10px;">
+            <div style="display:flex; justify-content:center; align-items:center; gap:10px; margin: 0 0 15px 0; flex-wrap:wrap;">
+                <h3 style="margin: 0; color: ${zone.titleColor}; font-size: 16px; font-weight: bold; letter-spacing: 1px;">
+                    ZONA: ${zone.name}
+                </h3>
+                <span style="background: white; color: ${zone.titleColor}; border: 1px solid ${zone.borderColor}; padding: 3px 10px; border-radius: 12px; font-size: 12.5px; font-weight: 800; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
+                    ${zoneLabelSuffix}${fmtAdminEur(zoneActiveTotal)}
+                </span>
+            </div>
+            <div style="display: flex; gap: 20px; height: 100%;">
+                ${zoneColsHtml}
+            </div>
+        </div>`; 
     });
     
     document.getElementById('admin-kanban-container').innerHTML = h;
@@ -2047,11 +2866,13 @@ function updateAdminStatus(obraId, novoEstado) {
             renderAdminKanban(); // Instantly redraw the board
         }
     }
+    if (typeof globalPipeline !== 'undefined') globalPipeline = [];
+    if (typeof globalObrasData !== 'undefined') globalObrasData = [];
 
     // 2. BACKEND SYNC: Send the new status to the database quietly
     google.script.run
     .withFailureHandler(function(err) {
-        alert("Erro ao sincronizar estado manual: " + err.message);
+        openAlertModal("Erro", "Erro ao sincronizar estado manual: " + err.message);
     })
     .forceAdminStatusSync(obraId, novoEstado);
 }
@@ -2166,19 +2987,23 @@ function gatekeeperObras(obraId) {
                 renderAdminKanban(); 
             }
         }
+        if (typeof globalPipeline !== 'undefined') globalPipeline = [];
+        if (typeof globalObrasData !== 'undefined') globalObrasData = [];
 
         // 2. Talk to the backend quietly
         google.script.run
         .withFailureHandler(function(err) {
             modal.style.display = 'none';
-            alert("Erro ao comunicar com o servidor: " + err.message);
-            window.location.reload();
+            openAlertModal("Erro", "Erro ao comunicar com o servidor: " + err.message, function() {
+                window.location.reload();
+            });
         })
         .withSuccessHandler(function(res) {
             modal.style.display = 'none'; // Close modal on success
             if(!res.success) {
-                alert("Erro ao atualizar base de dados: " + res.message);
-                window.location.reload(); 
+                openAlertModal("Erro", "Erro ao atualizar base de dados: " + res.message, function() {
+                    window.location.reload();
+                });
             }
         })
         .serverGatekeeperObras(obraId);
@@ -2232,22 +3057,24 @@ window.toggleProcessoParticular = function() {
 </script>
 <script>
 function confirmarPagamentoProducaoFrontend(obraId, isFinished) {
-    if(!confirm("Confirmar pagamento e concluir processo?")) return;
-    document.getElementById('loader').style.display = 'flex';
-    google.script.run.withSuccessHandler(res => {
-        document.getElementById('loader').style.display = 'none';
-        if(res.success) {
-            if(typeof openModal === 'function') openModal("Sucesso", "Processo marcado como pago e concluído.");
-            else alert("Processo marcado como pago e concluído.");
-            if(typeof loadAdminPipeline === 'function') loadAdminPipeline();
-        } else {
-            if(typeof openModal === 'function') openModal("Erro", res.message);
-            else alert("Erro: " + res.message);
-        }
-    }).withFailureHandler(err => {
-        document.getElementById('loader').style.display = 'none';
-        if(typeof openModal === 'function') openModal("Erro", err.message);
-        else alert("Erro: " + err.message);
-    }).confirmarPagamentoProducao(obraId, isFinished);
+    openConfirmModal("Confirmar Pagamento", "Confirmar pagamento e concluir processo?", function() {
+        document.getElementById('loader').style.display = 'flex';
+        google.script.run.withSuccessHandler(res => {
+            document.getElementById('loader').style.display = 'none';
+            if(res.success) {
+                if(typeof openModal === 'function') openModal("Sucesso", "Processo marcado como pago e concluído.");
+                else openAlertModal("Sucesso", "Processo marcado como pago e concluído.");
+                if(typeof globalPipeline !== 'undefined') globalPipeline = [];
+                if(typeof loadAdminPipeline === 'function') loadAdminPipeline(true);
+            } else {
+                if(typeof openModal === 'function') openModal("Erro", res.message);
+                else openAlertModal("Erro", res.message);
+            }
+        }).withFailureHandler(err => {
+            document.getElementById('loader').style.display = 'none';
+            if(typeof openModal === 'function') openModal("Erro", err.message);
+            else openAlertModal("Erro", err.message);
+        }).confirmarPagamentoProducao(obraId, isFinished);
+    }, "Confirmar", "#28a745");
 }
 </script>

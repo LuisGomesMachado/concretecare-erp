@@ -25,7 +25,7 @@ export function initOpsModules(supabase, coreState) {
         ? Promise.resolve({ data: checklistQuestions })
         : supabase.from("checklist_questions").select("id,question_text,answer_type,phase").eq("is_active", true).order("sort_order"),
       supabase.from("obra_zones").select("*").eq("obra_id", obraId).order("created_at"),
-      supabase.from("concrete_pours").select("*").eq("obra_id", obraId).order("recorded_at", { ascending: false }).limit(50),
+      supabase.from("concrete_pours").select("*,guide_doc:documents!guide_photo_doc_id(id,storage_bucket,storage_path,file_name)").eq("obra_id", obraId).order("recorded_at", { ascending: false }).limit(50),
       supabase.from("extra_works").select("*").eq("obra_id", obraId).order("recorded_at", { ascending: false }).limit(50)
     ]);
 
@@ -55,14 +55,26 @@ export function initOpsModules(supabase, coreState) {
       </div>
     `).join("") || `<p class="muted">Sem atividades planeadas. Clique em "+ Nova Área / Atividade".</p>`;
 
-    // Betonagens (ATC)
+    // Betonagens (ATC) + Tanking Visits Calendar
+    if ($("ov-emp")) {
+      $("ov-emp").innerHTML = (coreState.employees || [])
+        .map((e) => `<option value="${e.id}"${e.id === coreState.employee?.id ? " selected" : ""}>${esc(e.full_name)}</option>`)
+        .join("");
+    }
+    await renderTankingVisitsList(obraId, "obra-visits-list");
+
     const pours = pRes.data || [];
     const totalM3 = pours.reduce((s, p) => s + Number(p.volume_m3 || 0), 0);
     $("dlg-pours-list").innerHTML = (pours.length ? `<div class="muted" style="font-size:12px;font-weight:700;">Total Betonado: ${totalM3.toFixed(1)} m³ (${pours.length} camiões)</div>` : "") +
       (pours.map((p) => `
-        <div class="alloc-row">
-          <span>🚛 <strong>${esc(p.truck_plate || "Camião")}</strong> • ${Number(p.volume_m3)} m³ ${p.concrete_type ? `(${esc(p.concrete_type)})` : ""}</span>
-          <span class="muted">${esc(p.arrival_time || "")}</span>
+        <div class="alloc-row" style="gap:8px;flex-wrap:wrap;">
+          <span>🚛 <strong>${esc(p.truck_plate || "Camião")}</strong> • ${Number(p.volume_m3)} m³ ${p.structural_element ? `[${esc(p.structural_element)}]` : ""} ${p.concrete_type ? `(${esc(p.concrete_type)})` : ""}</span>
+          <span style="display:flex;align-items:center;gap:8px;">
+            ${p.guide_doc?.storage_bucket && p.guide_doc?.storage_path
+              ? `<button type="button" class="btn-secondary" style="padding:2px 8px;font-size:11px;" data-view-storage="${esc(p.guide_doc.storage_bucket)}|${esc(p.guide_doc.storage_path)}">📸 Ver Guia</button>`
+              : ""}
+            <span class="muted">${esc(p.arrival_time || "")}</span>
+          </span>
         </div>
       `).join("") || `<p class="muted">Sem betonagens registadas.</p>`);
 
@@ -380,7 +392,7 @@ export function initOpsModules(supabase, coreState) {
     if (error) { alert("Erro ao criar guia: " + error.message); return; }
 
     await supabase.from("stock_movements").insert(items.map((it) => ({
-      movement_type: "transferencia",
+      movement_type: "transfer",
       guide_id: gRow.id,
       origin_location_id: originId,
       destination_location_id: destId,
@@ -409,7 +421,168 @@ export function initOpsModules(supabase, coreState) {
   // =========================================================================
   // 4. DEDICATED 4-STEP GAS PREPARAÇÃO DE OBRA WIZARD
   // =========================================================================
-  const pw = { obraId: null, obra: null, step: 1, teoDays: 0 };
+  const pw = {
+    obraId: null,
+    obra: null,
+    processId: null,
+    clientId: null,
+    clientName: "",
+    contacts: [],
+    savedDirId: "",
+    savedEncId: "",
+    step: 1,
+    teoDays: 0
+  };
+
+  function formatPwContactMeta(contact) {
+    if (!contact) return `<span class="muted">Sem dados de contacto</span>`;
+    const emailHtml = contact.email
+      ? `<a href="mailto:${esc(contact.email)}">${esc(contact.email)}</a>`
+      : `<span class="muted">S/ Email</span>`;
+    const phoneHtml = contact.phone
+      ? `<a href="tel:${esc(contact.phone)}">${esc(contact.phone)}</a>`
+      : `<span class="muted">S/ Tel</span>`;
+    return `✉️ ${emailHtml} | 📱 ${phoneHtml}`;
+  }
+
+  function buildPwContactOptions(selectedId) {
+    const all = pw.contacts || [];
+    const clientCnts = pw.clientId ? all.filter((c) => c.client_id === pw.clientId) : [];
+    const otherCnts = pw.clientId ? all.filter((c) => c.client_id !== pw.clientId) : all;
+    const renderOpt = (c, showCompany) => {
+      const parts = [c.full_name];
+      if (c.job_role) parts.push(`(${c.job_role})`);
+      if (showCompany && c.clients?.name) parts.push(`— ${c.clients.name}`);
+      return `<option value="${esc(c.id)}"${c.id === selectedId ? " selected" : ""}>${esc(parts.join(" "))}</option>`;
+    };
+    let html = `<option value="">— Selecionar contacto —</option>`;
+    if (clientCnts.length) {
+      const grpLabel = pw.clientName ? `Contactos de ${pw.clientName}` : "Contactos do Cliente";
+      html += `<optgroup label="${esc(grpLabel)}">${clientCnts.map((c) => renderOpt(c, false)).join("")}</optgroup>`;
+    }
+    if (otherCnts.length) {
+      html += `<optgroup label="Outros Contactos">${otherCnts.map((c) => renderOpt(c, true)).join("")}</optgroup>`;
+    }
+    return html;
+  }
+
+  function syncPwContactsDirtyState() {
+    const dirId = $("pw-dir-select")?.value || "";
+    const encId = $("pw-enc-select")?.value || "";
+    const dirty = dirId !== pw.savedDirId || encId !== pw.savedEncId;
+    const btn = $("btn-pw-save-contacts");
+    const status = $("pw-contacts-status");
+    if (btn) btn.hidden = !dirty || !pw.processId;
+    if (status && dirty) {
+      status.textContent = "Alterações por guardar";
+      status.className = "pw-contact-status is-dirty";
+    } else if (status && status.classList.contains("is-dirty")) {
+      status.textContent = "";
+      status.className = "pw-contact-status";
+    }
+  }
+
+  function renderPwContacts(dirId = pw.savedDirId, encId = pw.savedEncId) {
+    const box = $("pw-contacts");
+    if (!box) return;
+    const dir = pw.contacts.find((c) => c.id === dirId) || null;
+    const enc = pw.contacts.find((c) => c.id === encId) || null;
+    const disabledAttr = pw.processId ? "" : " disabled";
+    const clientIdAttr = pw.clientId ? ` data-quick-client-id="${esc(pw.clientId)}"` : "";
+
+    box.innerHTML = `
+      <div class="pw-contact-group">
+        <label class="pw-contact-label" for="pw-dir-select">Diretor de Obra</label>
+        <div class="input-plus-row">
+          <select id="pw-dir-select" name="primary_contact_id" class="pw-contact-select"${disabledAttr}>
+            ${buildPwContactOptions(dir?.id || "")}
+          </select>
+          <button type="button" class="btn-quick-cnt" data-quick-cnt="pw-dir-select"${clientIdAttr} data-quick-role="Diretor de Obra" title="Adicionar Novo Contacto" aria-label="Adicionar novo Diretor de Obra"${disabledAttr}>+</button>
+        </div>
+        <div id="pw-dir-meta" class="pw-contact-meta">${formatPwContactMeta(dir)}</div>
+      </div>
+      <div class="pw-contact-group">
+        <label class="pw-contact-label" for="pw-enc-select">Encarregado (Cliente)</label>
+        <div class="input-plus-row">
+          <select id="pw-enc-select" name="site_manager_contact_id" class="pw-contact-select"${disabledAttr}>
+            ${buildPwContactOptions(enc?.id || "")}
+          </select>
+          <button type="button" class="btn-quick-cnt" data-quick-cnt="pw-enc-select"${clientIdAttr} data-quick-role="Encarregado" title="Adicionar Novo Contacto" aria-label="Adicionar novo Encarregado"${disabledAttr}>+</button>
+        </div>
+        <div id="pw-enc-meta" class="pw-contact-meta">${formatPwContactMeta(enc)}</div>
+      </div>
+      <div class="pw-contact-actions">
+        <span id="pw-contacts-status" class="pw-contact-status" role="status" aria-live="polite">${pw.processId ? "" : "Obra sem processo comercial ligado."}</span>
+        <button type="button" id="btn-pw-save-contacts" class="btn-blue pw-contact-save" hidden>Guardar Contactos</button>
+      </div>
+    `;
+
+    $("pw-dir-select")?.addEventListener("change", () => {
+      const sel = pw.contacts.find((c) => c.id === $("pw-dir-select").value) || null;
+      if ($("pw-dir-meta")) $("pw-dir-meta").innerHTML = formatPwContactMeta(sel);
+      syncPwContactsDirtyState();
+    });
+    $("pw-enc-select")?.addEventListener("change", () => {
+      const sel = pw.contacts.find((c) => c.id === $("pw-enc-select").value) || null;
+      if ($("pw-enc-meta")) $("pw-enc-meta").innerHTML = formatPwContactMeta(sel);
+      syncPwContactsDirtyState();
+    });
+    $("btn-pw-save-contacts")?.addEventListener("click", () => savePwContacts());
+    syncPwContactsDirtyState();
+  }
+
+  async function savePwContacts({ silent = false } = {}) {
+    if (!pw.processId) return true;
+    const dirSelect = $("pw-dir-select");
+    const encSelect = $("pw-enc-select");
+    if (!dirSelect || !encSelect) return true;
+    const dirId = dirSelect.value || "";
+    const encId = encSelect.value || "";
+    if (dirId === pw.savedDirId && encId === pw.savedEncId) return true;
+
+    const btn = $("btn-pw-save-contacts");
+    const status = $("pw-contacts-status");
+    if (btn) btn.disabled = true;
+    try {
+      const { error } = await supabase
+        .from("processes")
+        .update({
+          primary_contact_id: dirId || null,
+          site_manager_contact_id: encId || null
+        })
+        .eq("id", pw.processId);
+      if (error) {
+        if (status) {
+          status.textContent = "Erro ao guardar contactos.";
+          status.className = "pw-contact-status is-error";
+        }
+        if (!silent) alert("Erro ao guardar contactos: " + error.message);
+        return false;
+      }
+      pw.savedDirId = dirId;
+      pw.savedEncId = encId;
+      if (btn) btn.hidden = true;
+      if (status) {
+        status.textContent = "✓ Contactos atualizados";
+        status.className = "pw-contact-status";
+      }
+      return true;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  window.addEventListener("erp:contact-saved", (e) => {
+    const { contact, targetId } = e.detail || {};
+    if (!contact?.id || !$("dlg-preparacao-wizard")?.open) return;
+    const idx = pw.contacts.findIndex((c) => c.id === contact.id);
+    if (idx >= 0) pw.contacts[idx] = contact;
+    else pw.contacts.push(contact);
+    pw.contacts.sort((a, b) => String(a.full_name || "").localeCompare(String(b.full_name || ""), "pt"));
+    const curDir = targetId === "pw-dir-select" ? contact.id : ($("pw-dir-select")?.value || pw.savedDirId);
+    const curEnc = targetId === "pw-enc-select" ? contact.id : ($("pw-enc-select")?.value || pw.savedEncId);
+    renderPwContacts(curDir, curEnc);
+  });
 
   function goToPwStep(step) {
     pw.step = step;
@@ -491,30 +664,24 @@ export function initOpsModules(supabase, coreState) {
     $("dlg-preparacao-wizard").showModal();
 
     // Load full Dossier data in parallel
-    const [fullObraRes, qChkRes, clientCntsRes] = await Promise.all([
-      supabase.from("obras").select("*,processes(id,process_code,address,city,latitude,longitude,primary_contact_id,site_manager_contact_id),proposals(id,proposal_code,quote_id,quotes(teo_days,team_size,total_trips,total_km,total_meals,total_nights,logistics_json))").eq("id", obraId).single(),
+    const [fullObraRes, qChkRes, allCntsRes] = await Promise.all([
+      supabase.from("obras").select("*,processes(id,process_code,address,city,latitude,longitude,primary_contact_id,site_manager_contact_id),proposals(id,proposal_code,total_value,quote_id,quotes(work_type_id,work_types(name),teo_days,team_size,total_trips,total_km,total_meals,total_nights,logistics_json))").eq("id", obraId).single(),
       supabase.from("checklist_questions").select("id,question_text,answer_type,phase").eq("is_active", true).order("sort_order"),
-      obra.client_id ? supabase.from("contacts").select("id,full_name,job_role,email,phone").eq("client_id", obra.client_id).limit(10) : Promise.resolve({ data: [] })
+      supabase.from("contacts").select("id,full_name,job_role,email,phone,client_id,clients(name)").order("full_name")
     ]);
 
     const fo = fullObraRes.data || obra;
     const pcCode = fo.proposals?.proposal_code || obra.obra_code;
     $("pw-sub").textContent = `${obra.clients?.name || "Sem cliente"} | Ref: ${pcCode}`;
 
-    // 1A. Contacts card
-    const cnts = clientCntsRes.data || [];
-    const dir = cnts.find((c) => c.id === fo.processes?.primary_contact_id) || cnts[0] || null;
-    const enc = cnts.find((c) => c.id === fo.processes?.site_manager_contact_id) || (cnts.length > 1 ? cnts[1] : null);
-    $("pw-contacts").innerHTML = `
-      <div style="margin-bottom:10px;">
-        <strong>Diretor de Obra:</strong> ${esc(dir?.full_name || "S/ Contacto")}<br>
-        ✉️ ${dir?.email ? `<a href="mailto:${esc(dir.email)}">${esc(dir.email)}</a>` : "S/ Email"} | 📱 ${dir?.phone ? `<a href="tel:${esc(dir.phone)}">${esc(dir.phone)}</a>` : "S/ Tel"}
-      </div>
-      <div>
-        <strong>Encarregado (Cliente):</strong> ${esc(enc?.full_name || "—")}<br>
-        ✉️ ${enc?.email ? `<a href="mailto:${esc(enc.email)}">${esc(enc.email)}</a>` : "S/ Email"} | 📱 ${enc?.phone ? `<a href="tel:${esc(enc.phone)}">${esc(enc.phone)}</a>` : "S/ Tel"}
-      </div>
-    `;
+    // 1A. Contacts card (editable from Contacts module)
+    pw.processId = fo.process_id || fo.processes?.id || null;
+    pw.clientId = fo.client_id || obra.client_id || null;
+    pw.clientName = obra.clients?.name || "";
+    pw.contacts = allCntsRes.data || [];
+    pw.savedDirId = fo.processes?.primary_contact_id || "";
+    pw.savedEncId = fo.processes?.site_manager_contact_id || "";
+    renderPwContacts(pw.savedDirId, pw.savedEncId);
 
     // 1B. Location + Embedded Google Map
     const locLabel = fo.address || fo.processes?.address || fo.city || fo.processes?.city || "Portugal";
@@ -729,19 +896,54 @@ export function initOpsModules(supabase, coreState) {
     pw.renderActivities = renderPwActivitiesPlanner;
     renderPwActivitiesPlanner();
 
+    // Detect Tanking work type (from quote work_type or hired Tanking activities)
+    const wtName = String(fo.proposals?.quotes?.work_types?.name || "").toLowerCase();
+    const hasTankingActs = hired.some((h) => /\b(aditivo|mws|epel|epem|tanking)\b/i.test(String(h.activity_name || "")));
+    pw.isTanking = wtName.includes("tanking") || hasTankingActs;
+    pw.fullObra = fo;
+
+    const step3Tab = document.querySelector('.prep-wiz-tab[data-pw-step="3"]');
+    if (step3Tab) step3Tab.textContent = pw.isTanking ? "3. Calendário & Assistência" : "3. Alocação de Recursos";
+    if ($("pw-activities-planner")) $("pw-activities-planner").hidden = pw.isTanking;
+    if ($("pw-tanking-panel")) $("pw-tanking-panel").hidden = !pw.isTanking;
+    if ($("pw-tanking-gt-banner")) $("pw-tanking-gt-banner").hidden = !pw.isTanking;
+
+    if (pw.isTanking) {
+      if ($("pw-tk-emp")) {
+        $("pw-tk-emp").innerHTML = (coreState.employees || [])
+          .map((e) => `<option value="${e.id}"${e.id === coreState.employee?.id ? " selected" : ""}>${esc(e.full_name)}</option>`)
+          .join("");
+      }
+      // Compute technical assistance budget from indirect costs
+      const techAssistItems = indItems.filter((x) => /assist|visit|desloc|km|hotel|aloj|refei|estadia/i.test(String(x.nome || "")));
+      const budgetedIndirect = techAssistItems.reduce((s, x) => s + Number(x.total || (Number(x.qtd || 0) * Number(x.preco || x.custo || 0)) || 0), 0);
+      const budgetedVisits = indItems.find((x) => /assist|visit/i.test(String(x.nome || "")))?.qtd || qObj.total_trips || 0;
+      if ($("pw-tk-budget-badge")) {
+        $("pw-tk-budget-badge").textContent = budgetedVisits ? `Orçamentado: ~${budgetedVisits} visitas` : "Assistência Técnica: Pro-Rata";
+      }
+      await renderTankingVisitsList(obraId, "pw-tk-visits-list", {
+        summaryElId: "pw-tk-costs-summary",
+        budgetedIndirect,
+        budgetedVisits
+      });
+    }
+
     // Step 4 — Full Inline GAS Guia de Transporte (Partial Shipments + History)
     await renderPwGuiaStep();
   }
 
-  function printGuiaPdf({ code, origName, destName, dispatchedBy, driver, items }) {
-    const w = window.open("", "_blank", "width=840,height=680");
+  function printGuiaPdf({ code, origName, destName, dispatchedBy, driver, items, receiverName, receiverSigUrl }) {
+    const w = window.open("", "_blank", "width=840,height=720");
     if (!w) return;
+    const logoUrl = `${window.location.origin}/logo-horizontal.png`;
     const matItems = items.filter((i) => !i.isTool);
     const toolItems = items.filter((i) => i.isTool);
     w.document.write(`<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>${esc(code)}</title>
       <style>
         body{font-family:Inter,Arial,sans-serif;margin:36px;color:#1e293b;font-size:13px;}
-        .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #0056b3;padding-bottom:12px;margin-bottom:18px;}
+        .hd{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:3px solid #0056b3;padding-bottom:14px;margin-bottom:20px;}
+        .hd-left{display:flex;flex-direction:column;gap:8px;}
+        .hd-logo{height:54px;width:auto;max-width:290px;object-fit:contain;object-position:left center;display:block;}
         .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:12px 14px;margin-bottom:18px;}
         h3{margin:18px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.4px;}
         table{width:100%;border-collapse:collapse;margin-top:6px;}
@@ -749,12 +951,20 @@ export function initOpsModules(supabase, coreState) {
         th{background:#f1f5f9;font-size:12px;text-transform:uppercase;color:#334155;}
         .tool-hd{color:#b45309;border-bottom:2px solid #f59e0b;padding-bottom:4px;margin-top:24px;}
         .tool-th{background:#fffbeb;color:#92400e;}
-        .sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:44px;text-align:center;}
-        .sig-line{border-top:1px solid #475569;padding-top:6px;font-size:11px;color:#64748b;}
+        .sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:28px;margin-top:96px;text-align:center;align-items:end;}
+        .sig-box{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-height:72px;}
+        .sig-img{max-height:58px;max-width:180px;object-fit:contain;margin-bottom:4px;}
+        .sig-line{width:100%;border-top:1px solid #475569;padding-top:6px;font-size:11px;color:#64748b;}
       </style></head><body>
       <div class="hd">
-        <div><h2 style="margin:0;color:#0056b3;">CONCRETECARE — Guia de Transporte</h2><div style="color:#64748b;margin-top:4px;">Documento de Expedição de Materiais &amp; Controlo de Estaleiro</div></div>
-        <div style="text-align:right;"><strong style="font-size:15px;">${esc(code)}</strong><br><span style="color:#64748b;">${new Date().toLocaleString("pt-PT")}</span></div>
+        <div class="hd-left">
+          <img src="${logoUrl}" alt="ConcreteCare" class="hd-logo">
+          <div>
+            <h2 style="margin:0;color:#0056b3;font-size:19px;">Guia de Transporte</h2>
+            <div style="color:#64748b;margin-top:2px;font-size:12px;">Documento de Expedição de Materiais &amp; Controlo de Estaleiro</div>
+          </div>
+        </div>
+        <div style="text-align:right;align-self:flex-start;"><strong style="font-size:15px;">${esc(code)}</strong><br><span style="color:#64748b;">${new Date().toLocaleString("pt-PT")}</span></div>
       </div>
       <div class="grid">
         <div><strong>Origem (Carga):</strong><br>${esc(origName)}</div>
@@ -775,11 +985,14 @@ export function initOpsModules(supabase, coreState) {
           <tbody>${toolItems.map((i) => `<tr><td>${esc(i.name)}</td><td style="text-align:center;">${esc(i.unit || "un")}</td><td style="text-align:right;"><strong>${Number(i.qty)}</strong></td></tr>`).join("")}</tbody>
         </table>` : ""}
       <div class="sigs">
-        <div class="sig-line">Expedido por (${esc(dispatchedBy)})</div>
-        <div class="sig-line">Motorista / Transportador</div>
-        <div class="sig-line">Receção em Obra (Data / Assinatura)</div>
+        <div class="sig-box"><div class="sig-line">Expedido por (${esc(dispatchedBy)})</div></div>
+        <div class="sig-box"><div class="sig-line">Motorista / Transportador</div></div>
+        <div class="sig-box">
+          ${receiverSigUrl ? `<img src="${esc(receiverSigUrl)}" alt="Assinatura Receção" class="sig-img">` : ""}
+          <div class="sig-line">${receiverName ? `Recebido por: ${esc(receiverName)}` : "Receção em Obra (Data / Assinatura)"}</div>
+        </div>
       </div>
-      <script>setTimeout(()=>window.print(),300);</script></body></html>`);
+      <script>setTimeout(()=>window.print(),350);</script></body></html>`);
     w.document.close();
   }
 
@@ -820,8 +1033,8 @@ export function initOpsModules(supabase, coreState) {
     const jobLocId = jobLocRes.data?.id || null;
     let movQuery = supabase
       .from("stock_movements")
-      .select("id,resource_id,quantity,guide_id,resources(name,unit,category),transport_guides(id,guide_code,dispatched_at,status,dispatched_by_name,transported_by_name,origin:origin_location_id(name))")
-      .eq("movement_type", "transferencia")
+      .select("id,resource_id,quantity,guide_id,resources(name,unit,category),transport_guides(id,guide_code,dispatched_at,status,dispatched_by_name,transported_by_name,received_by_name,origin:origin_location_id(name))")
+      .eq("movement_type", "transfer")
       .order("recorded_at", { ascending: false });
     if (jobLocId) {
       movQuery = movQuery.or(`obra_id.eq.${pw.obraId},destination_location_id.eq.${jobLocId}`);
@@ -889,8 +1102,12 @@ export function initOpsModules(supabase, coreState) {
               <td>${esc(g.origin?.name || "—")}</td>
               <td>${esc(g.transported_by_name || "—")}</td>
               <td>${g.items.filter((x) => !x.isTool).length} mat. / ${g.items.filter((x) => x.isTool).length} ferr.</td>
-              <td><span class="badge ${g.status === "recebida" ? "badge-ok" : "badge-warn"}">${esc(g.status)}</span></td>
-              <td><button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-pw-reprint-gt="${i}">🖨️ PDF</button></td>
+              <td><span class="badge ${g.status === "recebido" ? "badge-ok" : "badge-warn"}">${esc(g.status)}</span></td>
+              <td style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="btn-secondary" style="padding:3px 8px;font-size:11px;" data-pw-reprint-gt="${i}">🖨️ PDF</button>
+                ${g.status !== "recebido" ? `<button type="button" class="btn-primary" style="padding:3px 8px;font-size:11px;background:#16a34a;border-color:#16a34a;" data-pw-confirm-gt="${g.id}">✓ Confirmar Receção</button>` : ""}
+                <button type="button" class="icon-action icon-del" style="color:#dc2626;" data-pw-del-gt="${g.id}" data-pw-del-code="${esc(g.guide_code)}" title="Apagar Guia de Transporte" aria-label="Apagar Guia ${esc(g.guide_code)}"><span class="material-symbols-outlined" style="font-size:18px;">delete</span></button>
+              </td>
             </tr>`).join("")}</tbody>
           </table></div>`
         : "Nenhuma guia emitida até ao momento.";
@@ -1011,13 +1228,18 @@ export function initOpsModules(supabase, coreState) {
     e.target.value = "";
   });
 
-  async function savePwProgress() {
+  async function savePwProgress({ finish = false } = {}) {
     if (!pw.obraId) return;
-    await supabase.from("obras").update({
+    await savePwContacts({ silent: true });
+    const patch = {
       planned_start_date: $("pw-start-date").value || null,
       planned_end_date: $("pw-end-date").value || null,
       planning_status: "concluido"
-    }).eq("id", pw.obraId);
+    };
+    if (finish && ["adjudicada", "em_preparacao"].includes(pw.obra?.status)) {
+      patch.status = "planeada";
+    }
+    await supabase.from("obras").update(patch).eq("id", pw.obraId);
 
     const inputs = Array.from(document.querySelectorAll(".pw-chk-inp")).filter((i) => i.value.trim());
     if (inputs.length) {
@@ -1036,7 +1258,7 @@ export function initOpsModules(supabase, coreState) {
         })));
       }
     }
-    if (Array.isArray(pw.activityCards) && pw.activityCards.length) {
+    if (!pw.isTanking && Array.isArray(pw.activityCards) && pw.activityCards.length) {
       const zoneRows = [];
       for (const ac of pw.activityCards) {
         for (const ar of ac.areas) {
@@ -1072,7 +1294,7 @@ export function initOpsModules(supabase, coreState) {
     if (pw.step < 4) {
       goToPwStep(pw.step + 1);
     } else {
-      await savePwProgress();
+      await savePwProgress({ finish: true });
       $("dlg-preparacao-wizard").close();
     }
   });
@@ -1107,7 +1329,7 @@ export function initOpsModules(supabase, coreState) {
         const cleanCode = `JOB-${String(pw.obra.obra_code || pw.obraId).replace(/[^A-Z0-9]/gi, "").slice(-10)}`;
         const { data: created, error: locErr } = await supabase.from("locations").insert({
           location_code: cleanCode,
-          location_type: "jobsite",
+          location_type: "job_site",
           name: `${destName} (${pw.obra.obra_code})`,
           obra_id: pw.obraId,
           status: "active",
@@ -1120,6 +1342,7 @@ export function initOpsModules(supabase, coreState) {
       const code = `GT-${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)}`;
       const { data: gRow, error: gErr } = await supabase.from("transport_guides").insert({
         guide_code: code,
+        obra_id: pw.obraId,
         origin_location_id: originId,
         destination_location_id: jobLoc.id,
         dispatched_by_id: coreState.employee?.id || null,
@@ -1130,7 +1353,7 @@ export function initOpsModules(supabase, coreState) {
       if (gErr) throw gErr;
 
       const { error: mErr } = await supabase.from("stock_movements").insert(items.map((it) => ({
-        movement_type: "transferencia",
+        movement_type: "transfer",
         guide_id: gRow.id,
         obra_id: pw.obraId,
         origin_location_id: originId,
@@ -1156,7 +1379,33 @@ export function initOpsModules(supabase, coreState) {
     }
   });
 
-  $("pw-gt-history")?.addEventListener("click", (e) => {
+  $("pw-gt-history")?.addEventListener("click", async (e) => {
+    const delBtn = e.target.closest("[data-pw-del-gt]");
+    if (delBtn) {
+      const guideId = delBtn.dataset.pwDelGt;
+      const code = delBtn.dataset.pwDelCode || "esta guia";
+      if (!(await window.erpConfirm(`Apagar a Guia de Transporte ${code} e reverter os movimentos de stock associados?`, "Apagar Guia de Transporte"))) return;
+      delBtn.disabled = true;
+      try {
+        await supabase.from("stock_movements").delete().eq("guide_id", guideId);
+        const { error: dErr } = await supabase.from("transport_guides").delete().eq("id", guideId);
+        if (dErr) throw dErr;
+        await renderPwGuiaStep();
+        await coreState.refreshAll?.();
+      } catch (err) {
+        alert("Erro ao apagar guia: " + (err.message || err));
+      } finally {
+        delBtn.disabled = false;
+      }
+      return;
+    }
+
+    const confirmBtn = e.target.closest("[data-pw-confirm-gt]");
+    if (confirmBtn) {
+      openErpGuiaSignDialog(confirmBtn.dataset.pwConfirmGt, pw.obraId);
+      return;
+    }
+
     const btn = e.target.closest("[data-pw-reprint-gt]");
     if (!btn) return;
     const g = (pw.gtHistory || [])[Number(btn.dataset.pwReprintGt)];
@@ -1170,6 +1419,425 @@ export function initOpsModules(supabase, coreState) {
       items: g.items
     });
   });
+
+  // =========================================================================
+  // 5. TANKING DELIVERY GATE (Assinatura Receção Guia -> 50% Invoice + Em Execução)
+  // =========================================================================
+  let gtSignState = { guideId: null, obraId: null, drawing: false, hasInk: false };
+
+  function initGtSignCanvas() {
+    const cv = $("gt-sign-canvas");
+    if (!cv || cv.dataset.bound) return;
+    cv.dataset.bound = "1";
+    const ctx = cv.getContext("2d");
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    const getPos = (ev) => {
+      const r = cv.getBoundingClientRect();
+      return { x: ((ev.clientX - r.left) / r.width) * cv.width, y: ((ev.clientY - r.top) / r.height) * cv.height };
+    };
+    cv.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      cv.setPointerCapture(ev.pointerId);
+      gtSignState.drawing = true;
+      gtSignState.hasInk = true;
+      const p = getPos(ev);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+    });
+    cv.addEventListener("pointermove", (ev) => {
+      if (!gtSignState.drawing) return;
+      const p = getPos(ev);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    });
+    const stop = () => { gtSignState.drawing = false; };
+    cv.addEventListener("pointerup", stop);
+    cv.addEventListener("pointercancel", stop);
+
+    $("btn-gt-sign-clear")?.addEventListener("click", () => {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      gtSignState.hasInk = false;
+    });
+    $("dlg-gt-sign")?.addEventListener("close", (e) => { e.currentTarget.returnValue = ""; });
+    $("btn-gt-sign-submit")?.addEventListener("click", async () => {
+      const name = ($("gt-sign-name")?.value || "").trim();
+      const role = ($("gt-sign-role")?.value || "").trim();
+      if (!name) { alert("Indique o nome de quem recebe os materiais em obra."); return; }
+      const btn = $("btn-gt-sign-submit");
+      btn.disabled = true;
+      try {
+        const sigDataUrl = gtSignState.hasInk ? cv.toDataURL("image/png") : null;
+        await confirmTransportGuideDelivery(gtSignState.guideId, gtSignState.obraId, name, role, sigDataUrl);
+        $("dlg-gt-sign").close();
+        await renderPwGuiaStep();
+        await coreState.refreshAll?.();
+      } catch (err) {
+        alert("Erro ao confirmar receção: " + (err.message || err));
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
+  function openErpGuiaSignDialog(guideId, obraId) {
+    initGtSignCanvas();
+    gtSignState = { guideId, obraId, drawing: false, hasInk: false };
+    const cv = $("gt-sign-canvas");
+    if (cv) cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+    if ($("gt-sign-name")) $("gt-sign-name").value = "";
+    if ($("gt-sign-role")) $("gt-sign-role").value = "";
+    $("dlg-gt-sign")?.showModal();
+  }
+
+  async function confirmTransportGuideDelivery(guideId, obraId, receivedByName, receiverRole = "", signatureDataUrl = null) {
+    const nowIso = new Date().toISOString();
+    let sigDocId = null;
+    if (signatureDataUrl) {
+      try {
+        const blob = await (await fetch(signatureDataUrl)).blob();
+        const path = `signatures/gt-${guideId}.png`;
+        const { error: upErr } = await supabase.storage.from("field-task-photos").upload(path, blob, { upsert: true, contentType: "image/png" });
+        if (!upErr) {
+          const { data: doc } = await supabase.from("documents").insert({
+            entity_type: "guide",
+            entity_id: guideId,
+            doc_category: "assinatura_rececao_guia",
+            storage_provider: "supabase_storage",
+            storage_bucket: "field-task-photos",
+            storage_path: path,
+            file_name: `gt-${guideId}.png`,
+            mime_type: "image/png",
+            uploaded_by: coreState.employee?.id || null
+          }).select("id").single();
+          sigDocId = doc?.id || null;
+        }
+      } catch (_) {}
+    }
+
+    const { error: gErr } = await supabase.from("transport_guides").update({
+      status: "recebido",
+      received_by_name: receivedByName || "Cliente",
+      receiver_role: receiverRole || null,
+      receiver_signature_doc_id: sigDocId,
+      received_at: nowIso
+    }).eq("id", guideId);
+    if (gErr) throw gErr;
+
+    await supabase.from("stock_movements").update({ is_confirmed: true }).eq("guide_id", guideId);
+
+    const { data: fo } = await supabase
+      .from("obras")
+      .select("id,obra_code,project_name,status,proposals(id,proposal_code,total_value)")
+      .eq("id", obraId)
+      .single();
+
+    if (fo && ["adjudicada", "em_preparacao", "planeada"].includes(fo.status)) {
+      await supabase.from("obras").update({
+        status: "em_execucao",
+        logistics_status: "concluido",
+        actual_start_date: new Date().toISOString().slice(0, 10)
+      }).eq("id", obraId);
+
+      // Signal Finance to issue the remaining 50% invoice & create pending invoice record if not yet created
+      const totalVal = Number(fo.proposals?.total_value || 0);
+      const halfVal = totalVal > 0 ? Number((totalVal * 0.5).toFixed(2)) : 0;
+      const invCode = `FAT-50-${String(fo.obra_code || "OB").replace(/^OBRA-|^OBR-/i, "")}`;
+
+      const { data: existingInv } = await supabase.from("invoices").select("id").eq("invoice_code", invCode).maybeSingle();
+      if (!existingInv && halfVal > 0) {
+        await supabase.from("invoices").insert({
+          invoice_code: invCode,
+          obra_id: obraId,
+          description: `Restantes 50% — Materiais Rececionados em Obra (${fo.project_name})`,
+          amount: halfVal,
+          issued_at: new Date().toISOString().slice(0, 10),
+          status: "pendente_toconline",
+          created_by_id: coreState.employee?.id || null
+        });
+      }
+
+      await supabase.from("notifications").insert([
+        {
+          recipient_role: "office",
+          title: `💰 Emitir Fatura 50% Restantes — ${fo.project_name}`,
+          message: `Receção de materiais confirmada por ${receivedByName}. Emitir fatura dos restantes 50%${halfVal > 0 ? ` (${halfVal.toFixed(2)} € s/ IVA)` : ""}. Obra movida para Em Execução.`,
+          action_route: "financeiro"
+        },
+        {
+          recipient_role: "admin",
+          title: `🚀 Obra em Execução — ${fo.project_name}`,
+          message: `Materiais confirmados em obra por ${receivedByName}. Fatura dos 50% sinalizada ao Financeiro.`,
+          action_route: "obras"
+        }
+      ]);
+
+      alert(`✓ Receção confirmada!\n• Fatura dos restantes 50% sinalizada ao Financeiro.\n• Obra "${fo.project_name}" movida para Em Execução.`);
+    } else {
+      alert("✓ Receção da Guia de Transporte confirmada!");
+    }
+  }
+
+  // =========================================================================
+  // 6. TANKING VISITS CALENDAR + DUAL GOOGLE CALENDAR SYNC + VISIT EXPENSES
+  // =========================================================================
+  async function syncVisitToGoogleCalendar(visitId, action = "upsert") {
+    try {
+      const { data, error } = await supabase.functions.invoke("tanking-calendar-sync", {
+        body: {
+          visitId,
+          action,
+          callerEmail: coreState.employee?.email || ""
+        }
+      });
+      if (error) return { ok: false, error: error.message };
+      return data || { ok: false };
+    } catch (e) {
+      return { ok: false, error: e?.message || String(e) };
+    }
+  }
+
+  async function renderTankingVisitsList(obraId, containerId, opts = {}) {
+    const box = $(containerId);
+    if (!box || !obraId) return;
+
+    const [vRes, cRes] = await Promise.all([
+      supabase
+        .from("tanking_visits")
+        .select("*,employees:assigned_employee_id(id,full_name,email)")
+        .eq("obra_id", obraId)
+        .order("scheduled_start", { ascending: true }),
+      supabase
+        .from("obra_indirect_costs")
+        .select("id,visit_id,cost_category,actual_amount,notes,recorded_at")
+        .eq("obra_id", obraId)
+        .not("visit_id", "is", null)
+    ]);
+
+    const visits = vRes.data || [];
+    const costs = cRes.data || [];
+    const costByVisit = new Map();
+    let totalSpent = 0;
+    for (const c of costs) {
+      const amt = Number(c.actual_amount || 0);
+      totalSpent += amt;
+      costByVisit.set(c.visit_id, (costByVisit.get(c.visit_id) || 0) + amt);
+    }
+
+    if (opts.summaryElId && $(opts.summaryElId)) {
+      const activeVisits = visits.filter((v) => v.status !== "cancelado");
+      const pendingClient = visits.filter((v) => v.status === "pendente_confirmacao").length;
+      const completed = visits.filter((v) => v.status === "concluido").length;
+      const offeredCnt = activeVisits.filter((v) => v.is_offered).length;
+      $(opts.summaryElId).innerHTML = `
+        <div style="background:#fff;border:1px solid #bae6fd;border-radius:6px;padding:8px 10px;">
+          <div class="muted" style="font-size:10.5px;font-weight:700;">VISITAS AGENDADAS</div>
+          <strong style="font-size:1rem;color:#0369a1;">${activeVisits.length}${opts.budgetedVisits ? ` / ~${opts.budgetedVisits}` : ""}</strong>
+          <div class="muted" style="font-size:11px;">${completed} concluídas${pendingClient ? ` • <span style="color:#d97706;font-weight:700;">${pendingClient} pedido(s) cliente</span>` : ""}</div>
+        </div>
+        <div style="background:#fff;border:1px solid #bae6fd;border-radius:6px;padding:8px 10px;">
+          <div class="muted" style="font-size:10.5px;font-weight:700;">CUSTOS INDIRETOS REAIS</div>
+          <strong style="font-size:1rem;color:#b45309;">${totalSpent.toFixed(2)} €</strong>
+          <div class="muted" style="font-size:11px;">${opts.budgetedIndirect ? `Orç: ${Number(opts.budgetedIndirect).toFixed(2)} €` : "Deslocações, hotéis, refeições"}</div>
+        </div>
+        <div style="background:#fff;border:1px solid #bae6fd;border-radius:6px;padding:8px 10px;">
+          <div class="muted" style="font-size:10.5px;font-weight:700;">ASSISTÊNCIA OFERECIDA</div>
+          <strong style="font-size:1rem;color:#6d28d9;">${offeredCnt} visita(s)</strong>
+          <div class="muted" style="font-size:11px;">Custos rastreados; omitida em Autos</div>
+        </div>
+      `;
+    }
+
+    const typeLabel = (t) => t === "betonagem" ? "🚛 Betonagem" : t === "juntas" ? "🔧 Juntas" : "👷 Assistência";
+    const statusBadge = (s) => {
+      if (s === "pendente_confirmacao") return `<span class="badge badge-warn">⏳ Pedido Cliente</span>`;
+      if (s === "confirmado") return `<span class="badge badge-ok">✓ Confirmado</span>`;
+      if (s === "em_curso") return `<span class="badge" style="background:#dbeafe;color:#1d4ed8;">🔵 Em Curso</span>`;
+      if (s === "concluido") return `<span class="badge badge-ok">✅ Concluído</span>`;
+      return `<span class="badge badge-neutral">✕ Cancelado</span>`;
+    };
+
+    box.innerHTML = visits.map((v) => {
+      const dt = v.scheduled_start ? new Date(v.scheduled_start).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+      const vCost = costByVisit.get(v.id) || 0;
+      const gcalBadges = [
+        v.google_tech_event_id ? `<span title="Sincronizado no Google Calendar do Técnico" style="font-size:10.5px;background:#dcfce7;color:#166534;padding:2px 6px;border-radius:10px;font-weight:700;">📅 Técnico ✓</span>` : "",
+        v.google_ops_event_id ? `<span title="Sincronizado no Google Calendar de Operações" style="font-size:10.5px;background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:10px;font-weight:700;">📅 Operações ✓</span>` : ""
+      ].filter(Boolean).join(" ");
+
+      const billingTag = v.is_offered
+        ? `<span style="font-size:11px;background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:10px;font-weight:700;">🎁 Oferecida (s/ Auto)</span>`
+        : (v.auto_id
+          ? `<span style="font-size:11px;background:#dcfce7;color:#166534;padding:2px 7px;border-radius:10px;font-weight:700;">✓ Faturada em Auto</span>`
+          : `<span style="font-size:11px;background:#f1f5f9;color:#334155;padding:2px 7px;border-radius:10px;font-weight:700;">💶 Pro-Rata: ${Number(v.billable_unit_price || 0).toFixed(2)} €</span>`);
+
+      return `<div class="card" style="padding:10px 12px;border-left:4px solid ${v.status === "pendente_confirmacao" ? "#f59e0b" : v.status === "cancelado" ? "#94a3b8" : "#0056b3"};opacity:${v.status === "cancelado" ? "0.65" : "1"};">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:6px;">
+          <div>
+            <strong>${typeLabel(v.visit_type)}</strong> — <strong>${esc(dt)}</strong> ${statusBadge(v.status)}
+            <div class="muted" style="font-size:11.5px;margin-top:3px;">
+              ${v.predicted_element ? `Elemento: <strong>${esc(v.predicted_element)}</strong> • ` : ""}
+              ${v.predicted_qty ? `Previsto: <strong>${Number(v.predicted_qty)} ${esc(v.predicted_unit || "m3")}</strong> • ` : ""}
+              Técnico: <strong>${esc(v.employees?.full_name || "Por atribuir")}</strong>
+              ${v.requested_by === "client" ? ` • <em>Pedido por ${esc(v.requested_by_name || v.requested_by_email || "Cliente")}</em>` : ""}
+            </div>
+            ${v.notes ? `<div style="font-size:11.5px;color:#475569;margin-top:2px;">📝 ${esc(v.notes)}</div>` : ""}
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+            ${billingTag}
+            ${gcalBadges}
+            <span style="font-size:11px;color:#b45309;font-weight:700;">Custos: ${vCost.toFixed(2)} €</span>
+          </div>
+        </div>
+        ${v.status !== "cancelado" ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid #f1f5f9;">
+          ${v.status === "pendente_confirmacao" ? `<button type="button" class="btn-primary" style="font-size:11px;padding:4px 9px;background:#16a34a;border-color:#16a34a;" data-tk-action="confirm" data-tk-id="${v.id}" data-tk-obra="${obraId}" data-tk-box="${containerId}">✓ Confirmar &amp; Google Calendar</button>` : ""}
+          ${v.status === "confirmado" || v.status === "em_curso" ? `<button type="button" class="btn-secondary" style="font-size:11px;padding:4px 9px;" data-tk-action="complete" data-tk-id="${v.id}" data-tk-obra="${obraId}" data-tk-box="${containerId}">✅ Marcar Concluída</button>` : ""}
+          <button type="button" class="btn-secondary" style="font-size:11px;padding:4px 9px;" data-tk-action="sync" data-tk-id="${v.id}" data-tk-obra="${obraId}" data-tk-box="${containerId}">🔄 Sync GCal</button>
+          <button type="button" class="btn-secondary" style="font-size:11px;padding:4px 9px;" data-tk-action="cost" data-tk-id="${v.id}" data-tk-obra="${obraId}" data-tk-box="${containerId}">🧾 + Custo Visita</button>
+          <button type="button" class="btn-secondary" style="font-size:11px;padding:4px 9px;" data-tk-action="toggle-offer" data-tk-id="${v.id}" data-tk-val="${v.is_offered ? "false" : "true"}" data-tk-obra="${obraId}" data-tk-box="${containerId}">${v.is_offered ? "💶 Tornar Faturável" : "🎁 Marcar Oferecida"}</button>
+          <button type="button" class="btn-danger-sm" style="font-size:11px;padding:4px 9px;" data-tk-action="cancel" data-tk-id="${v.id}" data-tk-obra="${obraId}" data-tk-box="${containerId}">✕ Cancelar</button>
+        </div>` : ""}
+      </div>`;
+    }).join("") || `<p class="muted" style="margin:4px 0;">Sem visitas ou betonagens agendadas. Clique em "+ Agendar Visita / Betonagem" ou aguarde pedido do cliente no Portal.</p>`;
+  }
+
+  async function saveNewTankingVisit({ obraId, type, startLocal, empId, elem, qty, unit, price, notes, isOffered, listBoxId, summaryElId }) {
+    if (!obraId || !startLocal) { alert("Indique a data e hora da visita."); return false; }
+    const startIso = new Date(startLocal).toISOString();
+    const endIso = new Date(new Date(startLocal).getTime() + 3 * 3600 * 1000).toISOString();
+
+    const { data: created, error } = await supabase.from("tanking_visits").insert({
+      obra_id: obraId,
+      visit_type: type || "betonagem",
+      status: "confirmado",
+      requested_by: "internal",
+      requested_by_name: coreState.employee?.full_name || "Admin",
+      requested_by_email: coreState.employee?.email || null,
+      assigned_employee_id: empId || coreState.employee?.id || null,
+      scheduled_start: startIso,
+      scheduled_end: endIso,
+      predicted_element: elem || null,
+      predicted_qty: qty ? Number(qty) : null,
+      predicted_unit: unit || "m3",
+      billable_unit_price: Number(price || 0),
+      is_offered: Boolean(isOffered),
+      notes: notes || null
+    }).select("id").single();
+
+    if (error) { alert("Erro ao agendar visita: " + error.message); return false; }
+
+    const syncRes = await syncVisitToGoogleCalendar(created.id, "upsert");
+    await renderTankingVisitsList(obraId, listBoxId, summaryElId ? { summaryElId } : {});
+    const techMsg = syncRes?.techCalendar?.synced ? "Técnico ✓" : `Técnico (${syncRes?.techCalendar?.reason || syncRes?.techCalendar?.error || "pendente"})`;
+    const opsMsg = syncRes?.opsCalendar?.synced ? "Operações ✓" : `Operações (${syncRes?.opsCalendar?.reason || syncRes?.opsCalendar?.error || "pendente"})`;
+    alert(`✓ Visita agendada!\nGoogle Calendar: ${techMsg} | ${opsMsg}`);
+    return true;
+  }
+
+  // Prep Wizard Tanking Visit form bindings
+  $("btn-pw-tk-add-toggle")?.addEventListener("click", () => {
+    $("pw-tk-add-form").hidden = !$("pw-tk-add-form").hidden;
+  });
+  $("btn-pw-tk-cancel")?.addEventListener("click", () => { $("pw-tk-add-form").hidden = true; });
+  $("btn-pw-tk-save")?.addEventListener("click", async () => {
+    const ok = await saveNewTankingVisit({
+      obraId: pw.obraId,
+      type: $("pw-tk-type").value,
+      startLocal: $("pw-tk-start").value,
+      empId: $("pw-tk-emp").value,
+      elem: $("pw-tk-elem").value,
+      qty: $("pw-tk-qty").value,
+      unit: $("pw-tk-unit").value,
+      price: $("pw-tk-price").value,
+      notes: $("pw-tk-notes").value.trim(),
+      isOffered: $("pw-tk-offered").checked,
+      listBoxId: "pw-tk-visits-list",
+      summaryElId: "pw-tk-costs-summary"
+    });
+    if (ok) $("pw-tk-add-form").hidden = true;
+  });
+
+  // Obra Modal Betonagem tab Tanking Visit form bindings
+  $("btn-obra-add-visit-toggle")?.addEventListener("click", () => {
+    $("obra-visit-add-form").hidden = !$("obra-visit-add-form").hidden;
+  });
+  $("btn-ov-cancel")?.addEventListener("click", () => { $("obra-visit-add-form").hidden = true; });
+  $("btn-ov-save")?.addEventListener("click", async () => {
+    const ok = await saveNewTankingVisit({
+      obraId: coreState.activeObraId,
+      type: $("ov-type").value,
+      startLocal: $("ov-start").value,
+      empId: $("ov-emp").value,
+      elem: $("ov-elem").value,
+      qty: $("ov-qty").value,
+      unit: $("ov-unit").value,
+      price: $("ov-price").value,
+      notes: $("ov-notes").value.trim(),
+      isOffered: $("ov-offered").checked,
+      listBoxId: "obra-visits-list"
+    });
+    if (ok) $("obra-visit-add-form").hidden = true;
+  });
+
+  // Shared delegated click handler for visit cards in both Prep Wizard and Obra Modal
+  async function handleTankingVisitAction(e) {
+    const btn = e.target.closest("[data-tk-action]");
+    if (!btn) return;
+    const action = btn.dataset.tkAction;
+    const id = btn.dataset.tkId;
+    const obraId = btn.dataset.tkObra;
+    const boxId = btn.dataset.tkBox;
+    const sumId = boxId === "pw-tk-visits-list" ? "pw-tk-costs-summary" : null;
+
+    if (action === "confirm") {
+      await supabase.from("tanking_visits").update({
+        status: "confirmado",
+        assigned_employee_id: coreState.employee?.id || null
+      }).eq("id", id);
+      const syncRes = await syncVisitToGoogleCalendar(id, "upsert");
+      await renderTankingVisitsList(obraId, boxId, sumId ? { summaryElId: sumId } : {});
+      alert(`✓ Visita confirmada e sincronizada com Google Calendar!\nTécnico: ${syncRes?.techCalendar?.synced ? "✓" : "—"} | Operações: ${syncRes?.opsCalendar?.synced ? "✓" : "—"}`);
+    } else if (action === "complete") {
+      await supabase.from("tanking_visits").update({ status: "concluido" }).eq("id", id);
+      await renderTankingVisitsList(obraId, boxId, sumId ? { summaryElId: sumId } : {});
+    } else if (action === "sync") {
+      const syncRes = await syncVisitToGoogleCalendar(id, "upsert");
+      await renderTankingVisitsList(obraId, boxId, sumId ? { summaryElId: sumId } : {});
+      alert(`Google Calendar Sync:\n• Técnico: ${syncRes?.techCalendar?.synced ? "Sincronizado ✓" : (syncRes?.techCalendar?.reason || syncRes?.techCalendar?.error || "Não sincronizado")}\n• Operações: ${syncRes?.opsCalendar?.synced ? "Sincronizado ✓" : (syncRes?.opsCalendar?.reason || syncRes?.opsCalendar?.error || "Não sincronizado")}`);
+    } else if (action === "toggle-offer") {
+      const val = btn.dataset.tkVal === "true";
+      await supabase.from("tanking_visits").update({ is_offered: val }).eq("id", id);
+      await renderTankingVisitsList(obraId, boxId, sumId ? { summaryElId: sumId } : {});
+    } else if (action === "cost") {
+      const cat = await window.erpPrompt("Categoria do custo (Deslocação/Km, Hotel, Refeição, Portagens, Outro):", "Deslocação/Km", "Registar Custo da Visita");
+      if (cat === null) return;
+      const amtStr = await window.erpPrompt(`Valor real (€) para "${cat}":`, "0", "Valor do Custo");
+      if (amtStr === null) return;
+      const amt = Number(String(amtStr).replace(",", "."));
+      if (!(amt >= 0)) { await window.erpAlert("Valor inválido."); return; }
+      const notes = (await window.erpPrompt("Notas / Referência da fatura (opcional):", "", "Notas do Custo")) || "";
+      await supabase.from("obra_indirect_costs").insert({
+        obra_id: obraId,
+        visit_id: id,
+        cost_category: cat.trim() || "Outro",
+        actual_amount: amt,
+        notes: `${cat.trim()}${notes ? ` — ${notes}` : ""}`,
+        recorded_by_id: coreState.employee?.id || null
+      });
+      await renderTankingVisitsList(obraId, boxId, sumId ? { summaryElId: sumId } : {});
+    } else if (action === "cancel") {
+      if (!(await window.erpConfirm("Cancelar esta visita e removê-la do Google Calendar?", "Cancelar Visita"))) return;
+      await supabase.from("tanking_visits").update({ status: "cancelado" }).eq("id", id);
+      await syncVisitToGoogleCalendar(id, "delete");
+      await renderTankingVisitsList(obraId, boxId, sumId ? { summaryElId: sumId } : {});
+    }
+  }
+
+  $("pw-tk-visits-list")?.addEventListener("click", handleTankingVisitAction);
+  $("obra-visits-list")?.addEventListener("click", handleTankingVisitAction);
 
   window.openPreparacaoWizard = openPreparacaoWizard;
 }

@@ -722,8 +722,11 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
     const qCnt = e.target.closest("[data-quick-cnt]");
     if (qCnt) {
       mod.quickCntTarget = qCnt.dataset.quickCnt;
+      const explicitClientId = qCnt.dataset.quickClientId || "";
       const parentName = qCnt.dataset.quickParent ? ($(qCnt.dataset.quickParent)?.value || "") : "";
-      const parentCli = mod.clients.find((c) => normKey(c.name) === normKey(parentName));
+      const parentCli = explicitClientId
+        ? mod.clients.find((c) => c.id === explicitClientId)
+        : mod.clients.find((c) => normKey(c.name) === normKey(parentName));
       const quickRoleMap = {
         Arquiteto: "Arquiteto",
         Engenheiro: "Engenheiro Civil",
@@ -735,7 +738,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       $("dlg-cnt-title").textContent = "Adicionar Novo Contacto";
       $("form-contact").reset();
       $("cnt-id").value = "";
-      fillClientSelect("cnt-client", parentCli?.id || "");
+      fillClientSelect("cnt-client", parentCli?.id || explicitClientId || "");
       fillRoleSelect("cnt-role", mappedRole);
       $("dlg-contact").showModal();
       return;
@@ -799,6 +802,23 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       mod.portalGrants.filter((g) => g.process_id === pid).map((g) => [g.contact_id, g])
     );
 
+    // Include any additional contacts explicitly granted portal access on this process
+    const existingContactIds = new Set(items.map((it) => it.contactId).filter(Boolean));
+    for (const [cid, g] of grantsByContact.entries()) {
+      if (existingContactIds.has(cid)) continue;
+      const cnt = mod.contacts.find((c) => c.id === cid);
+      if (!cnt) continue;
+      const cli = mod.clients.find((cl) => cl.id === cnt.client_id);
+      items.push({
+        role: g.entity_role || "cliente",
+        entityName: cli?.name || "Entidade",
+        nif: cli?.nif || "",
+        email: cnt.email || cli?.email || "",
+        contactId: cnt.id,
+        contactName: cnt.full_name || "Contacto"
+      });
+    }
+
     const roleLabel = {
       cliente: "Empreiteiro Geral",
       promotor: "Promotor",
@@ -811,7 +831,7 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       const grant = it.contactId ? grantsByContact.get(it.contactId) : null;
       const canAccess = grant ? grant.can_access : true;
       const canFin = grant ? grant.can_view_financials : true;
-      const portalUrl = `${window.location.origin}/?portal=${encodeURIComponent(prjCode)}`;
+      const portalUrl = `${window.location.origin}/portal.html?portal=${encodeURIComponent(prjCode)}`;
       return `<tr data-acl-contact="${it.contactId || ""}" data-acl-role="${it.role}">
         <th>
           <div style="font-weight:800;color:#0f172a;">${esc(it.entityName)}</div>
@@ -834,6 +854,125 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       </tr>`;
     }).join("") || `<tr><td colspan="5" class="muted">Adicione entidades/contactos acima e clique em "Atualizar Lista".</td></tr>`;
   }
+
+  function populateAclRelatedContactsDropdown() {
+    const sel = $("acl-existing-contact");
+    if (!sel) return;
+    const pid = $("prj-id")?.value?.trim() || "";
+    const proc = mod.processes.find((p) => p.id === pid);
+
+    // Gather all entities involved in this process (Client, Promoter, Architecture, Engineering, Supervision)
+    const entityEntries = [
+      { role: "cliente", name: $("prj-client-name")?.value, id: proc?.client_id },
+      { role: "promotor", name: $("prj-promoter")?.value },
+      { role: "arquitetura", name: $("prj-arch")?.value },
+      { role: "engenharia", name: $("prj-eng")?.value },
+      { role: "fiscalizacao", name: $("prj-sup")?.value }
+    ];
+    const entityMap = new Map(); // client_id -> { name, role }
+    for (const ent of entityEntries) {
+      let cli = ent.id ? mod.clients.find((c) => c.id === ent.id) : null;
+      if (!cli && ent.name?.trim()) {
+        const low = ent.name.trim().toLowerCase();
+        cli = mod.clients.find((c) => String(c.name || "").trim().toLowerCase() === low);
+      }
+      if (cli && !entityMap.has(cli.id)) {
+        entityMap.set(cli.id, { name: cli.name, role: ent.role });
+      }
+    }
+
+    const relatedContacts = mod.contacts
+      .filter((c) => entityMap.has(c.client_id))
+      .sort((a, b) => String(a.full_name || "").localeCompare(String(b.full_name || "")));
+
+    sel.innerHTML = relatedContacts.map((c) => {
+      const meta = entityMap.get(c.client_id);
+      const label = `${c.full_name || "Sem Nome"}${c.email ? ` (${c.email})` : " [Sem Email]"} — ${meta?.name || ""}`;
+      return `<option value="${c.id}" data-role="${esc(meta?.role || "cliente")}">${esc(label)}</option>`;
+    }).join("") + `<option value="__new__">+ Criar Novo Contacto...</option>`;
+
+    const isManual = sel.value === "__new__";
+    if ($("acl-manual-fields")) $("acl-manual-fields").hidden = !isManual;
+  }
+
+  $("acl-existing-contact")?.addEventListener("change", () => {
+    if ($("acl-manual-fields")) $("acl-manual-fields").hidden = $("acl-existing-contact").value !== "__new__";
+  });
+
+  $("btn-acl-add-user-toggle")?.addEventListener("click", () => {
+    const f = $("acl-add-user-form");
+    if (!f) return;
+    f.hidden = !f.hidden;
+    if (!f.hidden) populateAclRelatedContactsDropdown();
+  });
+  $("btn-acl-new-cancel")?.addEventListener("click", () => {
+    if ($("acl-add-user-form")) $("acl-add-user-form").hidden = true;
+  });
+  $("btn-acl-new-save")?.addEventListener("click", async () => {
+    const pid = $("prj-id")?.value?.trim();
+    const proc = mod.processes.find((p) => p.id === pid);
+    const selectedVal = $("acl-existing-contact")?.value || "__new__";
+    const canFin = $("acl-new-fin")?.value === "true";
+    if (!pid) { await window.erpAlert("Guarde primeiro o Processo antes de adicionar utilizadores."); return; }
+
+    const btn = $("btn-acl-new-save");
+    btn.disabled = true;
+    try {
+      let contactId = null;
+      let entityRole = "cliente";
+      let displayLabel = "";
+
+      if (selectedVal !== "__new__") {
+        contactId = selectedVal;
+        const opt = $("acl-existing-contact")?.selectedOptions?.[0];
+        entityRole = opt?.dataset?.role || "cliente";
+        displayLabel = opt?.textContent || "Contacto";
+      } else {
+        const clientId = proc?.client_id || mod.clients.find((c) => String(c.name || "").trim().toLowerCase() === String($("prj-client-name")?.value || "").trim().toLowerCase())?.id;
+        const name = ($("acl-new-name")?.value || "").trim();
+        const email = ($("acl-new-email")?.value || "").trim().toLowerCase();
+        const jobRole = ($("acl-new-role")?.value || "").trim() || "Utilizador Portal";
+        if (!clientId) { await window.erpAlert("Associe primeiro um Cliente ao Processo."); return; }
+        if (!name || !email || !email.includes("@")) { await window.erpAlert("Indique um nome e email válido."); return; }
+
+        let { data: existing } = await supabase.from("contacts").select("id").eq("client_id", clientId).ilike("email", email).maybeSingle();
+        contactId = existing?.id;
+        if (!contactId) {
+          const { data: created, error: cErr } = await supabase.from("contacts").insert({
+            client_id: clientId,
+            full_name: name,
+            email,
+            job_role: jobRole
+          }).select("id").single();
+          if (cErr) throw cErr;
+          contactId = created.id;
+        }
+        displayLabel = `${name} (${email})`;
+      }
+
+      const { error: gErr } = await supabase.from("portal_access_grants").upsert({
+        process_id: pid,
+        contact_id: contactId,
+        entity_role: entityRole,
+        can_access: true,
+        can_view_financials: canFin,
+        granted_by: coreState.employee?.id || null
+      }, { onConflict: "process_id,contact_id" });
+      if (gErr) throw gErr;
+
+      if ($("acl-new-name")) $("acl-new-name").value = "";
+      if ($("acl-new-email")) $("acl-new-email").value = "";
+      if ($("acl-new-role")) $("acl-new-role").value = "";
+      $("acl-add-user-form").hidden = true;
+      await loadCrmData();
+      renderPortalAclPanel();
+      await window.erpAlert(`✓ ${displayLabel} autorizado(a) no Portal do Cliente!`);
+    } catch (err) {
+      await window.erpAlert("Erro ao adicionar utilizador: " + (err.message || err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   $("btn-acl-refresh")?.addEventListener("click", renderPortalAclPanel);
   $("btn-acl-save")?.addEventListener("click", async () => {
@@ -1434,18 +1573,22 @@ export function initCrmAndWarehouseModules(supabase, coreState) {
       linkedin_url: $("cnt-linkedin").value.trim() || null,
       rating: ratingVal
     };
-    const { error } = editId
-      ? await supabase.from("contacts").update(payload).eq("id", editId)
-      : await supabase.from("contacts").insert([{ contact_code: `CNT-${Date.now().toString().slice(-6)}`, ...payload }]);
+    const { data: savedRow, error } = editId
+      ? await supabase.from("contacts").update(payload).eq("id", editId).select("id,full_name,job_role,email,phone,client_id,clients(name)").single()
+      : await supabase.from("contacts").insert([{ contact_code: `CNT-${Date.now().toString().slice(-6)}`, ...payload }]).select("id,full_name,job_role,email,phone,client_id,clients(name)").single();
     if (error) { alert("Erro ao guardar contacto: " + error.message); return; }
     const savedContactName = payload.full_name;
+    const targetId = mod.quickCntTarget;
     $("dlg-contact").close();
     await loadCrmData();
-    if (mod.quickCntTarget && $(mod.quickCntTarget)) {
-      $(mod.quickCntTarget).value = savedContactName;
+    if (targetId && $(targetId)) {
+      if ($(targetId).tagName !== "SELECT") {
+        $(targetId).value = savedContactName;
+      }
       mod.quickCntTarget = null;
       renderPortalAclPanel();
     }
+    window.dispatchEvent(new CustomEvent("erp:contact-saved", { detail: { contact: savedRow, targetId } }));
   });
 
   $("btn-new-process")?.addEventListener("click", () => {

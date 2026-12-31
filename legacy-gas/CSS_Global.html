@@ -367,12 +367,16 @@ body.hide-financials .col-admin-only {
 }
 
 .sidebar .nav-btn {
-    display: flex !important;
+    display: flex;
     align-items: center;
     justify-content: flex-start;
     padding: 12px 20px !important; 
     border-radius: 0; 
     width: 100%;
+}
+
+.sidebar .nav-btn.perm-hidden {
+    display: none !important;
 }
 
 .sidebar .nav-btn .material-symbols-outlined {
@@ -448,5 +452,49 @@ body.hide-financials .col-admin-only {
   padding: 20px;
 }
 
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.btn-prop-delete-line {
+  background: transparent;
+  border: none;
+  color: #dc3545;
+  cursor: pointer;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  padding: 2px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-prop-delete-line:hover {
+  background-color: #fdecea;
+  color: #b02a37;
+}
+
+.btn-prop-delete-line:focus-visible {
+  outline: 2px solid #dc3545;
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .btn-prop-delete-line {
+    min-inline-size: 36px;
+    min-block-size: 36px;
+  }
+}
 
 </style>

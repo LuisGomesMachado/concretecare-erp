@@ -562,6 +562,127 @@ async function handleBootstrap(sb, body, params) {
     kpiFiabilidade: fmtPct(emp.kpi_fiabilidade_pct)
   };
 
+  // Build Tanking Obras & Visits payload for Field PWA (dynamic execution + multi-truck 12-min pours)
+  let tankingObras = [];
+  try {
+    const isAdminOrCoord = ["admin", "office", "coordenador"].includes(emp.app_role);
+    const [tkVisitsAll, activeObrasRaw] = await Promise.all([
+      sb.rest("tanking_visits?select=id,obra_id,visit_type,status,scheduled_start,scheduled_end,predicted_element,predicted_activity,predicted_qty,predicted_unit,notes,assigned_employee_id&status=neq.cancelado&order=scheduled_start.asc").catch(() => []),
+      sb.rest("obras?select=id,obra_code,project_name,city,address,status,proposal_id,proposals(id,quote_id,quotes(work_types(name)))&status=in.(adjudicada,em_preparacao,planeada,em_execucao)").catch(() => [])
+    ]);
+    const assignedObraUuids = new Set((allocs || []).map((a) => a.obra_id));
+    const visitObraUuids = new Set((tkVisitsAll || []).filter((v) => v.assigned_employee_id === emp.id).map((v) => v.obra_id));
+
+    const candidateObras = (activeObrasRaw || []).filter((o) => {
+      if (!isAdminOrCoord && !assignedObraUuids.has(o.id) && !visitObraUuids.has(o.id)) return false;
+      const wt = String(o.proposals?.quotes?.work_types?.name || "").toLowerCase();
+      return wt.includes("tanking") || (tkVisitsAll || []).some((v) => v.obra_id === o.id);
+    });
+
+    if (candidateObras.length) {
+      const cIds = candidateObras.map((o) => o.id);
+      const pIds = candidateObras.map((o) => o.proposal_id).filter(Boolean);
+      const qIds = candidateObras.map((o) => o.proposals?.quote_id).filter(Boolean);
+      const [pLines, qLines, cPours, fLogs] = await Promise.all([
+        pIds.length ? sb.rest(`proposal_lines?proposal_id=in.(${pIds.join(",")})&select=proposal_id,activity_name,structural_element,quantity,unit&order=sort_order.asc`).catch(() => []) : Promise.resolve([]),
+        qIds.length ? sb.rest(`quote_lines?quote_id=in.(${qIds.join(",")})&select=quote_id,activity_name,structural_element,quantity,unit&order=sort_order.asc`).catch(() => []) : Promise.resolve([]),
+        sb.rest(`concrete_pours?obra_id=in.(${cIds.join(",")})&select=id,client_event_id,obra_id,visit_id,volume_m3,structural_element,area_name,truck_plate,concrete_type,additive_used,additive_time,departure_time,arrival_time,discharge_start_time,discharge_end_time,discharge_type,temperature_c,slump_cm,specimens_count,samples_notes,mixing_started_at,mixing_finished_at,guide_photo_doc_id,recorded_at&order=recorded_at.asc`).catch(() => []),
+        sb.rest(`field_work_logs?obra_id=in.(${cIds.join(",")})&select=obra_id,activity_name,structural_element,area_name,qty_produced`).catch(() => [])
+      ]);
+
+      tankingObras = candidateObras.map((o) => {
+        let myLines = (pLines || []).filter((l) => l.proposal_id === o.proposal_id);
+        if (!myLines.length && o.proposals?.quote_id) {
+          myLines = (qLines || []).filter((l) => l.quote_id === o.proposals.quote_id);
+        }
+        const myPours = (cPours || []).filter((p) => p.obra_id === o.id);
+        const myLogs = (fLogs || []).filter((l) => l.obra_id === o.id);
+        const myVisits = (tkVisitsAll || []).filter((v) => v.obra_id === o.id);
+
+        const agg = new Map();
+        for (const h of myLines) {
+          const act = String(h.activity_name || "").trim();
+          const elem = String(h.structural_element || "Geral").trim();
+          const k = `${act.toLowerCase()}|${elem.toLowerCase()}`;
+          if (!agg.has(k)) agg.set(k, { activity_name: act, structural_element: elem, unit: h.unit || "un", hired_qty: 0, executed_qty: 0 });
+          agg.get(k).hired_qty += Number(h.quantity || 0);
+        }
+        for (const p of myPours) {
+          const vol = Number(p.volume_m3 || 0);
+          const elemLow = String(p.structural_element || p.area_name || "").toLowerCase();
+          let m = Array.from(agg.values()).find((x) => /aditivo|beton/i.test(x.activity_name) && elemLow && x.structural_element.toLowerCase() === elemLow);
+          if (!m) m = Array.from(agg.values()).find((x) => /aditivo|beton/i.test(x.activity_name));
+          if (m) m.executed_qty += vol;
+        }
+        for (const l of myLogs) {
+          const qty = Number(l.qty_produced || 0);
+          const actLow = String(l.activity_name || "").toLowerCase();
+          const elemLow = String(l.structural_element || l.area_name || "").toLowerCase();
+          let m = Array.from(agg.values()).find((x) => x.activity_name.toLowerCase() === actLow && elemLow && x.structural_element.toLowerCase() === elemLow);
+          if (!m) m = Array.from(agg.values()).find((x) => x.activity_name.toLowerCase() === actLow);
+          if (m) m.executed_qty += qty;
+        }
+
+        return {
+          id: o.id,
+          obraCode: o.obra_code,
+          projectName: o.project_name,
+          city: o.city || "",
+          address: o.address || "",
+          status: o.status,
+          visits: myVisits,
+          hiredItems: Array.from(agg.values()).map((x) => ({
+            ...x,
+            hired_qty: Number(x.hired_qty.toFixed(2)),
+            executed_qty: Number(x.executed_qty.toFixed(2))
+          })),
+          totalPouredM3: Number(myPours.reduce((s, p) => s + Number(p.volume_m3 || 0), 0).toFixed(2)),
+          trucksCount: myPours.length,
+          todayPours: myPours.filter((p) => p.recorded_at && lisbonDateStr(new Date(p.recorded_at)) === lisbonDateStr())
+        };
+      });
+    }
+  } catch (_) {
+    tankingObras = [];
+  }
+
+  // Pending Transport Guides (Guias de Transporte em_transito) for on-site signature capture
+  let pendingGuides = [];
+  try {
+    const isAdminOrCoord = ["admin", "office", "coordenador"].includes(emp.app_role);
+    const assignedObraUuids = new Set((allocs || []).map((a) => a.obra_id));
+    const guidesRaw = await sb.rest(
+      "transport_guides?select=id,guide_code,obra_id,status,dispatched_at,dispatched_by_name,transported_by_name,obras(obra_code,project_name,city,status)&status=eq.em_transito&obra_id=not.is.null&order=created_at.desc&limit=20"
+    ).catch(() => []);
+    const activeStatuses = new Set(["adjudicada", "em_preparacao", "planeada", "em_execucao"]);
+    const filtered = (guidesRaw || []).filter((g) =>
+      g.obras && activeStatuses.has(g.obras.status) && (isAdminOrCoord || assignedObraUuids.has(g.obra_id))
+    );
+    if (filtered.length) {
+      const gIds = filtered.map((g) => g.id);
+      const moves = await sb.rest(
+        `stock_movements?guide_id=in.(${gIds.join(",")})&select=guide_id,quantity,resources(name,unit)`
+      ).catch(() => []);
+      pendingGuides = filtered.map((g) => ({
+        id: g.id,
+        guideCode: g.guide_code,
+        obraId: g.obra_id,
+        obraCode: g.obras?.obra_code || "",
+        projectName: g.obras?.project_name || "Obra",
+        city: g.obras?.city || "",
+        dispatchedAt: g.dispatched_at,
+        driver: g.transported_by_name || g.dispatched_by_name || "",
+        items: (moves || []).filter((m) => m.guide_id === g.id).map((m) => ({
+          name: m.resources?.name || "Material",
+          qty: Number(m.quantity || 0),
+          unit: m.resources?.unit || "un"
+        }))
+      }));
+    }
+  } catch (_) {
+    pendingGuides = [];
+  }
+
   return {
     ok: true,
     backend: "supabase",
@@ -570,6 +691,8 @@ async function handleBootstrap(sb, body, params) {
     userStatus,
     obras: assignedJobs,
     allActiveObras,
+    tankingObras,
+    pendingGuides,
     playlist,
     todayJobs,
     upcomingJobs,
@@ -899,6 +1022,197 @@ async function handlePushEvent(sb, body) {
       targetTable = "employees";
       targetRecordId = emp.id;
       result = { success: true, message: "Perfil atualizado com sucesso!" };
+    } else if (type === "TANKING_ACTIVITY_LOG") {
+      if (!emp) throw new Error("Colaborador não encontrado.");
+      const obraId = payload.obra_id;
+      if (!obraId) throw new Error("obra_id em falta.");
+      const inserted = await sb.rest("field_work_logs", {
+        method: "POST",
+        prefer: "return=representation",
+        body: [{
+          client_event_id: eventId,
+          obra_id: obraId,
+          visit_id: payload.visit_id || null,
+          employee_id: emp.id,
+          work_date: lisbonDateStr(new Date(recordedAt)),
+          activity_name: String(payload.activity_name || "Junta").trim(),
+          structural_element: payload.structural_element || null,
+          area_name: payload.structural_element || "Tanking",
+          qty_produced: Number(payload.qty_produced || 0),
+          status: "concluida",
+          progress_pct: 100,
+          notes: payload.notes || null,
+          recorded_at: recordedAt
+        }]
+      });
+      targetTable = "field_work_logs";
+      targetRecordId = inserted[0]?.id || null;
+      result = { success: true, message: "Execução Tanking registada!" };
+    } else if (type === "CONCRETE_POUR_LOG") {
+      const obraId = payload.obra_id;
+      if (!obraId) throw new Error("obra_id em falta.");
+      let guidePhotoDocId = null;
+      if (payload.guide_photo_base64) {
+        const up = await sb.uploadBase64Image(
+          "field-task-photos",
+          `${obraId}/pours/${eventId}.jpg`,
+          payload.guide_photo_base64,
+          "concrete_pour",
+          obraId,
+          "guia_betao",
+          emp?.id || null
+        );
+        guidePhotoDocId = up?.docId || null;
+      }
+      const pourClientId = String(payload.pour_client_id || eventId).trim();
+      const pourRow = {
+        client_event_id: pourClientId,
+        obra_id: obraId,
+        visit_id: payload.visit_id || null,
+        recorded_by_id: emp?.id || null,
+        activity_name: "Aditivo",
+        structural_element: payload.structural_element || null,
+        area_name: payload.structural_element || "Betonagem",
+        truck_plate: payload.truck_plate || null,
+        volume_m3: Number(payload.volume_m3 || 0),
+        concrete_type: payload.concrete_type || null,
+        departure_time: payload.departure_time || null,
+        arrival_time: payload.arrival_time || null,
+        discharge_start_time: payload.discharge_start_time || null,
+        discharge_end_time: payload.discharge_end_time || null,
+        discharge_type: payload.discharge_type || null,
+        temperature_c: payload.temperature_c != null && payload.temperature_c !== "" ? Number(payload.temperature_c) : null,
+        slump_cm: payload.slump_cm != null && payload.slump_cm !== "" ? Number(payload.slump_cm) : null,
+        specimens_count: payload.specimens_count != null && payload.specimens_count !== "" ? Number(payload.specimens_count) : null,
+        samples_notes: payload.samples_notes || null,
+        additive_used: payload.additive_used || null,
+        additive_time: payload.additive_time || null,
+        mixing_started_at: payload.mixing_started_at || null,
+        mixing_finished_at: payload.mixing_finished_at || null,
+        recorded_at: recordedAt
+      };
+      if (guidePhotoDocId) pourRow.guide_photo_doc_id = guidePhotoDocId;
+      const inserted = await sb.rest("concrete_pours?on_conflict=client_event_id", {
+        method: "POST",
+        prefer: "resolution=merge-duplicates,return=representation",
+        body: [pourRow]
+      });
+      targetTable = "concrete_pours";
+      targetRecordId = inserted[0]?.id || null;
+      result = {
+        success: true,
+        guide_photo_doc_id: guidePhotoDocId,
+        message: `Camião ${payload.truck_plate || ""} (${payload.volume_m3} m³) registado${guidePhotoDocId ? " com foto da guia" : ""}!`
+      };
+    } else if (type === "TANKING_VISIT_COST") {
+      if (!emp) throw new Error("Colaborador não encontrado.");
+      const obraId = payload.obra_id;
+      if (!obraId) throw new Error("obra_id em falta.");
+      const inserted = await sb.rest("obra_indirect_costs", {
+        method: "POST",
+        prefer: "return=representation",
+        body: [{
+          obra_id: obraId,
+          visit_id: payload.visit_id || null,
+          cost_category: payload.cost_category || "Deslocação/Km",
+          actual_amount: Number(payload.actual_amount || 0),
+          notes: payload.notes || null,
+          recorded_by_id: emp.id,
+          recorded_at: recordedAt
+        }]
+      });
+      targetTable = "obra_indirect_costs";
+      targetRecordId = inserted[0]?.id || null;
+      result = { success: true, message: "Custo de visita registado!" };
+    } else if (type === "GUIDE_DELIVERY_SIGN") {
+      if (!emp) throw new Error("Colaborador não encontrado.");
+      const guideId = payload.guide_id;
+      const obraId = payload.obra_id;
+      const receiverName = String(payload.receiver_name || "Cliente em Obra").trim();
+      const receiverRole = String(payload.receiver_role || "").trim() || null;
+      if (!guideId) throw new Error("guide_id em falta.");
+
+      let sigDocId = null;
+      if (payload.signature_base64) {
+        const up = await sb.uploadBase64Image(
+          "field-task-photos",
+          `signatures/gt-${guideId}.png`,
+          payload.signature_base64,
+          "guide",
+          guideId,
+          "assinatura_rececao_guia",
+          emp.id
+        ).catch(() => null);
+        sigDocId = up?.docId || null;
+      }
+
+      const nowIso = recordedAt || new Date().toISOString();
+      await sb.rest(`transport_guides?id=eq.${encodeURIComponent(guideId)}`, {
+        method: "PATCH",
+        body: {
+          status: "recebido",
+          received_by_name: receiverName,
+          receiver_role: receiverRole,
+          receiver_signature_doc_id: sigDocId,
+          received_at: nowIso
+        }
+      });
+      await sb.rest(`stock_movements?guide_id=eq.${encodeURIComponent(guideId)}`, {
+        method: "PATCH",
+        body: { is_confirmed: true }
+      }).catch(() => {});
+
+      if (obraId) {
+        const obs = await sb.rest(`obras?id=eq.${encodeURIComponent(obraId)}&select=id,obra_code,project_name,status,proposals(id,total_value)&limit=1`).catch(() => []);
+        const ob = obs?.[0];
+        if (ob && ["adjudicada", "em_preparacao", "planeada"].includes(ob.status)) {
+          await sb.rest(`obras?id=eq.${encodeURIComponent(obraId)}`, {
+            method: "PATCH",
+            body: { status: "em_execucao", logistics_status: "concluido", actual_start_date: nowIso.slice(0, 10) }
+          });
+
+          const totalVal = Number(ob.proposals?.total_value || 0);
+          const halfVal = totalVal > 0 ? Number((totalVal * 0.5).toFixed(2)) : 0;
+          const invCode = `FAT-50-${String(ob.obra_code || "OB").replace(/^OBRA-|^OBR-/i, "")}`;
+          const existingInv = await sb.rest(`invoices?invoice_code=eq.${encodeURIComponent(invCode)}&select=id&limit=1`).catch(() => []);
+          if (!existingInv?.length && halfVal > 0) {
+            await sb.rest("invoices", {
+              method: "POST",
+              body: [{
+                invoice_code: invCode,
+                obra_id: obraId,
+                description: `Restantes 50% — Materiais Rececionados em Obra (${ob.project_name})`,
+                amount: halfVal,
+                issued_at: nowIso.slice(0, 10),
+                status: "pendente_toconline",
+                created_by_id: emp.id
+              }]
+            }).catch(() => {});
+          }
+
+          await sb.rest("notifications", {
+            method: "POST",
+            body: [
+              {
+                recipient_role: "office",
+                title: `💰 Emitir Fatura 50% Restantes — ${ob.project_name}`,
+                message: `Guia de Transporte assinada em obra por ${receiverName} (recolhida por ${emp.full_name}). Emitir fatura dos restantes 50%${halfVal > 0 ? ` (${halfVal.toFixed(2)} € s/ IVA)` : ""}. Obra em Execução.`,
+                action_route: "financeiro"
+              },
+              {
+                recipient_role: "admin",
+                title: `✍️ Guia Assinada em Obra — ${ob.project_name}`,
+                message: `${receiverName} assinou a receção dos materiais na App Terreno. Obra movida para Em Execução.`,
+                action_route: "obras"
+              }
+            ]
+          }).catch(() => {});
+        }
+      }
+
+      targetTable = "transport_guides";
+      targetRecordId = guideId;
+      result = { success: true, message: `Receção da Guia assinada por ${receiverName}!` };
     } else {
       return { ok: false, event_id: eventId, error: "UNKNOWN_EVENT_TYPE", message: `Tipo desconhecido: ${type}` };
     }

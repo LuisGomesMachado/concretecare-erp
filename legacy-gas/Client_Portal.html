@@ -1,0 +1,2066 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ConcreteCare - Portal do Cliente</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', sans-serif; background: #f4f7f6; margin: 0; padding: clamp(14px, 3vw, 36px) clamp(10px, 3vw, 32px); color: #333; box-sizing: border-box; }
+    .container { max-width: 1180px; width: 100%; margin: 0 auto; background: #fff; border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,0.08); overflow: hidden; box-sizing: border-box; }
+    .header { background: #000000; padding: 26px 30px; text-align: center; border-bottom: none; }
+    .header img { max-height: 68px; }
+    .content-body { padding: clamp(20px, 3.5vw, 40px); }
+    h2 { color: #111; margin-top: 0; font-size: 22px; font-weight: 700; margin-bottom: 25px; text-align: center; }
+    .info-box { background: #f8fafc; padding: 20px; border-radius: 8px; margin-bottom: 28px; font-size: 15px; border: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 10px; }
+    .info-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .info-label { color: #64748b; font-weight: 500; font-size: 13px; }
+    .info-value { color: #0f172a; font-weight: 600; text-align: right; }
+    .info-value.highlight { color: #0056b3; font-size: 16px; font-weight: 700; }
+    .info-value.success { color: #16a34a; font-size: 18px; font-weight: 700; }
+    @media (min-width: 768px) {
+      .info-box {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px 24px;
+        align-items: center;
+      }
+      .info-row {
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 4px;
+        background: #ffffff;
+        padding: 12px 16px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+      }
+      .info-row.info-row-total {
+        grid-column: span 2;
+        flex-direction: row;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 0 !important;
+        padding-top: 12px !important;
+        border-top: 1px solid #bbf7d0 !important;
+        background: #f0fdf4;
+        border-color: #bbf7d0;
+      }
+      .info-value { text-align: left; }
+    }
+    
+    .section-title { margin-bottom: 15px; color: #1e293b; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .section-title span { color: #0056b3; font-size: 20px; }
+    
+    .terms-box { border: 2px solid #e2e8f0; padding: 18px 20px; border-radius: 8px; margin-bottom: 15px; cursor: pointer; transition: all 0.2s ease; position: relative; display: block; background: #fff; }
+    .terms-box:hover { border-color: #94a3b8; background: #f8fafc; }
+    .terms-box.selected { border-color: #0056b3; background: #f0f7ff; box-shadow: 0 4px 12px rgba(0, 86, 179, 0.1); }
+    .terms-box input[type="radio"] { position: absolute; top: 22px; left: 20px; transform: scale(1.4); accent-color: #0056b3; }
+    .terms-content { padding-left: 40px; }
+    .terms-title { font-weight: 600; font-size: 15px; color: #1e293b; margin-bottom: 4px; }
+    .terms-desc { font-size: 13px; color: #64748b; line-height: 1.4; }
+
+    .btn { width: 100%; padding: 18px; font-size: 16px; font-weight: 600; border: none; border-radius: 8px; cursor: pointer; color: white; transition: all 0.2s; background: #16a34a; margin-top: 30px; box-shadow: 0 4px 12px rgba(22, 163, 74, 0.2); }
+    .btn:hover { background: #15803d; box-shadow: 0 6px 16px rgba(22, 163, 74, 0.3); transform: translateY(-1px); }
+    .btn:disabled { background: #cbd5e1; cursor: not-allowed; box-shadow: none; transform: none; color: #94a3b8;}
+    
+    .loader { text-align: center; padding: 60px 20px; font-weight: 600; color: #0056b3; font-size: 16px; display: flex; flex-direction: column; align-items: center; gap: 15px;}
+    .success-screen { display: none; text-align: center; padding: 50px 40px; }
+    
+    /* 🚀 TIMELINE TABS */
+    .portal-tabs { display: flex; gap: 10px; margin: 20px 0 25px 0; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px; flex-wrap: wrap; }
+    .portal-tab-btn { flex: 1; min-width: 150px; padding: 10px 16px; font-weight: 700; font-size: 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #475569; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s; }
+    .portal-tab-btn.active { background: #0284c7; color: #fff; border-color: #0284c7; box-shadow: 0 2px 6px rgba(2, 132, 199, 0.25); }
+
+    /* 🚀 GANTT CHART COMPONENT (RESPONSIVE + HORIZONTAL SCROLL FOR MOBILE & DELAYED PERIODS) */
+    .gantt-portal-container { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; margin-top: 10px; font-family: inherit; }
+    .gantt-portal-header { background: #f8fafc; border-bottom: 1px solid #e2e8f0; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .gantt-portal-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; width: 100%; position: relative; }
+    .gantt-portal-row { display: flex; border-bottom: 1px solid #f1f5f9; min-height: 48px; align-items: stretch; transition: background 0.15s; cursor: pointer; }
+    .gantt-portal-row:hover { background: #f0f9ff !important; }
+    .gantt-portal-task-info {
+      width: 280px;
+      min-width: 280px;
+      max-width: 280px;
+      padding: 8px 12px;
+      border-right: 2px solid #e2e8f0;
+      font-size: 12px;
+      line-height: 1.3;
+      position: sticky;
+      left: 0;
+      inset-inline-start: 0;
+      z-index: 6;
+      background: inherit;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      box-shadow: 2px 0 5px -2px rgba(15, 23, 42, 0.06);
+    }
+    .gantt-portal-bars-area { flex: 1; position: relative; min-height: 48px; display: flex; align-items: center; box-sizing: border-box; }
+    .gantt-portal-bar { position: absolute; height: 28px; min-width: 46px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; padding: 0 6px; font-size: 11px; font-weight: 700; box-sizing: border-box; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.15s, box-shadow 0.15s; }
+    .gantt-portal-bar:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0,0,0,0.16); z-index: 8; }
+    .gantt-portal-bar-progress { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px 0 0 5px; }
+    @media (max-width: 640px) {
+      .gantt-portal-task-info {
+        width: 165px;
+        min-width: 165px;
+        max-width: 165px;
+        padding: 6px 8px;
+      }
+    }
+
+    /* 🚀 PHOTO GALLERY COMPONENT */
+    .portal-gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin-top: 15px; }
+    .portal-gallery-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.04); transition: transform 0.2s, box-shadow 0.2s; }
+    .portal-gallery-card:hover { transform: translateY(-3px); box-shadow: 0 6px 16px rgba(0,0,0,0.12); }
+    .portal-gallery-img-wrapper { position: relative; width: 100%; height: 150px; background: #f1f5f9; cursor: pointer; overflow: hidden; }
+    .portal-gallery-img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s ease; }
+    .portal-gallery-card:hover .portal-gallery-img { transform: scale(1.06); }
+    .portal-gallery-badge { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 700; color: white; box-shadow: 0 1px 3px rgba(0,0,0,0.3); z-index: 2; }
+    .portal-gallery-badge.antes { background: #0284c7; }
+    .portal-gallery-badge.depois { background: #16a34a; }
+    .portal-gallery-badge.video { background: #7c3aed; }
+    .portal-gallery-badge.drive { background: #0f766e; }
+    .portal-gallery-date { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,0.65); color: white; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 600; z-index: 2; }
+    .portal-video-play-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.28); transition: background 0.2s; z-index: 1; }
+    .portal-gallery-card:hover .portal-video-play-overlay { background: rgba(15, 23, 42, 0.42); }
+    .portal-video-play-circle { width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, 0.94); color: #7c3aed; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+    .portal-video-fallback { display: none; width: 100%; height: 100%; background: linear-gradient(135deg, #1e293b, #334155); color: #cbd5e1; align-items: center; justify-content: center; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 600; }
+    .portal-gallery-body { padding: 10px 12px; }
+    .portal-gallery-title { font-size: 12px; font-weight: 700; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .portal-gallery-sub { font-size: 11px; color: #64748b; margin-top: 2px; }
+
+    /* 🚀 MACRO TIMELINE STYLES */
+    .macro-track { position: relative; padding-left: 38px; margin: 20px 0 15px 0; width: 100%; box-sizing: border-box; }
+    .macro-track::before { content: ''; position: absolute; left: 17.5px; top: 19px; bottom: 19px; width: 3px; background: #e2e8f0; z-index: 1; }
+    .macro-node { position: relative; margin-bottom: 28px; display: flex; align-items: flex-start; width: 100%; }
+    .macro-node:last-child { margin-bottom: 0; }
+    .macro-node-icon { position: absolute; left: -38px; width: 38px; height: 38px; min-width: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #fff; border: 2px solid #cbd5e1; color: #64748b; z-index: 2; box-sizing: border-box; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+    .node-solid-green .macro-node-icon { border-color: #16a34a; background: #16a34a; color: #fff; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.2); }
+    .node-ahead-green .macro-node-icon { border-color: #16a34a; background: #16a34a; color: #fff; box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.25); }
+    .node-delayed-amber .macro-node-icon { border-color: #f59e0b; background: #f59e0b; color: #fff; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25); }
+    .node-grey-baseline .macro-node-icon { border-color: #cbd5e1; background: #f8fafc; color: #94a3b8; }
+    .macro-node-content { margin-left: 18px; padding-top: 2px; flex: 1; }
+    .macro-node-title { font-size: 15px; font-weight: 700; color: #1e293b; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .macro-node-date { font-size: 13px; font-weight: 600; color: #475569; margin-top: 3px; }
+    .macro-node-desc { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.4; }
+
+    /* 🚀 KPI METRIC CARDS */
+    .portal-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .portal-kpi-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; text-align: left; }
+    .portal-kpi-label { font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 600; letter-spacing: 0.5px; }
+    .portal-kpi-val { font-size: 15px; font-weight: 700; color: #1e293b; margin-top: 4px; }
+
+    /* 🚀 UNIVERSAL VERTICAL TIMELINE CSS */
+    .timeline-wrapper { margin-top: 25px; padding-top: 15px; display: flex; flex-direction: column; align-items: stretch; width: 100%; }
+    .timeline-container-inner { width: 100%; margin-top: 15px; }
+    .timeline { position: relative; display: flex; flex-direction: column; width: 100%; }
+    .timeline::before { content: ''; position: absolute; top: 19px; bottom: 19px; left: 17.5px; width: 3px; background: #16a34a; z-index: 1; }
+    
+    .step { position: relative; z-index: 2; display: flex; align-items: flex-start; text-align: left; margin-bottom: 24px; width: 100%; }
+    .step:last-child { margin-bottom: 0; }
+    
+    .step-icon { width: 38px; height: 38px; min-width: 38px; border-radius: 50%; background: #e2e8f0; color: #94a3b8; display: flex; align-items: center; justify-content: center; margin-right: 18px; font-size: 18px; font-weight: bold; border: 3px solid #fff; box-shadow: 0 0 0 2px #e2e8f0; z-index: 3; position: relative; box-sizing: border-box; }
+    .step.completed .step-icon { background: #16a34a; color: white; box-shadow: 0 0 0 3px #dcfce7; }
+    
+    .step-content { display: flex; flex-direction: column; justify-content: center; padding-top: 2px; flex: 1; }
+    .step-title { font-size: 15px; font-weight: 700; color: #1e293b; line-height: 1.2; }
+    .step-date { font-size: 12px; color: #64748b; margin-top: 4px; font-weight: 500; }
+    
+    .footer { text-align: center; margin-top: 25px; font-size: 12px; color: #94a3b8; }
+    
+    /* 🚀 PORTAL ACTIVITY MODAL OVERLAY (RESPONSIVE FOR MOBILE & DESKTOP) */
+    #portal-activity-modal-overlay {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      z-index: 99999999;
+      justify-content: center;
+      align-items: center;
+      padding: clamp(10px, 2.5vw, 28px);
+      box-sizing: border-box;
+    }
+    #portal-activity-modal-overlay.active {
+      display: flex !important;
+    }
+    .tl-activity-dialog {
+      background: #ffffff;
+      width: 100%;
+      max-width: min(940px, 95vw);
+      max-height: 88vh;
+      max-height: 88dvh;
+      border-radius: 12px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.25);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: modalPop 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .tl-act-header {
+      background: #0284c7;
+      color: #ffffff;
+      padding: 16px 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .tl-act-body {
+      padding: clamp(16px, 2.5vw, 24px);
+      overflow-y: auto;
+      flex: 1;
+      font-size: 13px;
+      color: #334155;
+    }
+    .tl-act-footer {
+      padding: 12px 22px;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .portal-act-detail-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    @media (min-width: 768px) {
+      .portal-act-detail-grid {
+        grid-template-columns: 1fr 1fr;
+        align-items: start;
+      }
+    }
+    @keyframes modalPop {
+      0% { transform: scale(0.95); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    @media (max-width: 600px) {
+      .content-body { padding: 18px 14px; }
+      body { padding: 10px 8px; }
+      .portal-tab-btn { min-width: 100px; padding: 8px 10px; font-size: 12px; }
+    }
+    .prop-nav-tabs-wrap {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .prop-nav-tabs-header {
+      font-size: 11px;
+      font-weight: 800;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .prop-nav-tabs-row {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      scrollbar-width: thin;
+    }
+    .prop-nav-tab {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 3px;
+      padding: 9px 14px;
+      border-radius: 9px;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      white-space: nowrap;
+      min-width: 115px;
+      text-align: left;
+      font-family: inherit;
+    }
+    .prop-nav-tab:hover {
+      border-color: #94a3b8;
+      background: #f1f5f9;
+    }
+    .prop-nav-tab.active-adj {
+      background: #0284c7;
+      border-color: #0284c7;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
+    }
+    .prop-nav-tab.active-pending {
+      background: #d97706;
+      border-color: #d97706;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(217, 119, 6, 0.25);
+    }
+    .prop-nav-tab-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13.5px;
+      font-weight: 800;
+    }
+    .prop-nav-tab-sub {
+      font-size: 11px;
+      font-weight: 600;
+      opacity: 0.85;
+    }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="container" id="main-ui">
+    
+    <div class="header" style="display: flex; flex-direction: column; align-items: center; gap: 12px;">
+      <div id="cc-logo" style="display: inline-flex; flex-direction: column; align-items: center; gap: 6px; user-select: none;" aria-label="ConcreteCare Logo">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="300 50 410 710" width="38" height="64" style="display: block;">
+          <path d="M 303 85 L 365 52 L 433 86 L 433 720 L 367 755 L 367 122 Z" fill="#ffffff" />
+          <polygon points="504,126 569,159 569,647 504,680" fill="#cbd5e1" />
+          <polygon points="640,194 705,227 705,574 640,607" fill="#94a3b8" />
+        </svg>
+        <div style="color: #ffffff; font-family: 'Agency FB', 'Teko', 'Inter', sans-serif; font-size: 15px; font-weight: 600; letter-spacing: 5.5px; margin-left: 5.5px;">CONCRETE<span style="font-weight: 300; color: #cbd5e1;">CARE</span></div>
+      </div>
+      <div id="portal-client-session-bar" style="display: none; width: 100%; max-width: 820px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; box-sizing: border-box;"></div>
+    </div>
+
+    <div id="loading" class="loader">
+      <div style="width: 40px; height: 40px; border: 4px solid #f0f7ff; border-top: 4px solid #0056b3; border-radius: 50%; animation: spin 1s linear infinite;"></div>
+      A aceder aos detalhes do processo...
+    </div>
+    
+    <div class="content-body" id="content" style="display:none;">
+      <h2 id="page-title">Confirmação de Adjudicação</h2>
+      
+      <div class="info-box">
+        <div class="info-row">
+          <span class="info-label">Referência</span>
+          <span class="info-value highlight" id="txt-ref"></span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Cliente</span>
+          <span class="info-value" id="txt-cliente"></span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Diretor de Obra</span>
+          <span class="info-value" id="txt-diretor"></span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Projeto</span>
+          <span class="info-value" id="txt-projeto"></span>
+        </div>
+        <div class="info-row info-row-total" style="margin-top: 5px; padding-top: 12px; border-top: 1px dashed #cbd5e1;">
+          <span class="info-label" id="lbl-valor-contratado">Valor Contratado</span>
+          <span class="info-value success" id="txt-valor"></span>
+        </div>
+      </div>
+
+      <div id="jobsite-proposals-bar" style="display:none; margin-bottom: 22px;"></div>
+      
+      <div id="timeline-ui" style="display:none;">
+          <div id="portal-adjudicada-banner" style="text-align: center; margin-bottom: 20px;">
+              <span class="material-symbols-outlined" style="color:#16a34a; font-size: 46px;">verified</span>
+              <h3 style="color:#1e293b; margin: 8px 0 4px 0; font-size: 20px;">Proposta Adjudicada</h3>
+              <p style="color:#64748b; font-size: 13px; margin:0;">Este processo já se encontra validado e em curso.</p>
+          </div>
+          
+          <!-- TOP TABS -->
+          <div class="portal-tabs">
+              <button id="portal-tab-btn-macro" class="portal-tab-btn active" onclick="switchPortalTab('macro')">
+                  <span class="material-symbols-outlined" style="font-size: 18px;">timeline</span> Cronograma Global
+              </button>
+              <button id="portal-tab-btn-gantt" class="portal-tab-btn" onclick="switchPortalTab('gantt')">
+                  <span class="material-symbols-outlined" style="font-size: 18px;">bar_chart</span> Cronograma de Atividades
+              </button>
+              <button id="portal-tab-btn-gallery" class="portal-tab-btn" onclick="switchPortalTab('gallery')">
+                  <span class="material-symbols-outlined" style="font-size: 18px;">photo_library</span> Galeria de Fotos
+              </button>
+          </div>
+
+          <!-- TAB 1: MACRO HORIZON -->
+          <div id="portal-tab-content-macro">
+              <!-- Dynamically populated via JS -->
+          </div>
+
+          <!-- TAB 2: GANTT CHART (CRONOGRAMA DE ATIVIDADES) -->
+          <div id="portal-tab-content-gantt" style="display:none;">
+              <!-- Dynamically populated via JS -->
+          </div>
+
+          <!-- TAB 3: GALERIA DE FOTOS (ANTES & DEPOIS) -->
+          <div id="portal-tab-content-gallery" style="display:none;">
+              <!-- Dynamically populated via JS -->
+          </div>
+      </div>
+
+      <div id="form-ui" style="display:none;">
+          <div class="section-title"><span class="material-symbols-outlined">payments</span> 1. Condições de Pagamento Contratadas</div>
+          <div id="dynamic-payment-terms"></div>
+          <br>
+
+          
+          <div class="section-title"><span class="material-symbols-outlined">calendar_month</span> 2. Datas Solicitadas de Intervenção</div>
+          <div style="display: flex; gap: 20px; background: white; padding: 20px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 25px;">
+              <div style="flex: 1;">
+                  <label style="font-weight: bold; color: #475569; font-size: 14px; margin-bottom: 5px; display: block;">Data de Início Prevista</label>
+                  <input type="date" id="portal-data-inicio" onchange="checkFormCompletion()" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: inherit;">
+              </div>
+              <div style="flex: 1;">
+                  <label style="font-weight: bold; color: #475569; font-size: 14px; margin-bottom: 5px; display: block;">Data de Fim Prevista</label>
+                  <input type="date" id="portal-data-fim" onchange="checkFormCompletion()" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: inherit;">
+              </div>
+          </div>
+
+          <div class="section-title"><span class="material-symbols-outlined">receipt_long</span> 3. Procedimento de Faturação Inicial</div>
+          
+          <label class="terms-box" onclick="selectRadioGroup(this, 'billing_flow')">
+            <input type="radio" name="billing_flow" value="fatura_direta">
+            <div class="terms-content">
+              <div class="terms-title">Emissão de Fatura Direta</div>
+              <div class="terms-desc">Pretendo que a ConcreteCare emita diretamente a Fatura/Fatura Pró-Forma.</div>
+            </div>
+          </label>
+
+          <label class="terms-box" onclick="selectRadioGroup(this, 'auto_cliente')">
+            <input type="radio" name="billing_flow" value="auto_cliente">
+            <div class="terms-content">
+              <div class="terms-title">Envio de Auto de Medição (Pelo Cliente)</div>
+              <div class="terms-desc">A minha empresa irá emitir o seu próprio documento para que a ConcreteCare possa faturar com base no mesmo.</div>
+            </div>
+          </label>
+
+          <button id="btn-submit" class="btn" onclick="submitAdjudicacao()" disabled>Confirmar Dados de Faturação</button>
+          <div style="text-align:center; font-size:12px; color:#94a3b8; margin-top:15px;">Ao confirmar, declara ter poderes legais para vincular o cliente a estas condições.</div>
+      </div>
+      
+    </div>
+  </div>
+
+  <div class="container success-screen" id="success-ui">
+    <span class="material-symbols-outlined" style="color:#16a34a; font-size: 70px; margin-bottom:15px;">check_circle</span>
+    <h2 style="border:none; color:#1e293b; margin-bottom: 10px;">Informação Submetida com Sucesso!</h2>
+    <p style="color:#64748b; font-size:16px; line-height: 1.5;">Agradecemos a confirmação. O Departamento Financeiro da ConcreteCare dará o devido seguimento ao processo.</p>
+    <p style="color:#94a3b8; font-size:14px; margin-top:40px; font-weight: 500;">Já pode fechar esta página.</p>
+  </div>
+
+  <!-- PORTAL ACTIVITY MODAL OVERLAY -->
+  <div id="portal-activity-modal-overlay" onclick="closePortalActivityDetails(event)">
+      <div class="tl-activity-dialog" onclick="event.stopPropagation()">
+          <div class="tl-act-header">
+              <div>
+                  <div id="portal-act-modal-title" style="font-size: 16px; font-weight: 700;">Detalhes da Atividade</div>
+                  <div id="portal-act-modal-subtitle" style="font-size: 12px; opacity: 0.9; margin-top: 2px;">Zona / Área</div>
+              </div>
+              <button onclick="closePortalActivityDetails()" style="background: none; border: none; color: white; cursor: pointer; font-size: 22px; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%;">✕</button>
+          </div>
+          <div class="tl-act-body" id="portal-act-modal-body">
+              <!-- Injected dynamically -->
+          </div>
+          <div class="tl-act-footer">
+              <button onclick="closePortalActivityDetails()" style="padding: 8px 18px; background: #e2e8f0; color: #334155; border: none; border-radius: 6px; font-weight: 600; font-size: 13px; cursor: pointer;">Fechar</button>
+          </div>
+      </div>
+  </div>
+
+  <!-- PORTAL GLOBAL LIGHTBOX -->
+  <div id="portal-global-lightbox" onclick="closePortalLightbox(event)" style="display:none; position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.92); z-index:999999999; justify-content:center; align-items:center; cursor:zoom-out; flex-direction:column;">
+      <img id="portal-global-lightbox-img" src="" style="max-width:92%; max-height:90%; border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,0.6);">
+      <iframe id="portal-global-lightbox-video" src="" allow="autoplay; fullscreen" allowfullscreen style="display:none; width:min(960px, 92vw); height:min(560px, 82vh); border:none; border-radius:10px; background:#000; box-shadow:0 10px 30px rgba(0,0,0,0.7);"></iframe>
+      <button onclick="closePortalLightbox()" style="position:absolute; top:20px; right:30px; background:none; border:none; color:white; font-size:40px; cursor:pointer;">&times;</button>
+  </div>
+
+  <div class="footer">© 2026 ConcreteCare. Todos os direitos reservados.</div>
+
+  <script>
+    const propostaId = "<?= propostaId ?>";
+    const portalViewModeParam = "<?= typeof portalViewMode !== 'undefined' ? portalViewMode : '' ?>";
+    const portalEntityParam = "<?= typeof portalEntity !== 'undefined' ? portalEntity : '' ?>";
+
+    function parsePortalDate(str) {
+      if (!str) return null;
+      if (str instanceof Date) return isNaN(str.getTime()) ? null : str;
+      if (typeof str !== 'string') {
+        const d = new Date(str);
+        return isNaN(d.getTime()) ? null : d;
+      }
+      const s = str.trim();
+      if (!s) return null;
+      // Handle DD/MM/YYYY
+      if (s.includes('/')) {
+        const parts = s.split('/');
+        if (parts.length === 3) {
+          const d = parseInt(parts[0], 10);
+          const m = parseInt(parts[1], 10) - 1;
+          const y = parseInt(parts[2], 10);
+          const dt = new Date(y, m, d);
+          return isNaN(dt.getTime()) ? null : dt;
+        }
+      }
+      // Handle YYYY-MM-DD
+      if (s.includes('-')) {
+        const parts = s.split('-');
+        if (parts.length === 3) {
+          if (parts[0].length === 4) {
+            const y = parseInt(parts[0], 10);
+            const m = parseInt(parts[1], 10) - 1;
+            const d = parseInt(parts[2], 10);
+            const dt = new Date(y, m, d);
+            return isNaN(dt.getTime()) ? null : dt;
+          } else {
+            // DD-MM-YYYY fallback
+            const d = parseInt(parts[0], 10);
+            const m = parseInt(parts[1], 10) - 1;
+            const y = parseInt(parts[2], 10);
+            const dt = new Date(y, m, d);
+            return isNaN(dt.getTime()) ? null : dt;
+          }
+        }
+      }
+      const dt = new Date(s);
+      return isNaN(dt.getTime()) ? null : dt;
+    }
+
+    function bootClientPortalApp() {
+      if (window.__portalAppBooted) return;
+      window.__portalAppBooted = true;
+      initPortalClientSessionBar();
+      // 🚀 FRONTEND INSTANT CACHE
+      if (localStorage.getItem("ADJUDICADO_" + propostaId) === "TRUE") {
+          document.getElementById('loading').style.display = 'none';
+          document.getElementById('content').style.display = 'block';
+          document.getElementById('page-title').style.display = 'none';
+          document.getElementById('form-ui').style.display = 'none';
+          document.getElementById('timeline-ui').style.display = 'block';
+          
+          document.getElementById('txt-ref').innerText = propostaId;
+      }
+
+      let resolvedViewMode = portalViewModeParam || "";
+      let resolvedEntityName = portalEntityParam || "";
+      try {
+          const urlParams = new URLSearchParams(window.location.search);
+          if (!resolvedViewMode && urlParams.get('view')) resolvedViewMode = urlParams.get('view');
+          if (!resolvedEntityName && urlParams.get('ent')) resolvedEntityName = urlParams.get('ent');
+      } catch (e) {}
+      try {
+          const sessRaw = localStorage.getItem('cc_client_session');
+          if (sessRaw) {
+              const sess = JSON.parse(sessRaw);
+              if (sess && Array.isArray(sess.processos)) {
+                  const matchedProc = sess.processos.find(p =>
+                      String(p.portalId || "").trim().toLowerCase() === String(propostaId || "").trim().toLowerCase() ||
+                      String(p.idProposta || "").trim().toLowerCase() === String(propostaId || "").trim().toLowerCase()
+                  );
+                  if (matchedProc) {
+                      if (!resolvedEntityName && matchedProc.cliente) resolvedEntityName = matchedProc.cliente;
+                      if (!resolvedViewMode && matchedProc.showFinancials === false) resolvedViewMode = "tech";
+                  } else if (!resolvedEntityName && sess.clienteNome) {
+                      resolvedEntityName = sess.clienteNome;
+                  }
+              }
+          }
+      } catch (e) {}
+      const portalRequestOptions = { viewMode: resolvedViewMode, entityName: resolvedEntityName };
+
+      google.script.run.withSuccessHandler(res => {
+        if(res && res.success) {
+          document.getElementById('loading').style.display = 'none';
+          window.portalData = res;
+          window.activeAdjudicationId = propostaId;
+          window.portalMilestoneDocs = [];
+          document.getElementById('content').style.display = 'block';
+          
+          const hideFin = Boolean(res.hideFinancials || resolvedViewMode === 'tech');
+          window.portalHideFin = hideFin;
+          window.portalResolvedEntity = resolvedEntityName || res.cliente || "N/D";
+          const allProps = res.jobSiteProposals || [];
+          const adjPropsList = allProps.filter(p => p.isAdjudicated);
+          const pendingPropsList = allProps.filter(p => !p.isAdjudicated);
+          const hasActiveSite = Boolean(res.hasActiveJobSite || res.hasActiveJobSiteTimeline || adjPropsList.length > 0);
+          const totalRowEl = document.querySelector('.info-row-total');
+          if (hideFin) {
+              document.getElementById('txt-ref').innerText = propostaId;
+              if (totalRowEl) totalRowEl.style.display = 'none';
+          } else if (allProps.length > 1) {
+              document.getElementById('txt-ref').innerText = allProps.map(p => p.nomeProposta ? `${p.nomeProposta} (${p.idProp || p.idProposta})` : (p.idProp || p.idProposta)).join(' • ');
+              const lblVal = document.getElementById('lbl-valor-contratado');
+              if (lblVal) {
+                  lblVal.innerText = adjPropsList.length > 0
+                      ? `Valor Global Adjudicado (${adjPropsList.length} Proposta${adjPropsList.length > 1 ? 's' : ''})`
+                      : "Valor Global da Obra";
+              }
+              document.getElementById('txt-valor').innerText = res.valorTotalAdjudicadoJobSite || res.valorTotalJobSite || res.valorTotal;
+              if (totalRowEl) totalRowEl.style.display = 'flex';
+          } else {
+              const singleProp = allProps[0];
+              const singleLabel = (singleProp && singleProp.nomeProposta) ? `${singleProp.nomeProposta} (${singleProp.idProp || propostaId})` : propostaId;
+              document.getElementById('txt-ref').innerText = singleLabel;
+              document.getElementById('txt-valor').innerText = res.valorTotal;
+              if (totalRowEl) totalRowEl.style.display = 'flex';
+          }
+          
+          document.getElementById('txt-projeto').innerText = res.projeto || "N/D";
+          document.getElementById('txt-cliente').innerText = window.portalResolvedEntity;
+          document.getElementById('txt-diretor').innerText = res.diretor || "N/D";
+
+          // Render Process Proposal Tabs Bar (1 tab per Adjudicated Proposal Name + 1 tab for Pending Proposals to Assign)
+          const propBarEl = document.getElementById('jobsite-proposals-bar');
+          if (!hideFin && propBarEl && allProps.length > 0) {
+              let tabsHtml = '';
+
+              // 1. One Tab for each Adjudicated Proposal (showing its Proposal Name e.g. M2, M3)
+              adjPropsList.forEach(p => {
+                  const propRefId = p.idProp || p.idProposta || "";
+                  const propTitle = p.nomeProposta ? p.nomeProposta : propRefId;
+                  const propSub = p.nomeProposta ? `${propRefId} • ${p.valorFormatted}` : `${p.valorFormatted} + IVA`;
+                  const safeRef = propRefId.replace(/'/g, "\\'");
+                  tabsHtml += `
+                  <button type="button" class="prop-nav-tab" data-proptab="PROP:${propRefId}" onclick="selectPortalProposalTab('PROP:${safeRef}')">
+                      <div class="prop-nav-tab-top">
+                          <span class="material-symbols-outlined" style="font-size:16px; color:#16a34a;">verified</span>
+                          <span>${propTitle}</span>
+                      </div>
+                      <div class="prop-nav-tab-sub">${propSub}</div>
+                  </button>`;
+              });
+
+              // Optional Global View tab when multiple proposals are adjudicated
+              if (adjPropsList.length > 1) {
+                  tabsHtml += `
+                  <button type="button" class="prop-nav-tab" data-proptab="ALL_ADJ" onclick="selectPortalProposalTab('ALL_ADJ')">
+                      <div class="prop-nav-tab-top">
+                          <span class="material-symbols-outlined" style="font-size:16px;">layers</span>
+                          <span>Visão Global (${adjPropsList.length})</span>
+                      </div>
+                      <div class="prop-nav-tab-sub">${res.valorTotalAdjudicadoJobSite || res.valorTotalJobSite || ''}</div>
+                  </button>`;
+              }
+
+              // 2. Dedicated Tab for Pending Proposals to Assign
+              if (pendingPropsList.length > 0) {
+                  tabsHtml += `
+                  <button type="button" class="prop-nav-tab" data-proptab="PENDING" onclick="selectPortalProposalTab('PENDING')">
+                      <div class="prop-nav-tab-top">
+                          <span class="material-symbols-outlined" style="font-size:16px; color:#f59e0b;">pending_actions</span>
+                          <span>Propostas para Adjudicar (${pendingPropsList.length})</span>
+                      </div>
+                      <div class="prop-nav-tab-sub">Aguardam confirmação</div>
+                  </button>`;
+              }
+
+              // Pending proposals selection cards inside the Pending tab panel
+              let pendingCardsHtml = pendingPropsList.map(p => {
+                  const propRefId = p.idProp || p.idProposta || "";
+                  const safeRef = propRefId.replace(/'/g, "\\'");
+                  const nameBadge = p.nomeProposta
+                      ? `<span style="background:#0f172a; color:#ffffff; padding:3px 9px; border-radius:6px; font-size:13px; font-weight:800; letter-spacing:0.3px;">${p.nomeProposta}</span>`
+                      : ``;
+                  const pdfBtn = p.pdfUrl
+                      ? `<a href="${p.pdfUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:4px; padding:6px 12px; background:#eff6ff; color:#0284c7; border:1px solid #bfdbfe; border-radius:6px; font-size:12px; font-weight:700; text-decoration:none;"><span class="material-symbols-outlined" style="font-size:15px;">description</span> Ver PDF</a>`
+                      : ``;
+                  return `
+                  <div class="pending-prop-card-item" data-pendingprop="${propRefId}" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:12px 14px; background:#ffffff; border:1.5px solid #e2e8f0; border-radius:10px; transition:all 0.15s ease;">
+                      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                          ${nameBadge}
+                          <span style="font-weight:700; color:#1e293b; font-size:13.5px;">${propRefId}</span>
+                          <span style="font-size:13px; color:#0f172a; font-weight:800;">${p.valorFormatted} + IVA</span>
+                          <span style="background:#fef3c7; color:#b45309; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:700;">⏳ Aguarda Adjudicação</span>
+                      </div>
+                      <div style="display:flex; align-items:center; gap:8px;">
+                          ${pdfBtn}
+                          <button type="button" class="btn-select-pending-prop" data-btnpending="${propRefId}" onclick="openPendingProposalAdjudication('${safeRef}')" style="display:inline-flex; align-items:center; gap:5px; padding:6px 14px; background:#16a34a; color:white; border:none; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer;">
+                              <span class="material-symbols-outlined" style="font-size:15px;">fact_check</span> Adjudicar Proposta
+                          </button>
+                      </div>
+                  </div>`;
+              }).join('');
+
+              propBarEl.innerHTML = `
+              <div class="prop-nav-tabs-wrap">
+                  <div class="prop-nav-tabs-header">
+                      <div style="display:flex; align-items:center; gap:6px;">
+                          <span class="material-symbols-outlined" style="color:#0284c7; font-size:17px;">folder_copy</span>
+                          <span>Separadores de Propostas do Processo (${allProps.length})</span>
+                      </div>
+                      <div id="active-prop-pdf-slot"></div>
+                  </div>
+                  <div class="prop-nav-tabs-row" id="portal-process-proposal-tabs">
+                      ${tabsHtml}
+                  </div>
+                  <div id="pending-proposals-panel" style="display:none; margin-top:12px; padding-top:12px; border-top:1px dashed #cbd5e1;">
+                      <div style="font-size:12px; font-weight:700; color:#475569; margin-bottom:8px;">Selecione a proposta pendente que pretende adjudicar:</div>
+                      <div style="display:flex; flex-direction:column; gap:8px;">
+                          ${pendingCardsHtml}
+                      </div>
+                  </div>
+              </div>`;
+              propBarEl.style.display = 'block';
+          } else if (propBarEl) {
+              propBarEl.style.display = 'none';
+          }
+
+          // Render base timeline once and activate default tab
+          renderPortalTimelineForProposal(null);
+
+          if (!hideFin && allProps.length > 0) {
+              // Determine initial tab: if current propostaId matches an adjudicated proposal, open that proposal's tab;
+              // otherwise if there are adjudicated proposals, open the first adjudicated proposal tab;
+              // otherwise open PENDING tab.
+              const matchedAdj = adjPropsList.find(p => String(p.idProp || p.idProposta).toLowerCase() === String(propostaId).toLowerCase());
+              if (matchedAdj) {
+                  selectPortalProposalTab('PROP:' + (matchedAdj.idProp || matchedAdj.idProposta));
+              } else if (adjPropsList.length > 0) {
+                  selectPortalProposalTab('PROP:' + (adjPropsList[0].idProp || adjPropsList[0].idProposta));
+              } else {
+                  selectPortalProposalTab('PENDING', propostaId);
+              }
+          } else if (res.isAdjudicated === true || hasActiveSite || hideFin || String(propostaId).startsWith("PRJ-")) {
+              if (res.isAdjudicated === true) localStorage.setItem("ADJUDICADO_" + propostaId, "TRUE");
+              document.getElementById('page-title').style.display = 'none';
+              document.getElementById('form-ui').style.display = 'none';
+              document.getElementById('timeline-ui').style.display = 'block';
+              switchPortalTab('macro');
+          } else {
+              document.getElementById('form-ui').style.display = 'block';
+          }
+
+          // Always populate payment terms so pending proposals (primary or secondary on the job-site) can be adjudicated
+          let htmlCondicoes = "";
+          if (res.condicoesPagamento && res.condicoesPagamento.length > 0) {
+              if (res.condicoesPagamento.length === 1) {
+                  let cond = res.condicoesPagamento[0];
+                  htmlCondicoes = `
+                    <label class="terms-box selected" style="cursor:default; border-color:#16a34a; background:#f0fdf4;">
+                      <input type="radio" name="payment_terms" value="${cond}" checked style="display:none;">
+                      <div class="terms-content" style="padding-left:5px;">
+                        <span class="material-symbols-outlined" style="color:#16a34a; vertical-align:middle; margin-right:8px; font-size:22px;">check_circle</span>
+                        <span class="terms-title" style="vertical-align:middle;">${cond}</span>
+                        <div class="terms-desc" style="margin-top:6px; margin-left: 34px; color:#15803d;">Condição comercial pré-acordada e confirmada.</div>
+                      </div>
+                    </label>
+                  `;
+              } else {
+                  res.condicoesPagamento.forEach((cond) => {
+                      htmlCondicoes += `
+                        <label class="terms-box" onclick="selectRadioGroup(this, 'payment_terms')">
+                          <input type="radio" name="payment_terms" value="${cond}">
+                          <div class="terms-content">
+                            <div class="terms-title">${cond}</div>
+                          </div>
+                        </label>
+                      `;
+                  });
+              }
+          } else {
+              htmlCondicoes = `<p style="color:#dc3545; font-weight:bold;">Nenhuma condição de pagamento registada.</p>`;
+          }
+          const dynTermsEl = document.getElementById('dynamic-payment-terms');
+          if (dynTermsEl) dynTermsEl.innerHTML = htmlCondicoes;
+          checkFormCompletion();
+        } else if (res && res.restricted) {
+          document.getElementById('loading').style.display = 'flex';
+          document.getElementById('loading').innerHTML = `
+            <div style="background:#fff7ed; border:1px solid #fed7aa; border-left:5px solid #ea580c; border-radius:10px; padding:22px 24px; color:#9a3412; text-align:left; max-width:520px; box-shadow:0 8px 20px rgba(0,0,0,0.06);">
+              <div style="display:flex; align-items:center; gap:8px; font-weight:800; font-size:16px; color:#7c2d12; margin-bottom:8px;">
+                <span class="material-symbols-outlined" style="color:#ea580c;">lock</span>
+                <span>Acesso Restrito a este Processo</span>
+              </div>
+              <div style="font-size:13px; color:#9a3412; line-height:1.5;">${res.message || 'O acesso desta entidade ao cronograma encontra-se temporariamente restrito pela equipa de gestão.'}</div>
+            </div>`;
+        } else {
+          document.getElementById('loading').style.display = 'flex';
+          document.getElementById('loading').innerHTML = `<span style="color:#dc3545; font-size:16px;">Erro: ${res ? res.message : 'Resposta inválida do servidor.'}</span>`;
+        }
+      }).withFailureHandler(err => {
+        document.getElementById('loading').innerHTML = `
+          <div style="background:#fee2e2; border-left:4px solid #dc2626; border-radius:6px; padding:16px; color:#991b1b; text-align:left; max-width:480px;">
+            <div style="font-weight:700; font-size:14px; margin-bottom:4px;">Não foi possível carregar os dados</div>
+            <div style="font-size:12px; color:#b91c1c;">${err ? (err.message || err) : 'Erro de comunicação com o servidor.'}</div>
+          </div>
+        `;
+      }).getPropostaDetailsForPortal(propostaId, portalRequestOptions);
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", bootClientPortalApp);
+    } else {
+      bootClientPortalApp();
+    }
+
+    function switchPortalTab(tabName) {
+        const macroTab = document.getElementById('portal-tab-content-macro');
+        const ganttTab = document.getElementById('portal-tab-content-gantt');
+        const galleryTab = document.getElementById('portal-tab-content-gallery');
+        const btnMacro = document.getElementById('portal-tab-btn-macro');
+        const btnGantt = document.getElementById('portal-tab-btn-gantt');
+        const btnGallery = document.getElementById('portal-tab-btn-gallery');
+
+        const resetBtn = (btn) => {
+            if (btn) {
+                btn.classList.remove('active');
+                btn.style.background = '#fff';
+                btn.style.color = '#475569';
+                btn.style.borderColor = '#cbd5e1';
+            }
+        };
+        const setBtnActive = (btn) => {
+            if (btn) {
+                btn.classList.add('active');
+                btn.style.background = '#0284c7';
+                btn.style.color = '#fff';
+                btn.style.borderColor = '#0284c7';
+            }
+        };
+
+        if (macroTab) macroTab.style.display = 'none';
+        if (ganttTab) ganttTab.style.display = 'none';
+        if (galleryTab) galleryTab.style.display = 'none';
+        resetBtn(btnMacro);
+        resetBtn(btnGantt);
+        resetBtn(btnGallery);
+
+        if (tabName === 'macro') {
+            if (macroTab) macroTab.style.display = 'block';
+            setBtnActive(btnMacro);
+        } else if (tabName === 'gantt') {
+            if (ganttTab) ganttTab.style.display = 'block';
+            setBtnActive(btnGantt);
+        } else {
+            if (galleryTab) galleryTab.style.display = 'block';
+            setBtnActive(btnGallery);
+        }
+    }
+
+    function initPortalClientSessionBar() {
+        const barEl = document.getElementById('portal-client-session-bar');
+        if (!barEl) return;
+        const defaultPortalBase = "https:\x2f\x2fscript.google.com/macros/s/AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q/exec";
+        let session = null;
+        try {
+            const raw = localStorage.getItem('cc_client_session');
+            if (raw) session = JSON.parse(raw);
+        } catch (e) {}
+
+        const baseUrl = (session && session.portalBaseUrl && session.portalBaseUrl.includes("AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q"))
+            ? session.portalBaseUrl
+            : defaultPortalBase;
+        const procs = (session && Array.isArray(session.processos)) ? session.processos : [];
+
+        if (session && procs.length > 0) {
+            barEl.style.display = 'flex';
+            barEl.innerHTML = `
+                <div style="display:flex; align-items:center; gap:8px; font-size:12px; color:#334155;">
+                    <span class="material-symbols-outlined" style="font-size:18px; color:#0284c7;">verified_user</span>
+                    <span><b>${session.clienteNome || 'Área de Cliente'}</b></span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    ${procs.length > 1 ? `
+                    <button type="button" onclick="openPortalProcessSwitcher()" style="display:inline-flex; align-items:center; gap:5px; padding:6px 12px; background:#0284c7; color:white; border:none; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer;">
+                        <span class="material-symbols-outlined" style="font-size:16px;">swap_horiz</span>
+                        <span>Os Meus Processos (${procs.length})</span>
+                    </button>` : ''}
+                    <a href="${baseUrl}" target="_top" onclick="try{localStorage.removeItem('cc_client_session');}catch(e){}" style="display:inline-flex; align-items:center; gap:4px; padding:6px 10px; background:#fff; color:#475569; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:600; text-decoration:none;">
+                        <span class="material-symbols-outlined" style="font-size:15px;">logout</span>
+                        <span>Sair</span>
+                    </a>
+                </div>
+            `;
+        } else {
+            barEl.style.display = 'flex';
+            barEl.innerHTML = `
+                <div style="display:flex; align-items:center; gap:6px; font-size:12px; color:#64748b;">
+                    <span class="material-symbols-outlined" style="font-size:17px; color:#0284c7;">domain</span>
+                    <span>Portal do Cliente ConcreteCare</span>
+                </div>
+                <a href="${baseUrl}" target="_top" style="display:inline-flex; align-items:center; gap:5px; padding:5px 11px; background:#fff; color:#0284c7; border:1px solid #bae6fd; border-radius:6px; font-size:12px; font-weight:700; text-decoration:none;">
+                    <span class="material-symbols-outlined" style="font-size:15px;">folder_shared</span>
+                    <span>Ver Outros Processos / Login</span>
+                </a>
+            `;
+        }
+    }
+
+    function openPortalProcessSwitcher() {
+        let session = null;
+        try {
+            session = JSON.parse(localStorage.getItem('cc_client_session') || 'null');
+        } catch (e) {}
+        if (!session || !Array.isArray(session.processos) || session.processos.length === 0) return;
+
+        const overlay = document.getElementById('portal-activity-modal-overlay');
+        const titleEl = document.getElementById('portal-act-modal-title');
+        const subEl = document.getElementById('portal-act-modal-subtitle');
+        const bodyEl = document.getElementById('portal-act-modal-body');
+        if (!overlay || !bodyEl) return;
+
+        if (titleEl) titleEl.innerText = "Os Meus Processos";
+        if (subEl) subEl.innerText = `${session.clienteNome || 'Cliente ConcreteCare'} • Selecione a obra a consultar`;
+
+        const defaultPortalBase = "https:\x2f\x2fscript.google.com/macros/s/AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q/exec";
+        const baseUrl = (session.portalBaseUrl && session.portalBaseUrl.includes("AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q"))
+            ? session.portalBaseUrl
+            : defaultPortalBase;
+        const currentIdLower = String(propostaId || "").trim().toLowerCase();
+
+        let listHtml = session.processos.map(p => {
+            let isCurrent = String(p.portalId || "").trim().toLowerCase() === currentIdLower ||
+                            String(p.idProposta || "").trim().toLowerCase() === currentIdLower;
+            let entParam = p.cliente || session.clienteNome || "";
+            let viewParam = (p.showFinancials === false) ? "&view=tech" : "";
+            let targetUrl = `${baseUrl}?portal=${encodeURIComponent(p.portalId)}${entParam ? '&ent=' + encodeURIComponent(entParam) : ''}${viewParam}`;
+            let badgeBg = p.isAdjudicated ? '#dcfce7' : '#fef3c7';
+            let badgeCol = p.isAdjudicated ? '#15803d' : '#b45309';
+            let refLabel = p.obraId ? `${p.idProposta} • ${p.obraId}` : p.idProposta;
+            let roleBadge = p.papel ? `<span style="background:#f1f5f9; color:#475569; font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; border:1px solid #cbd5e1;">${p.papel}</span>` : '';
+
+            return `
+            <a href="${targetUrl}" target="_top" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; text-decoration:none; color:inherit; padding:14px 16px; border-radius:10px; border:2px solid ${isCurrent ? '#0284c7' : '#e2e8f0'}; background:${isCurrent ? '#f0f9ff' : '#ffffff'}; margin-bottom:10px; transition:0.2s;">
+                <div>
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span style="font-size:12px; font-weight:700; color:#0284c7;">${refLabel}</span>
+                        ${roleBadge}
+                        ${isCurrent ? '<span style="background:#0284c7; color:white; font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px;">A visualizar</span>' : ''}
+                    </div>
+                    <div style="font-size:15px; font-weight:700; color:#0f172a; margin-top:3px;">${p.projeto}</div>
+                    <div style="font-size:12px; color:#64748b; margin-top:2px;">${p.data ? '📅 ' + p.data + ' • ' : ''}${p.valor || ''}</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <span style="background:${badgeBg}; color:${badgeCol}; font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px;">${p.estado}</span>
+                    <span class="material-symbols-outlined" style="color:#0284c7;">arrow_forward</span>
+                </div>
+            </a>`;
+        }).join('');
+
+        bodyEl.innerHTML = `<div>${listHtml}</div>`;
+        overlay.classList.add('active');
+        overlay.style.display = 'flex';
+    }
+
+    function filterPortalPhotos(type, e) {
+        try {
+            const buttons = document.querySelectorAll('.portal-photo-filter-btn');
+            buttons.forEach(b => {
+                b.classList.remove('active');
+                b.style.background = '#fff';
+                b.style.color = '#475569';
+                b.style.borderColor = '#cbd5e1';
+            });
+            if (e && e.target) {
+                e.target.classList.add('active');
+                e.target.style.background = '#0284c7';
+                e.target.style.color = '#fff';
+                e.target.style.borderColor = '#0284c7';
+            }
+        } catch(err) { console.warn("Error changing photo filter", err); }
+
+        const cards = document.querySelectorAll('.portal-gallery-card');
+        cards.forEach(card => {
+            let cType = card.getAttribute('data-phototype');
+            let cMedia = card.getAttribute('data-mediatype');
+            let cSource = card.getAttribute('data-photosource');
+            let show = false;
+            if (type === 'all') show = true;
+            else if (type === 'video' && (cMedia === 'video' || cType === 'video')) show = true;
+            else if (type === 'drive' && (cSource === 'drive' || cType === 'drive')) show = true;
+            else if (cType === type) show = true;
+
+            card.style.display = show ? 'block' : 'none';
+        });
+    }
+
+    function openPortalLightbox(url, mediaType) {
+        const lb = document.getElementById('portal-global-lightbox');
+        const img = document.getElementById('portal-global-lightbox-img');
+        const vid = document.getElementById('portal-global-lightbox-video');
+        if (!lb) return;
+        const isVideo = mediaType === 'video' || (url && String(url).includes('/preview'));
+        if (isVideo) {
+            if (img) {
+                img.style.display = 'none';
+                img.src = '';
+            }
+            if (vid) {
+                vid.src = url;
+                vid.style.display = 'block';
+            }
+        } else {
+            if (vid) {
+                vid.style.display = 'none';
+                vid.src = '';
+            }
+            if (img) {
+                img.src = url;
+                img.style.display = 'block';
+            }
+        }
+        lb.style.display = 'flex';
+    }
+
+    function closePortalLightbox(e) {
+        if (e && e.target && e.target.id === 'portal-global-lightbox-video') return;
+        const lb = document.getElementById('portal-global-lightbox');
+        const img = document.getElementById('portal-global-lightbox-img');
+        const vid = document.getElementById('portal-global-lightbox-video');
+        if (vid) vid.src = '';
+        if (img) img.src = '';
+        if (lb) lb.style.display = 'none';
+    }
+
+    function openPortalActivityDetails(taskId) {
+        const overlay = document.getElementById('portal-activity-modal-overlay');
+        const titleEl = document.getElementById('portal-act-modal-title');
+        const subEl = document.getElementById('portal-act-modal-subtitle');
+        const bodyEl = document.getElementById('portal-act-modal-body');
+        if (!overlay || !bodyEl) return;
+
+        const tasks = (window.portalData && window.portalData.ganttTasks) ? window.portalData.ganttTasks : [];
+        const task = tasks.find(t => String(t.id) === String(taskId) || String(t.name) === String(taskId) || String(t.atividade) === String(taskId));
+        if (!task) return;
+
+        const taskName = task.name || task.atividade || "Atividade";
+        const taskZone = task.zone || task.area || "Geral";
+        const dStartFmt = (task.startDate || '').includes('-') ? (task.startDate || '').split('-').reverse().join('/') : (task.startDate || '');
+        const dEndFmt = (task.endDate || '').includes('-') ? (task.endDate || '').split('-').reverse().join('/') : (task.endDate || '');
+
+        if (titleEl) titleEl.innerText = taskName;
+        if (subEl) subEl.innerText = `Zona: ${taskZone} • ${dStartFmt} a ${dEndFmt}`;
+
+        let isDone = (task.progressPerc || 0) >= 100;
+        let statusColor = isDone ? "#16a34a" : (task.status === "delayed" ? "#dc2626" : "#0284c7");
+        let statusBg = isDone ? "#dcfce7" : (task.status === "delayed" ? "#fee2e2" : "#e0f2fe");
+        let statusText = isDone ? "Concluída" : (task.status === "delayed" ? "Em Atraso" : (task.progressPerc > 0 ? "Em Execução" : "Pendente"));
+
+        let p = task.progressPerc || 0;
+        let logs = task.logs || [];
+        let photos = task.photos || [];
+
+        let content = `
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 20px;">
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
+                <div style="font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase;">Estado</div>
+                <div style="margin-top:4px;"><span style="background:${statusBg}; color:${statusColor}; font-weight:700; font-size:12px; padding:2px 8px; border-radius:12px;">${statusText}</span></div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
+                <div style="font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase;">Progresso</div>
+                <div style="font-size:15px; font-weight:700; color:${statusColor}; margin-top:2px;">${p}%</div>
+                <div style="background:#e2e8f0; height:4px; border-radius:2px; margin-top:4px; overflow:hidden;">
+                    <div style="background:${statusColor}; height:100%; width:${p}%;"></div>
+                </div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
+                <div style="font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase;">Medição / Qtd</div>
+                <div style="font-size:14px; font-weight:700; color:#1e293b; margin-top:2px;">${task.qty ? task.qty + ' ' + (task.un || '') : 'N/D'}</div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
+                <div style="font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase;">Duração</div>
+                <div style="font-size:14px; font-weight:700; color:#1e293b; margin-top:2px;">${task.durationDays || 0} dias</div>
+            </div>
+        </div>
+        `;
+
+        // RESPONSIVE 2-COLUMN DESKTOP DETAIL GRID (PHOTOS + DIARY LOGS)
+        content += `<div class="portal-act-detail-grid">`;
+
+        // PHOTOS SECTION
+        content += `
+        <div>
+            <div style="font-size: 13px; font-weight: 700; color: #1e293b; margin-bottom: 10px; display: flex; align-items: center; gap: 6px;">
+                <span class="material-symbols-outlined" style="color: #0284c7; font-size: 18px;">photo_camera</span>
+                <span>Fotografias da Atividade (${photos.length})</span>
+            </div>
+        `;
+
+        if (photos.length === 0) {
+            content += `<div style="font-size:12px; color:#94a3b8; font-style:italic; padding:16px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:6px; text-align:center;">Sem registos fotográficos para esta atividade.</div>`;
+        } else {
+            content += `<div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap:10px;">`;
+            photos.forEach(ph => {
+                let isDep = ph.type === "depois";
+                content += `
+                <div style="position:relative; width:100%; height:115px; border-radius:6px; overflow:hidden; border:1px solid #cbd5e1; cursor:pointer;" onclick="openPortalLightbox('${ph.url}', 'image')">
+                    <img src="${ph.url}" loading="lazy" fetchpriority="low" style="width:100%; height:100%; object-fit:cover; transition:transform 0.2s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">
+                    <span style="position:absolute; bottom:6px; left:6px; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; color:white; background:${isDep ? '#16a34a':'#0284c7'};">${isDep ? 'Depois':'Antes'}</span>
+                </div>`;
+            });
+            content += `</div>`;
+        }
+        content += `</div>`;
+
+        // DIARY / LOGS SECTION
+        content += `
+        <div>
+            <div style="font-size: 13px; font-weight: 700; color: #1e293b; margin-bottom: 10px; display: flex; align-items: center; gap: 6px;">
+                <span class="material-symbols-outlined" style="color: #0284c7; font-size: 18px;">history</span>
+                <span>Registos de Diário de Obra (${logs.length})</span>
+            </div>
+        `;
+
+        if (logs.length === 0) {
+            content += `<div style="font-size:12px; color:#94a3b8; font-style:italic; padding:16px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:6px; text-align:center;">Sem registos no diário de obra para esta atividade.</div>`;
+        } else {
+            content += `<div style="display:flex; flex-direction:column; gap:8px;">`;
+            logs.forEach(l => {
+                content += `
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; font-size:12px;">
+                    <div style="display:flex; justify-content:space-between; color:#64748b; font-size:11px; margin-bottom:4px;">
+                        <span>📅 ${l.data || ''} ${l.nome ? `• 👤 ${l.nome}` : ''}</span>
+                        <span style="font-weight:700; color:#0284c7;">${l.estado || ''}</span>
+                    </div>
+                    ${l.notas ? `<div style="color:#334155; line-height:1.4;">${l.notas}</div>` : ''}
+                </div>`;
+            });
+            content += `</div>`;
+        }
+        content += `</div>`;
+
+        content += `</div>`; // Close .portal-act-detail-grid
+
+        bodyEl.innerHTML = content;
+        overlay.classList.add('active');
+        overlay.style.display = 'flex';
+    }
+
+    function closePortalActivityDetails(e) {
+        if (e && e.target && e.target.id !== 'portal-activity-modal-overlay' && e.target.tagName !== 'BUTTON') {
+            return;
+        }
+        const overlay = document.getElementById('portal-activity-modal-overlay');
+        if (overlay) {
+            overlay.classList.remove('active');
+            overlay.style.display = 'none';
+        }
+    }
+
+    function openPortalDocModal(docIdx) {
+        const docs = window.portalMilestoneDocs || [];
+        const doc = docs[docIdx];
+        if (!doc) return;
+        const overlay = document.getElementById('portal-activity-modal-overlay');
+        const titleEl = document.getElementById('portal-act-modal-title');
+        const subEl = document.getElementById('portal-act-modal-subtitle');
+        const bodyEl = document.getElementById('portal-act-modal-body');
+        if (!overlay || !bodyEl) return;
+
+        const isFat = doc.type === "fatura";
+        if (titleEl) titleEl.innerText = isFat ? `Fatura • ${doc.ref || 'Documento Financeiro'}` : `Proposta Comercial • ${doc.ref || ''}`;
+        if (subEl) subEl.innerText = isFat ? (doc.desc || "Integração Financeira TOConline") : `Orçamento Base: ${doc.orcBase || 'N/D'}`;
+
+        let actionHtml = "";
+        if (doc.url && String(doc.url).trim().startsWith("http")) {
+            actionHtml = `
+            <div style="margin-top:16px; display:flex; justify-content:flex-end;">
+                <a href="${doc.url}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:6px; padding:10px 18px; background:#0284c7; color:white; border-radius:6px; font-weight:700; font-size:13px; text-decoration:none;">
+                    <span class="material-symbols-outlined" style="font-size:18px;">open_in_new</span> Abrir Documento PDF
+                </a>
+            </div>`;
+        } else if (isFat) {
+            actionHtml = `
+            <div style="margin-top:16px; background:#fffbeb; border:1px solid #fde68a; border-left:4px solid #f59e0b; border-radius:8px; padding:14px 16px; display:flex; align-items:flex-start; gap:12px;">
+                <span class="material-symbols-outlined" style="color:#d97706; font-size:22px; margin-top:1px;">cloud_sync</span>
+                <div>
+                    <div style="font-weight:700; color:#92400e; font-size:13px;">Integração TOConline Preparada</div>
+                    <div style="color:#78350f; font-size:12px; margin-top:4px; line-height:1.5;">
+                        O registo de faturação (<b>${doc.ref || 'N/D'}</b>) já se encontra emitido no plano financeiro da obra. Assim que a sincronização automática com o <b>TOConline</b> anexar o PDF certificado, o ficheiro ficará disponível para download direto neste botão.
+                    </div>
+                </div>
+            </div>`;
+        } else {
+            actionHtml = `
+            <div style="margin-top:16px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:14px 16px; display:flex; align-items:flex-start; gap:12px;">
+                <span class="material-symbols-outlined" style="color:#0284c7; font-size:22px; margin-top:1px;">description</span>
+                <div>
+                    <div style="font-weight:700; color:#1e293b; font-size:13px;">Documento de Proposta Comercial (${doc.ref || ''})</div>
+                    <div style="color:#475569; font-size:12px; margin-top:4px; line-height:1.5;">
+                        A proposta comercial foi enviada por e-mail aquando da submissão. Caso necessite de uma segunda via em PDF ou de uma revisão ao âmbito da obra, contacte o Diretor de Obra indicado no cabeçalho.
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        bodyEl.innerHTML = `
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:12px;">
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
+                <div style="font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase;">Referência</div>
+                <div style="font-size:14px; font-weight:700; color:#1e293b; margin-top:2px;">${doc.ref || 'N/D'}</div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
+                <div style="font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase;">Valor</div>
+                <div style="font-size:14px; font-weight:700; color:#16a34a; margin-top:2px;">${doc.valor || 'Sob Consulta'}</div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
+                <div style="font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase;">Data de Emissão</div>
+                <div style="font-size:14px; font-weight:700; color:#1e293b; margin-top:2px;">${doc.dataEmissao || '-'}</div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
+                <div style="font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase;">Estado</div>
+                <div style="font-size:13px; font-weight:700; color:#0284c7; margin-top:2px;">${doc.status || 'Emitido'}</div>
+            </div>
+        </div>
+        ${actionHtml}
+        `;
+        overlay.classList.add('active');
+        overlay.style.display = 'flex';
+    }
+
+    function renderPortalTimelineForProposal(selectedProp) {
+        const res = window.portalData;
+        if (!res) return;
+        window.portalMilestoneDocs = [];
+
+        const propIdTarget = selectedProp ? String(selectedProp.idProp || selectedProp.idProposta || "").trim().toUpperCase() : "";
+        const propDigitsTarget = selectedProp ? String(selectedProp.rootDigits || propIdTarget.replace(/\D/g, "")).trim() : "";
+        const propObraTarget = selectedProp ? String(selectedProp.obraId || "").trim().toUpperCase() : "";
+
+        const matchesProposalItem = (item, allowGlobalUntagged) => {
+            if (!selectedProp) return true;
+            const iPc = String(item.pcId || "").trim().toUpperCase();
+            const iDig = String(item.rootDigits || iPc.replace(/\D/g, "")).trim();
+            const iObr = String(item.obraId || "").trim().toUpperCase();
+            if (propIdTarget && iPc && iPc === propIdTarget) return true;
+            if (propDigitsTarget && iDig && iDig === propDigitsTarget) return true;
+            if (propObraTarget && iObr && iObr === propObraTarget) return true;
+            if (allowGlobalUntagged && !iPc && !iDig && !iObr) return true;
+            return false;
+        };
+
+        const rawGantt = res.ganttTasks || [];
+        let ganttTasks = selectedProp ? rawGantt.filter(t => matchesProposalItem(t, false)) : rawGantt;
+        if (selectedProp && ganttTasks.length === 0) {
+            // Fallback to tasks not tied to a different proposal if job-site uses a shared Obra schedule
+            const unconflicted = rawGantt.filter(t => !t.rootDigits || t.rootDigits === propDigitsTarget);
+            ganttTasks = unconflicted.length > 0 ? unconflicted : rawGantt;
+        }
+
+        const rawPhotos = res.photos || [];
+        let photos = selectedProp ? rawPhotos.filter(p => matchesProposalItem(p, true)) : rawPhotos;
+        if (selectedProp && photos.length === 0) {
+            photos = rawPhotos;
+        }
+
+        const rawMilestones = res.milestones || [];
+        let milestones = selectedProp ? rawMilestones.filter(m => matchesProposalItem(m, true)) : rawMilestones;
+        if (selectedProp && milestones.length === 0) {
+            milestones = rawMilestones;
+        }
+
+        const rawProg = res.programacao || [];
+        let programacaoList = selectedProp ? rawProg.filter(p => matchesProposalItem(p, false)) : rawProg;
+        if (selectedProp && programacaoList.length === 0) {
+            programacaoList = rawProg.filter(p => !p.rootDigits || p.rootDigits === propDigitsTarget);
+        }
+
+        // =========================================================
+        // 🚀 TAB 1: MACRO HORIZON BUILDER (DYNAMIC PROJECTION)
+        // =========================================================
+        const obra = res.obraInfo || {};
+        const dInicio = obra.dataInicio || (selectedProp && selectedProp.data) || res.dataAdjudicacao || "A Iniciar";
+        const dBaseline = obra.dataBaselineFim || "A Definir";
+        const dProjected = obra.dataProjectedFim || dBaseline;
+        let progVal = (selectedProp && typeof selectedProp.obraProgress === 'number')
+            ? selectedProp.obraProgress
+            : ((typeof obra.progresso === 'number') ? obra.progresso : ((typeof obra.progress === 'number') ? obra.progress : 0));
+        if (selectedProp && ganttTasks.length > 0 && typeof selectedProp.obraProgress !== 'number') {
+            const sumP = ganttTasks.reduce((acc, t) => acc + (Number(t.progressPerc) || 0), 0);
+            progVal = Math.round(sumP / ganttTasks.length);
+        }
+        const delta = obra.deltaDays || 0;
+        const fStatus = obra.forecastStatus || "planned";
+        const isAhead = (fStatus === "ahead" || delta > 0);
+        const isDelayed = (fStatus === "delayed" || delta < 0);
+        const isCompletedAhead = (fStatus === "completed_ahead");
+
+        const hasStartedActivities = (progVal > 0) ||
+            (photos.length > 0) ||
+            ((res.producao || []).length > 0) ||
+            ganttTasks.some(t => (t.progressPerc || 0) > 0 || t.status === 'completed' || t.status === 'in_progress' || (t.logs && t.logs.length > 0) || (t.photos && t.photos.length > 0));
+        const adjBannerEl = document.getElementById('portal-adjudicada-banner');
+        if (adjBannerEl) {
+            adjBannerEl.style.display = hasStartedActivities ? 'none' : 'block';
+        }
+
+        // 1. Dynamic Alert Banner
+        let alertBanner = "";
+        if (isCompletedAhead) {
+            alertBanner = `
+            <div style="background:#ecfdf5; border-left:4px solid #16a34a; border-radius:6px; padding:12px 16px; margin-bottom:20px; display:flex; align-items:center; gap:12px;">
+                <span class="material-symbols-outlined" style="color:#16a34a; font-size:24px;">verified</span>
+                <div>
+                    <div style="font-weight:700; color:#065f46; font-size:14px;">Obra Concluída Antecipadamente!</div>
+                    <div style="color:#047857; font-size:12px; margin-top:2px;">Trabalhos finalizados ${Math.abs(delta)} dia(s) antes do prazo contratual previsto.</div>
+                </div>
+            </div>`;
+        } else if (isAhead) {
+            alertBanner = `
+            <div style="background:#f0fdf4; border-left:4px solid #16a34a; border-radius:6px; padding:12px 16px; margin-bottom:20px; display:flex; align-items:center; gap:12px;">
+                <span class="material-symbols-outlined" style="color:#16a34a; font-size:24px;">bolt</span>
+                <div>
+                    <div style="font-weight:700; color:#15803d; font-size:14px;">Ritmo Acelerado: Previsão de Antecipação de ${Math.abs(delta)} dia(s)</div>
+                    <div style="color:#166534; font-size:12px; margin-top:2px;">Com base no ritmo de execução das equipas no terreno, a estimativa de entrega foi antecipada para <b>${dProjected}</b>.</div>
+                </div>
+            </div>`;
+        } else if (isDelayed) {
+            alertBanner = `
+            <div style="background:#fffbeb; border-left:4px solid #f59e0b; border-radius:6px; padding:12px 16px; margin-bottom:20px; display:flex; align-items:center; gap:12px;">
+                <span class="material-symbols-outlined" style="color:#f59e0b; font-size:24px;">warning</span>
+                <div>
+                    <div style="font-weight:700; color:#92400e; font-size:14px;">Aviso de Cronograma: Desvio de +${Math.abs(delta)} dia(s)</div>
+                    <div style="color:#78350f; font-size:12px; margin-top:2px;">Em virtude do ritmo atual dos trabalhos, a previsão revista aponta para conclusão em <b>${dProjected}</b>.</div>
+                </div>
+            </div>`;
+        } else {
+            alertBanner = `
+            <div style="background:#f0f9ff; border-left:4px solid #0284c7; border-radius:6px; padding:12px 16px; margin-bottom:20px; display:flex; align-items:center; gap:12px;">
+                <span class="material-symbols-outlined" style="color:#0284c7; font-size:24px;">schedule</span>
+                <div>
+                    <div style="font-weight:700; color:#0369a1; font-size:14px;">Cronograma Dentro do Previsto</div>
+                    <div style="color:#075985; font-size:12px; margin-top:2px;">A execução dos trabalhos decorre em conformidade com o plano inicial acordado.</div>
+                </div>
+            </div>`;
+        }
+
+        // 2. KPI Cards
+        let kpiHtml = `
+        <div class="portal-kpi-grid">
+            <div class="portal-kpi-card">
+                <div class="portal-kpi-label">Início dos Trabalhos</div>
+                <div class="portal-kpi-val">${dInicio}</div>
+            </div>
+            <div class="portal-kpi-card">
+                <div class="portal-kpi-label">Previsão Conclusão</div>
+                <div class="portal-kpi-val" style="color:${isAhead ? '#16a34a' : (isDelayed ? '#d97706' : '#1e293b')};">${dProjected}</div>
+            </div>
+            <div class="portal-kpi-card">
+                <div class="portal-kpi-label">Prazo Contratual</div>
+                <div class="portal-kpi-val" style="color:#64748b; font-weight:600;">${dBaseline}</div>
+            </div>
+            <div class="portal-kpi-card">
+                <div class="portal-kpi-label">Progresso Global</div>
+                <div class="portal-kpi-val" style="color:#0284c7;">${progVal}%</div>
+            </div>
+        </div>`;
+
+        // 3. Progress Bar
+        let progressBarHtml = `
+        <div style="margin-bottom:25px; background:#f1f5f9; border-radius:10px; padding:3px; border:1px solid #e2e8f0;">
+            <div style="height:10px; border-radius:8px; background:linear-gradient(90deg, #0284c7 0%, ${isAhead ? '#16a34a' : '#0284c7'} 100%); width:${Math.min(100, Math.max(5, progVal))}%; transition:width 0.4s ease;"></div>
+        </div>`;
+
+        // 4. Macro Track
+        let rateVal = obra.dailyRate || 0;
+        let remDays = obra.remainingDays || 0;
+        let elapsedDays = obra.elapsedDays || 0;
+        let trackHtml = `<div class="macro-track">`;
+
+        if (isAhead) {
+            trackHtml += `
+            <div class="macro-node node-grey-baseline">
+                <div class="macro-node-icon"><span class="material-symbols-outlined" style="font-size:18px;">radio_button_unchecked</span></div>
+                <div class="macro-node-content">
+                    <div class="macro-node-title" style="color:#94a3b8;">
+                        Prazo Inicial Contratual
+                        <span style="background:#f1f5f9; color:#94a3b8; border:1px solid #cbd5e1; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:600;">Meta Superada</span>
+                    </div>
+                    <div class="macro-node-date" style="color:#94a3b8;">${dBaseline}</div>
+                    <div class="macro-node-desc" style="color:#94a3b8;">Data acordada inicialmente no contrato.</div>
+                </div>
+            </div>
+            <div class="macro-node node-ahead-green">
+                <div class="macro-node-icon"><span class="material-symbols-outlined" style="font-size:18px;">task_alt</span></div>
+                <div class="macro-node-content">
+                    <div class="macro-node-title" style="color:#15803d;">
+                        Previsão Atual de Conclusão
+                        <span style="background:#16a34a; color:white; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:700;">🚀 Adiantado ${Math.abs(delta)} dias</span>
+                    </div>
+                    <div class="macro-node-date" style="color:#16a34a; font-weight:700;">${dProjected}</div>
+                    <div class="macro-node-desc" style="color:#15803d;">Avanço rápido dos trabalhos permite antecipar a entrega.</div>
+                </div>
+            </div>`;
+        } else if (isDelayed) {
+            trackHtml += `
+            <div class="macro-node node-delayed-amber">
+                <div class="macro-node-icon"><span class="material-symbols-outlined" style="font-size:18px;">warning</span></div>
+                <div class="macro-node-content">
+                    <div class="macro-node-title" style="color:#b45309;">
+                        Previsão Revista por Ritmo
+                        <span style="background:#f59e0b; color:white; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:700;">⚠️ Desvio +${Math.abs(delta)} dias</span>
+                    </div>
+                    <div class="macro-node-date" style="color:#b45309; font-weight:700;">${dProjected}</div>
+                    <div class="macro-node-desc" style="color:#92400e;">Nova projeção calculada em função do ritmo diário em obra.</div>
+                </div>
+            </div>
+            <div class="macro-node node-grey-baseline">
+                <div class="macro-node-icon"><span class="material-symbols-outlined" style="font-size:18px;">flag</span></div>
+                <div class="macro-node-content">
+                    <div class="macro-node-title" style="color:#64748b;">Prazo Inicial Contratual</div>
+                    <div class="macro-node-date">${dBaseline}</div>
+                    <div class="macro-node-desc">Data limite acordada inicialmente no contrato.</div>
+                </div>
+            </div>`;
+        } else {
+            trackHtml += `
+            <div class="macro-node node-solid-green">
+                <div class="macro-node-icon"><span class="material-symbols-outlined" style="font-size:18px;">event_available</span></div>
+                <div class="macro-node-content">
+                    <div class="macro-node-title">
+                        Conclusão Prevista
+                        <span style="background:#16a34a; color:white; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:700;">✓ Dentro do Prazo</span>
+                    </div>
+                    <div class="macro-node-date">${dBaseline}</div>
+                    <div class="macro-node-desc">Alinhado com a data limite contratual acordada.</div>
+                </div>
+            </div>`;
+        }
+
+        trackHtml += `
+        <div class="macro-node node-blue-pulse">
+            <div class="macro-node-icon" style="border-color:#0284c7; background:#e0f2fe; color:#0284c7;"><span class="material-symbols-outlined" style="font-size:18px;">speed</span></div>
+            <div class="macro-node-content">
+                <div class="macro-node-title">
+                    Progresso Atual: ${progVal}%
+                    <span style="background:#e0f2fe; color:#0284c7; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:700;">Em Execução</span>
+                </div>
+                <div class="macro-node-date">Hoje • Ritmo Médio: ${rateVal}% / dia</div>
+                <div class="macro-node-desc">Estimativa de ~${remDays} dias de trabalho restantes ao ritmo atual.</div>
+            </div>
+        </div>
+        <div class="macro-node node-solid-green">
+            <div class="macro-node-icon"><span class="material-symbols-outlined" style="font-size:18px;">play_arrow</span></div>
+            <div class="macro-node-content">
+                <div class="macro-node-title">Início dos Trabalhos</div>
+                <div class="macro-node-date">${dInicio}</div>
+                <div class="macro-node-desc">${elapsedDays > 0 ? 'Arranque em obra há ' + elapsedDays + ' dias.' : 'Data de arranque e mobilização da equipa técnica em obra.'}</div>
+            </div>
+        </div>
+        </div>`;
+
+        // 5. Milestones Feed
+        let milestonesHtml = '';
+        if (milestones.length > 0) {
+            milestonesHtml += `
+            <div style="margin-top: 35px; border-top: 1px dashed #cbd5e1; padding-top: 25px;">
+                <div style="font-size: 15px; font-weight: 700; color: #1e293b; display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+                    <span class="material-symbols-outlined" style="color: #0284c7;">history_edu</span> Marcos do Processo & Contratação
+                    <span style="font-size: 11px; background: #e0f2fe; color: #0284c7; padding: 2px 8px; border-radius: 12px; font-weight: 700;">${milestones.length} Eventos</span>
+                </div>
+                <div style="font-size: 12px; color: #64748b; margin-bottom: 20px;">Histórico cronológico de abertura do processo, orçamentação e adjudicação.</div>
+
+                <div class="timeline-wrapper" style="margin-top: 0; padding-top: 0;">
+                    <div class="timeline-container-inner" style="max-width: 100%; margin-top: 0; padding-left: 0;">
+                        <div class="timeline">`;
+
+            milestones.forEach(function(m) {
+                let icon = "flag";
+                let title = m.atividade || m.title || "Evento";
+                let tLower = title.toLowerCase();
+                if (tLower.includes("processo")) icon = "create_new_folder";
+                else if (tLower.includes("orçamento") || tLower.includes("orcamento")) icon = "calculate";
+                else if (tLower.includes("proposta")) icon = "send";
+                else if (tLower.includes("adjudicad")) icon = "verified";
+                else if (tLower.includes("fatura")) icon = "receipt_long";
+                else if (tLower.includes("produção") || tLower.includes("producao")) icon = "factory";
+                else if (tLower.includes("equipa") || tLower.includes("aloc")) icon = "groups";
+                else if (tLower.includes("início") || tLower.includes("inicio")) icon = "event";
+                else if (tLower.includes("logística") || tLower.includes("logistica")) icon = "inventory_2";
+                else if (tLower.includes("beton")) icon = "local_shipping";
+
+                let dateStr = m.data || "";
+                let author = m.nome ? ` • 👤 ${m.nome}` : "";
+                let desc = m.notas || m.desc || "";
+
+                let docButtonsHtml = "";
+                if (m.documents && m.documents.length > 0) {
+                    let btns = m.documents.map(function(doc) {
+                        let dIdx = window.portalMilestoneDocs.length;
+                        window.portalMilestoneDocs.push(doc);
+                        let isFat = doc.type === "fatura";
+                        let btnIcon = isFat ? "receipt_long" : "description";
+                        let hasUrl = Boolean(doc.url && String(doc.url).trim().startsWith("http"));
+                        let mainBtn = "";
+                        if (hasUrl) {
+                            let bgCol = isFat ? "#ecfdf5" : "#eff6ff";
+                            let txtCol = isFat ? "#047857" : "#0284c7";
+                            let brdCol = isFat ? "#a7f3d0" : "#bfdbfe";
+                            let lblTxt = isFat ? `Ver ${doc.label || 'Fatura'} (PDF)` : `Ver ${doc.label || 'Proposta'} (PDF)`;
+                            mainBtn = `<a href="${doc.url}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:5px; padding:4px 10px; background:${bgCol}; color:${txtCol}; border:1px solid ${brdCol}; border-radius:6px; font-size:11px; font-weight:700; text-decoration:none; transition:0.15s; white-space:nowrap;" title="Abrir documento PDF"><span class="material-symbols-outlined" style="font-size:15px;">${btnIcon}</span> ${lblTxt}</a>`;
+                        } else {
+                            let bgCol = isFat ? "#fffbeb" : "#f8fafc";
+                            let txtCol = isFat ? "#b45309" : "#334155";
+                            let brdCol = isFat ? "#fde68a" : "#cbd5e1";
+                            let lblTxt = isFat ? `${doc.label || 'Fatura'} (${doc.ref || 'TOConline'})` : `${doc.label || 'Proposta'} (${doc.ref || ''})`;
+                            mainBtn = `<button type="button" onclick="openPortalDocModal(${dIdx})" style="display:inline-flex; align-items:center; gap:5px; padding:4px 10px; background:${bgCol}; color:${txtCol}; border:1px solid ${brdCol}; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer; transition:0.15s; white-space:nowrap;" title="Ver detalhes do documento"><span class="material-symbols-outlined" style="font-size:15px;">${btnIcon}</span> ${lblTxt}</button>`;
+                        }
+                        let extraAdjBtn = "";
+                        if (doc.canAdjudicate && doc.ref) {
+                            extraAdjBtn = `<button type="button" onclick="openPendingProposalAdjudication('${doc.ref}')" style="display:inline-flex; align-items:center; gap:4px; padding:4px 10px; background:#16a34a; color:white; border:none; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;"><span class="material-symbols-outlined" style="font-size:14px;">fact_check</span> Adjudicar</button>`;
+                        }
+                        return mainBtn + extraAdjBtn;
+                    }).join("");
+                    docButtonsHtml = `<div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">${btns}</div>`;
+                }
+
+                milestonesHtml += `
+                <div class="step completed" style="margin-bottom: 22px;">
+                    <div class="step-icon"><span class="material-symbols-outlined" style="font-size: 18px;">${icon}</span></div>
+                    <div class="step-content">
+                        <div class="step-title" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                            <span>${title}</span>
+                            ${docButtonsHtml}
+                        </div>
+                        <div class="step-date">${dateStr}${author}</div>
+                        ${desc ? `<div style="font-size: 12px; color: #64748b; margin-top: 4px; line-height: 1.4;">${desc}</div>` : ""}
+                    </div>
+                </div>`;
+            });
+
+            milestonesHtml += `
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        // 6. Quick Action banner
+        let quickActionHtml = `
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:16px 20px; display:flex; align-items:center; justify-content:space-between; margin-top:25px; flex-wrap:wrap; gap:12px;">
+            <div>
+                <div style="font-weight:700; color:#1e293b; font-size:14px;">Planeamento & Registo de Execução</div>
+                <div style="font-size:12px; color:#64748b; margin-top:2px;">Consulte o cronograma de atividades (${ganttTasks.length} tarefas) ou a galeria fotográfica (${photos.length} fotos).</div>
+            </div>
+            <div style="display:flex; gap:8px;">
+                <button onclick="switchPortalTab('gantt')" style="padding:8px 16px; background:#0284c7; color:white; border:none; border-radius:6px; font-weight:600; font-size:13px; cursor:pointer; display:flex; align-items:center; gap:6px;">
+                    <span class="material-symbols-outlined" style="font-size:16px;">bar_chart</span> Ver Gantt
+                </button>
+                <button onclick="switchPortalTab('gallery')" style="padding:8px 16px; background:#0f766e; color:white; border:none; border-radius:6px; font-weight:600; font-size:13px; cursor:pointer; display:flex; align-items:center; gap:6px;">
+                    <span class="material-symbols-outlined" style="font-size:16px;">photo_library</span> Galeria (${photos.length})
+                </button>
+            </div>
+        </div>`;
+
+        const macroContainer = document.getElementById('portal-tab-content-macro');
+        if (macroContainer) {
+            macroContainer.innerHTML = alertBanner + kpiHtml + progressBarHtml + trackHtml + milestonesHtml + quickActionHtml;
+        }
+
+        // =========================================================
+        // 🚀 TAB 2: GANTT CHART (CRONOGRAMA DE ATIVIDADES)
+        // =========================================================
+        const ganttContainer = document.getElementById('portal-tab-content-gantt');
+        if (ganttContainer) {
+            if (ganttTasks.length === 0) {
+                ganttContainer.innerHTML = `
+                    <div style="background:#f8fafc; border:1px dashed #cbd5e1; border-radius:8px; padding:32px 20px; text-align:center; color:#64748b; margin-top:10px;">
+                        <span class="material-symbols-outlined" style="font-size:36px; color:#94a3b8; display:block; margin-bottom:8px;">event_busy</span>
+                        <div style="font-weight:700; font-size:14px; color:#334155;">Nenhum cronograma de atividades parametrizado</div>
+                        <div style="font-size:12px; margin-top:4px;">As tarefas e prazos executivos serão disponibilizados assim que definidos pelas equipas de produção.</div>
+                    </div>`;
+            } else {
+                let today = new Date();
+                today.setHours(0, 0, 0, 0);
+                let todayMs = today.getTime();
+
+                let dMin = parsePortalDate(res.ganttMinDate) || parsePortalDate(obra.dataInicio) || today;
+                let dMax = parsePortalDate(res.ganttMaxDate) || parsePortalDate(obra.dataBaselineFim) || new Date(dMin.getTime() + 14 * 86400000);
+                let dProjObj = parsePortalDate(obra.dataProjectedFim);
+
+                let chartMin = dMin.getTime();
+                let chartMax = dMax.getTime();
+                if (dProjObj && dProjObj.getTime() > chartMax) {
+                    chartMax = dProjObj.getTime();
+                }
+
+                ganttTasks.forEach(t => {
+                    let s = parsePortalDate(t.startDate);
+                    let e = parsePortalDate(t.endDate);
+                    if (s && s.getTime() < chartMin) chartMin = s.getTime();
+                    if (e && e.getTime() > chartMax) chartMax = e.getTime();
+                });
+
+                if (isNaN(chartMin)) chartMin = todayMs;
+                if (isNaN(chartMax) || chartMax <= chartMin) chartMax = chartMin + (7 * 86400000);
+
+                chartMin -= 2 * 86400000;
+                chartMax += 4 * 86400000;
+                const totalSpanMs = Math.max(7 * 86400000, chartMax - chartMin);
+                const totalDays = Math.max(7, Math.ceil(totalSpanMs / 86400000));
+
+                const trackMinWidth = Math.max(580, Math.min(3600, totalDays * 15));
+                const numTicks = Math.min(12, Math.max(5, Math.floor(trackMinWidth / 130)));
+
+                let todayLeftPerc = ((todayMs - chartMin) / totalSpanMs) * 100;
+                let showTodayMarker = (todayLeftPerc >= 0 && todayLeftPerc <= 100);
+
+                let ticksHtml = "";
+                let gridLinesHtml = "";
+                for (let ti = 0; ti <= numTicks; ti++) {
+                    let tTime = chartMin + (ti / numTicks) * totalSpanMs;
+                    let tD = new Date(tTime);
+                    let tLeft = (ti / numTicks) * 100;
+                    let alignTransform = ti === 0 ? "translateX(0%)" : (ti === numTicks ? "translateX(-100%)" : "translateX(-50%)");
+                    let lbl = `${String(tD.getDate()).padStart(2,'0')}/${String(tD.getMonth()+1).padStart(2,'0')}/${String(tD.getFullYear()).slice(-2)}`;
+                    ticksHtml += `<span style="position:absolute; left:${tLeft.toFixed(2)}%; transform:${alignTransform}; font-size:10px; font-weight:700; color:#475569; white-space:nowrap;">${lbl}</span>`;
+                    if (ti > 0 && ti < numTicks) {
+                        gridLinesHtml += `<div style="position:absolute; left:${tLeft.toFixed(2)}%; top:0; bottom:0; width:1px; background:#f1f5f9; pointer-events:none;"></div>`;
+                    }
+                }
+
+                let ganttRowsHtml = ganttTasks.map((task, idx) => {
+                    const taskName = task.name || task.atividade || "Atividade";
+                    const taskZone = task.zone || task.area || "Obra Geral";
+                    const dTaskStart = parsePortalDate(task.startDate) || new Date(chartMin);
+                    const dTaskEnd = parsePortalDate(task.endDate) || new Date(dTaskStart.getTime() + 86400000);
+                    const taskStart = dTaskStart.getTime();
+                    const taskEnd = Math.max(taskStart + 86400000, dTaskEnd.getTime());
+
+                    const leftPerc = Math.max(0, Math.min(93.5, ((taskStart - chartMin) / totalSpanMs) * 100));
+                    const rightPerc = Math.max(leftPerc + 3.5, Math.min(99.2, ((taskEnd - chartMin) / totalSpanMs) * 100));
+                    const widthPerc = Math.max(3.5, Math.min(99.2 - leftPerc, rightPerc - leftPerc));
+
+                    let p = Math.max(0, Math.min(100, task.progressPerc || 0));
+                    let isDone = p >= 100 || task.status === 'completed';
+                    let isTaskDelayed = !isDone && (todayMs > taskEnd || task.status === 'delayed');
+                    let isInProgress = !isDone && !isTaskDelayed && (p > 0 || task.status === 'in_progress');
+
+                    let barBg = isDone ? "#dcfce7" : (isInProgress ? "#e0f2fe" : (isTaskDelayed ? "#fef3c7" : "#f1f5f9"));
+                    let barBorder = isDone ? "#86efac" : (isInProgress ? "#7dd3fc" : (isTaskDelayed ? "#fcd34d" : "#cbd5e1"));
+                    let fillBg = isDone ? "#16a34a" : (isInProgress ? "#0284c7" : (isTaskDelayed ? "#f59e0b" : "#94a3b8"));
+                    let pillBg = isDone ? "#dcfce7" : (isInProgress ? "#e0f2fe" : (isTaskDelayed ? "#fef3c7" : "#f1f5f9"));
+                    let pillText = isDone ? "#15803d" : (isInProgress ? "#0369a1" : (isTaskDelayed ? "#b45309" : "#475569"));
+
+                    const dStartStr = task.startDisplay || ((task.startDate || '').includes('-') ? (task.startDate || '').split('-').reverse().join('/') : (task.startDate || ''));
+                    const dEndStr = task.endDisplay || ((task.endDate || '').includes('-') ? (task.endDate || '').split('-').reverse().join('/') : (task.endDate || ''));
+                    const durDays = task.durationDays || Math.max(1, Math.round((taskEnd - taskStart) / 86400000));
+                    const safeTaskId = (task.id || ('task-' + idx)).replace(/'/g, "\\'");
+
+                    return `
+                    <div class="gantt-portal-row" style="background:${idx % 2 === 0 ? '#ffffff' : '#fafafa'};" onclick="openPortalActivityDetails('${safeTaskId}')">
+                        <div class="gantt-portal-task-info">
+                            <div style="overflow:hidden; flex:1; min-width:0;">
+                                <div style="font-weight:700; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${taskName}">${taskName}</div>
+                                <div style="display:flex; align-items:center; gap:5px; margin-top:2px; flex-wrap:wrap;">
+                                    <span style="font-size:10px; background:#e2e8f0; color:#475569; padding:1px 6px; border-radius:4px; font-weight:600; max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${taskZone}</span>
+                                    <span style="font-size:10px; color:#64748b; white-space:nowrap;">${dStartStr} - ${dEndStr}</span>
+                                </div>
+                            </div>
+                            <div style="text-align:right; white-space:nowrap; flex-shrink:0;">
+                                <div style="font-size:10px; font-weight:700; color:#334155;">${task.qty ? task.qty + ' ' + (task.un || '') : ''}</div>
+                                <span style="display:inline-block; font-size:10px; font-weight:700; background:${pillBg}; color:${pillText}; padding:1px 6px; border-radius:10px; margin-top:2px;">${p}%</span>
+                            </div>
+                        </div>
+                        <div class="gantt-portal-bars-area" style="min-width:${trackMinWidth}px;">
+                            ${gridLinesHtml}
+                            ${showTodayMarker ? `<div style="position:absolute; left:${todayLeftPerc.toFixed(2)}%; top:0; bottom:0; width:2px; background:rgba(239,68,68,0.65); z-index:4; pointer-events:none;"></div>` : ''}
+                            <div class="gantt-portal-bar" 
+                                 onclick="event.stopPropagation(); openPortalActivityDetails('${safeTaskId}')"
+                                 title="${taskName} (${taskZone}) | ${dStartStr} até ${dEndStr} (${durDays}d • ${p}% Concluído) - Clique para ver ficha e fotos"
+                                 style="left:${leftPerc.toFixed(2)}%; width:${widthPerc.toFixed(2)}%; background:${barBg}; border:1px solid ${barBorder};">
+                                <div class="gantt-portal-bar-progress" style="width:${p}%; background:${fillBg}; opacity:0.88;"></div>
+                                <div style="position:relative; z-index:2; width:100%; display:flex; justify-content:space-between; align-items:center; gap:4px; font-size:10px; font-weight:700; color:${p > 45 ? '#ffffff' : '#1e293b'}; text-shadow:${p > 45 ? '0 1px 2px rgba(0,0,0,0.35)' : 'none'}; white-space:nowrap;">
+                                    <span>${durDays}d</span>
+                                    <span>${p}%</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>`;
+                }).join('');
+
+                ganttContainer.innerHTML = `
+                <div class="gantt-portal-container">
+                    <div class="gantt-portal-header">
+                        <div>
+                            <div style="font-weight:700; color:#1e293b; font-size:14px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <span>Planeamento & Execução no Terreno</span>
+                                <span style="font-size:11px; background:#e0f2fe; color:#0284c7; padding:2px 8px; border-radius:12px; font-weight:700;">${ganttTasks.length} Atividades • ${totalDays} dias</span>
+                            </div>
+                            <div style="font-size:11px; color:#64748b; margin-top:2px;">Clique numa atividade para abrir a ficha e fotos. ↔ Deslize horizontalmente para navegar ao longo do calendário.</div>
+                        </div>
+                        <div style="display:flex; gap:10px; font-size:11px; font-weight:600; align-items:center; flex-wrap:wrap;">
+                            <span style="display:flex; align-items:center; gap:4px;"><span style="width:10px; height:10px; background:#16a34a; border-radius:50%; display:inline-block;"></span> Concluída</span>
+                            <span style="display:flex; align-items:center; gap:4px;"><span style="width:10px; height:10px; background:#0284c7; border-radius:50%; display:inline-block;"></span> Em Curso</span>
+                            <span style="display:flex; align-items:center; gap:4px;"><span style="width:10px; height:10px; background:#f59e0b; border-radius:50%; display:inline-block;"></span> Em Atraso</span>
+                            <span style="display:flex; align-items:center; gap:4px;"><span style="width:10px; height:10px; background:#94a3b8; border-radius:50%; display:inline-block;"></span> Pendente</span>
+                            ${showTodayMarker ? '<span style="display:flex; align-items:center; gap:4px; color:#ef4444; font-weight:700;"><span style="width:2px; height:12px; background:#ef4444; display:inline-block;"></span> Hoje</span>' : ''}
+                        </div>
+                    </div>
+                    <div class="gantt-portal-scroll" tabindex="0" role="region" aria-label="Cronograma de Atividades Gantt">
+                        <div style="display:flex; background:#f1f5f9; border-bottom:2px solid #cbd5e1; font-size:11px; font-weight:700; color:#475569; min-width:fit-content;">
+                            <div class="gantt-portal-task-info" style="background:#f1f5f9; padding-top:10px; padding-bottom:10px; text-transform:uppercase; font-size:10px; letter-spacing:0.4px;">
+                                <span>Atividade / Zona</span>
+                                <span>Qtd • Prog.</span>
+                            </div>
+                            <div style="flex:1; min-width:${trackMinWidth}px; position:relative; height:32px; display:flex; align-items:center; box-sizing:border-box;">
+                                ${ticksHtml}
+                            </div>
+                        </div>
+                        <div style="min-width:fit-content;">
+                            ${ganttRowsHtml}
+                        </div>
+                    </div>
+                </div>`;
+            }
+        }
+
+        // =========================================================
+        // 🚀 TAB 3: GALERIA DE FOTOS E VÍDEOS
+        // =========================================================
+        window.portalGalleryPhotos = photos;
+        const galleryContainer = document.getElementById('portal-tab-content-gallery');
+        if (galleryContainer) {
+            if (photos.length === 0) {
+                galleryContainer.innerHTML = `
+                    <div style="background:#f8fafc; border:1px dashed #cbd5e1; border-radius:8px; padding:40px 20px; text-align:center; color:#64748b; margin-top:10px;">
+                        <span class="material-symbols-outlined" style="font-size:40px; color:#94a3b8; display:block; margin-bottom:8px;">photo_library</span>
+                        <div style="font-weight:700; font-size:14px; color:#334155;">Sem registos fotográficos disponíveis</div>
+                        <div style="font-size:12px; margin-top:4px;">As fotografias e vídeos de obra captados pelas equipas no terreno serão apresentados aqui.</div>
+                    </div>`;
+            } else {
+                let countAntes = photos.filter(p => p.type === 'antes').length;
+                let countDepois = photos.filter(p => p.type === 'depois').length;
+                let countVideos = photos.filter(p => p.mediaType === 'video' || p.type === 'video').length;
+                let countDrive = photos.filter(p => p.source === 'drive' || p.type === 'drive').length;
+
+                let galleryCardsHtml = photos.map(p => {
+                    let isVideo = p.mediaType === 'video' || p.type === 'video';
+                    let isDepois = p.type === 'depois';
+                    let isAntes = p.type === 'antes';
+                    let badgeClass = isVideo ? 'video' : (isDepois ? 'depois' : (isAntes ? 'antes' : 'drive'));
+                    let badgeLabel = isVideo ? '🎥 Vídeo' : (isDepois ? 'Depois' : (isAntes ? 'Antes' : '📁 Drive'));
+                    let safeUrl = (p.url || '').replace(/'/g, "\\'");
+                    let safeMediaType = isVideo ? 'video' : 'image';
+                    let displayThumb = p.thumbUrl || p.url || '';
+                    let safeNotes = (p.notas || '').replace(/"/g, '&quot;');
+                    let safeAtiv = (p.atividade || '').replace(/"/g, '&quot;');
+                    let driveIdMatch = (p.fileId || ((p.url || '').match(/\/d\/([a-zA-Z0-9_-]{15,})/) || [])[1] || '');
+                    let fallbackThumbUrl = driveIdMatch ? ('https:\x2f\x2fdrive.google.com/thumbnail?id=' + driveIdMatch + '&sz=w1000') : '';
+
+                    return `
+                    <div class="portal-gallery-card" data-phototype="${p.type}" data-mediatype="${safeMediaType}" data-photosource="${p.source || 'terreno'}">
+                        <div class="portal-gallery-img-wrapper" onclick="openPortalLightbox('${safeUrl}', '${safeMediaType}')">
+                            <img src="${displayThumb}" class="portal-gallery-img" loading="lazy" fetchpriority="low" alt="${safeAtiv}" data-fb="${fallbackThumbUrl}" onerror="if(this.dataset.fb && this.src !== this.dataset.fb){this.src = this.dataset.fb; return;} this.style.display='none'; if(this.nextElementSibling && this.nextElementSibling.classList.contains('portal-video-fallback')) this.nextElementSibling.style.display='flex';">
+                            <div class="portal-video-fallback"><span class="material-symbols-outlined" style="font-size:32px;">${isVideo ? 'movie' : 'image'}</span><span>${isVideo ? 'Vídeo da Obra' : 'Fotografia da Obra'}</span></div>
+                            ${isVideo ? `<div class="portal-video-play-overlay"><div class="portal-video-play-circle"><span class="material-symbols-outlined" style="font-size:28px; margin-left:2px;">play_arrow</span></div></div>` : ''}
+                            <span class="portal-gallery-badge ${badgeClass}">${badgeLabel}</span>
+                            ${p.date ? `<span class="portal-gallery-date">${p.date}</span>` : ''}
+                        </div>
+                        <div class="portal-gallery-body">
+                            <div class="portal-gallery-title" title="${safeAtiv}">${p.atividade}</div>
+                            <div class="portal-gallery-sub" style="display:flex; justify-content:space-between; align-items:center;">
+                                <span>📍 ${p.area}</span>
+                                ${p.nome ? `<span>👷 ${p.nome}</span>` : ''}
+                            </div>
+                            ${p.notas ? `<div style="font-size:11px; color:#64748b; margin-top:6px; line-height:1.3; max-height:34px; overflow:hidden; text-overflow:ellipsis;" title="${safeNotes}">${p.notas}</div>` : ''}
+                        </div>
+                    </div>`;
+                }).join('');
+
+                galleryContainer.innerHTML = `
+                <div style="margin-top:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+                        <div>
+                            <div style="font-size:15px; font-weight:700; color:#1e293b; display:flex; align-items:center; gap:8px;">
+                                <span class="material-symbols-outlined" style="color:#0284c7;">photo_library</span> Registo Fotográfico e Multimédia da Obra
+                                <span style="font-size:11px; background:#e0f2fe; color:#0284c7; padding:2px 8px; border-radius:12px; font-weight:700;">${photos.length} Registos</span>
+                            </div>
+                            <div style="font-size:12px; color:#64748b; margin-top:2px;">Clique em qualquer fotografia ou vídeo para visualizar em ecrã inteiro.</div>
+                        </div>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button onclick="filterPortalPhotos('all', event)" class="portal-photo-filter-btn active" style="padding:6px 14px; border:1px solid #0284c7; background:#0284c7; color:white; border-radius:20px; font-size:12px; font-weight:700; cursor:pointer; transition:0.2s;">Todas (${photos.length})</button>
+                            ${countAntes > 0 ? `<button onclick="filterPortalPhotos('antes', event)" class="portal-photo-filter-btn" style="padding:6px 14px; border:1px solid #cbd5e1; background:#fff; color:#475569; border-radius:20px; font-size:12px; font-weight:700; cursor:pointer; transition:0.2s;">📸 Antes (${countAntes})</button>` : ''}
+                            ${countDepois > 0 ? `<button onclick="filterPortalPhotos('depois', event)" class="portal-photo-filter-btn" style="padding:6px 14px; border:1px solid #cbd5e1; background:#fff; color:#475569; border-radius:20px; font-size:12px; font-weight:700; cursor:pointer; transition:0.2s;">✨ Depois (${countDepois})</button>` : ''}
+                            ${countVideos > 0 ? `<button onclick="filterPortalPhotos('video', event)" class="portal-photo-filter-btn" style="padding:6px 14px; border:1px solid #cbd5e1; background:#fff; color:#475569; border-radius:20px; font-size:12px; font-weight:700; cursor:pointer; transition:0.2s;">🎥 Vídeos (${countVideos})</button>` : ''}
+                            ${countDrive > 0 ? `<button onclick="filterPortalPhotos('drive', event)" class="portal-photo-filter-btn" style="padding:6px 14px; border:1px solid #cbd5e1; background:#fff; color:#475569; border-radius:20px; font-size:12px; font-weight:700; cursor:pointer; transition:0.2s;">📁 Galeria Geral (${countDrive})</button>` : ''}
+                        </div>
+                    </div>
+                    <div class="portal-gallery-grid" id="portal-photos-grid">
+                        ${galleryCardsHtml}
+                    </div>
+                </div>`;
+            }
+        }
+
+        // Programming feedback if present
+        if (programacaoList && programacaoList.length > 0) {
+            let rows = programacaoList.map(p => `<tr><td style="padding:8px; border-bottom:1px solid #eee; font-weight:600;">${p.atividade}</td><td style="padding:8px; border-bottom:1px solid #eee;">${p.area}</td><td style="padding:8px; border-bottom:1px solid #eee; font-weight:bold; color:#0284c7;">${p.qty} ${p.un}</td></tr>`).join('');
+            let progHtml = `
+            <div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:16px; margin-top:20px;">
+                <div style="font-weight:700; color:#1e293b; font-size:14px; display:flex; align-items:center; gap:6px;">
+                    <span class="material-symbols-outlined" style="color:#0284c7; font-size:20px;">rule</span> Planeamento e Medições Adicionais
+                </div>
+                <div style="font-size:12px; color:#64748b; margin-top:2px;">Por favor, verifique as zonas e medidas abaixo:</div>
+                <div style="margin-top:12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; font-size:12px; width:100%; overflow-x:auto;">
+                    <table style="width:100%; border-collapse:collapse; text-align:left;">
+                        <thead>
+                            <tr style="color:#64748b; font-weight:bold;">
+                                <th style="padding:6px 8px; border-bottom:2px solid #e2e8f0;">Atividade</th>
+                                <th style="padding:6px 8px; border-bottom:2px solid #e2e8f0;">Zona</th>
+                                <th style="padding:6px 8px; border-bottom:2px solid #e2e8f0;">Medida</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>
+                <div style="margin-top:12px; display:flex; gap:10px;" id="prog-buttons">
+                    <button onclick="submitProgFeedback('accept')" style="background:#16a34a; color:white; border:none; padding:9px 14px; border-radius:6px; cursor:pointer; font-weight:bold; flex:1;">Aceitar Medidas</button>
+                    <button onclick="submitProgFeedback('reject')" style="background:#dc3545; color:white; border:none; padding:9px 14px; border-radius:6px; cursor:pointer; font-weight:bold; flex:1;">Pedir Re-Medição</button>
+                </div>
+            </div>`;
+            const progHolder = document.getElementById('portal-tab-content-macro');
+            if (progHolder) progHolder.insertAdjacentHTML('beforeend', progHtml);
+        }
+    }
+
+    function selectPortalProposalTab(tabKey, targetPendingId) {
+        const res = window.portalData;
+        if (!res) return;
+        const allProps = res.jobSiteProposals || [];
+        const adjPropsList = allProps.filter(p => p.isAdjudicated);
+        const pendingPropsList = allProps.filter(p => !p.isAdjudicated);
+
+        // Highlight active tab button
+        document.querySelectorAll('#portal-process-proposal-tabs .prop-nav-tab').forEach(btn => {
+            btn.classList.remove('active-adj', 'active-pending');
+            if (btn.getAttribute('data-proptab') === tabKey) {
+                btn.classList.add(tabKey === 'PENDING' ? 'active-pending' : 'active-adj');
+            }
+        });
+
+        const pendingPanel = document.getElementById('pending-proposals-panel');
+        const pageTitle = document.getElementById('page-title');
+        const formUi = document.getElementById('form-ui');
+        const timelineUi = document.getElementById('timeline-ui');
+        const txtRef = document.getElementById('txt-ref');
+        const lblVal = document.getElementById('lbl-valor-contratado');
+        const txtVal = document.getElementById('txt-valor');
+        const pdfSlot = document.getElementById('active-prop-pdf-slot');
+
+        if (tabKey === 'PENDING') {
+            if (pendingPanel) pendingPanel.style.display = 'block';
+            if (timelineUi) timelineUi.style.display = 'none';
+            if (formUi) formUi.style.display = 'block';
+
+            let chosenPending = null;
+            if (targetPendingId) {
+                chosenPending = pendingPropsList.find(p => String(p.idProp || p.idProposta).toLowerCase() === String(targetPendingId).toLowerCase());
+            }
+            if (!chosenPending && window.activeAdjudicationId) {
+                chosenPending = pendingPropsList.find(p => String(p.idProp || p.idProposta).toLowerCase() === String(window.activeAdjudicationId).toLowerCase());
+            }
+            if (!chosenPending && pendingPropsList.length > 0) {
+                chosenPending = pendingPropsList[0];
+            }
+
+            if (chosenPending) {
+                const chosenId = chosenPending.idProp || chosenPending.idProposta;
+                window.activeAdjudicationId = chosenId;
+                const displayPropLabel = chosenPending.nomeProposta ? `${chosenPending.nomeProposta} (${chosenId})` : chosenId;
+                if (txtRef) txtRef.innerText = displayPropLabel;
+                if (lblVal) lblVal.innerText = `Valor da Proposta (${chosenPending.nomeProposta || chosenId})`;
+                if (txtVal) txtVal.innerText = `${chosenPending.valorFormatted} + IVA`;
+                if (pageTitle) {
+                    pageTitle.innerText = `Confirmação de Adjudicação — ${displayPropLabel} (${chosenPending.valorFormatted} + IVA)`;
+                    pageTitle.style.display = 'block';
+                }
+                if (pdfSlot) {
+                    pdfSlot.innerHTML = chosenPending.pdfUrl
+                        ? `<a href="${chosenPending.pdfUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:5px; padding:5px 12px; background:#eff6ff; color:#0284c7; border:1px solid #bfdbfe; border-radius:6px; font-size:11px; font-weight:700; text-decoration:none;"><span class="material-symbols-outlined" style="font-size:15px;">description</span> PDF ${chosenPending.nomeProposta || chosenId}</a>`
+                        : ``;
+                }
+                // Highlight selected pending card
+                document.querySelectorAll('.pending-prop-card-item').forEach(card => {
+                    const isSel = card.getAttribute('data-pendingprop') === chosenId;
+                    card.style.borderColor = isSel ? '#16a34a' : '#e2e8f0';
+                    card.style.background = isSel ? '#f0fdf4' : '#ffffff';
+                });
+                document.querySelectorAll('.btn-select-pending-prop').forEach(b => {
+                    const isSel = b.getAttribute('data-btnpending') === chosenId;
+                    b.style.background = isSel ? '#15803d' : '#0284c7';
+                    b.innerHTML = isSel
+                        ? `<span class="material-symbols-outlined" style="font-size:15px;">check_circle</span> Selecionada abaixo`
+                        : `<span class="material-symbols-outlined" style="font-size:15px;">fact_check</span> Selecionar Proposta`;
+                });
+            }
+            return;
+        }
+
+        // Adjudicated proposal tab or ALL_ADJ tab
+        if (pendingPanel) pendingPanel.style.display = 'none';
+        if (pageTitle) pageTitle.style.display = 'none';
+        if (formUi) formUi.style.display = 'none';
+        if (timelineUi) timelineUi.style.display = 'block';
+
+        if (tabKey && tabKey.startsWith('PROP:')) {
+            const propId = tabKey.slice(5);
+            const matchedP = allProps.find(p => String(p.idProp || p.idProposta) === String(propId));
+            if (matchedP) {
+                const displayPropLabel = matchedP.nomeProposta ? `${matchedP.nomeProposta} (${propId})` : propId;
+                if (txtRef) txtRef.innerText = displayPropLabel;
+                if (lblVal) lblVal.innerText = `Valor Adjudicado (${matchedP.nomeProposta || propId})`;
+                if (txtVal) txtVal.innerText = `${matchedP.valorFormatted} + IVA`;
+                if (pdfSlot) {
+                    pdfSlot.innerHTML = matchedP.pdfUrl
+                        ? `<a href="${matchedP.pdfUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:5px; padding:5px 12px; background:#eff6ff; color:#0284c7; border:1px solid #bfdbfe; border-radius:6px; font-size:11px; font-weight:700; text-decoration:none;"><span class="material-symbols-outlined" style="font-size:15px;">description</span> Ver PDF (${matchedP.nomeProposta || propId})</a>`
+                        : ``;
+                }
+                renderPortalTimelineForProposal(matchedP);
+                return;
+            }
+        }
+
+        // ALL_ADJ (Global view across all adjudicated proposals)
+        if (txtRef) {
+            txtRef.innerText = adjPropsList.map(p => p.nomeProposta ? `${p.nomeProposta} (${p.idProp || p.idProposta})` : (p.idProp || p.idProposta)).join(' • ');
+        }
+        if (lblVal) {
+            lblVal.innerText = `Valor Global Adjudicado (${adjPropsList.length} Proposta${adjPropsList.length > 1 ? 's' : ''})`;
+        }
+        if (txtVal) {
+            txtVal.innerText = res.valorTotalAdjudicadoJobSite || res.valorTotalJobSite || res.valorTotal;
+        }
+        if (pdfSlot) pdfSlot.innerHTML = '';
+        renderPortalTimelineForProposal(null);
+    }
+
+    function openPendingProposalAdjudication(targetPropId) {
+        selectPortalProposalTab('PENDING', targetPropId || propostaId);
+        const formUi = document.getElementById('form-ui');
+        if (formUi) formUi.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function showJobSiteTimelineView() {
+        const res = window.portalData;
+        const adjPropsList = ((res && res.jobSiteProposals) || []).filter(p => p.isAdjudicated);
+        if (adjPropsList.length > 0) {
+            selectPortalProposalTab('PROP:' + (adjPropsList[0].idProp || adjPropsList[0].idProposta));
+        } else {
+            const pageTitle = document.getElementById('page-title');
+            if (pageTitle) pageTitle.style.display = 'none';
+            const formUi = document.getElementById('form-ui');
+            const timelineUi = document.getElementById('timeline-ui');
+            if (formUi) formUi.style.display = 'none';
+            if (timelineUi) timelineUi.style.display = 'block';
+        }
+    }
+
+    function selectRadioGroup(element, groupName) {
+      if (element.style.cursor === 'default') return; 
+      document.querySelectorAll(`input[name="${groupName}"]`).forEach(input => {
+        input.closest('.terms-box').classList.remove('selected');
+      });
+      element.classList.add('selected');
+      element.querySelector('input[type="radio"]').checked = true;
+      checkFormCompletion();
+    }
+
+    function checkFormCompletion() {
+      const pTerms = document.querySelector('input[name="payment_terms"]:checked');
+      const bFlow = document.querySelector('input[name="billing_flow"]:checked');
+      const dStart = document.getElementById('portal-data-inicio').value;
+      const dEnd = document.getElementById('portal-data-fim').value;
+      
+      document.getElementById('btn-submit').disabled = !(pTerms && bFlow && dStart && dEnd);
+    }
+
+    function openAlertModal(message, title, onOkCallback) {
+      let resolvedTitle = title;
+      let resolvedCallback = onOkCallback;
+      if (typeof title === 'function') {
+        resolvedCallback = title;
+        resolvedTitle = null;
+      }
+      const msgStr = String(message ?? '');
+      if (!resolvedTitle) {
+        if (msgStr.includes('❌') || /\berro\b/i.test(msgStr)) resolvedTitle = '❌ Erro';
+        else if (msgStr.includes('✅') || /\bsucesso\b/i.test(msgStr)) resolvedTitle = '✅ Concluído';
+        else resolvedTitle = '⚠️ Aviso';
+      }
+      let accentColor = '#0f172a';
+      if (resolvedTitle.includes('❌') || /erro/i.test(resolvedTitle)) accentColor = '#dc3545';
+      else if (resolvedTitle.includes('✅') || /concluído/i.test(resolvedTitle)) accentColor = '#16a34a';
+      else if (resolvedTitle.includes('⚠️')) accentColor = '#d97706';
+
+      let existing = document.getElementById('super-alert-modal');
+      if (existing) existing.remove();
+
+      const formattedMsg = msgStr.replace(/\n/g, '<br>');
+      const html = `
+      <div id="super-alert-modal" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.78); z-index: 99999999; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(3px);">
+        <div style="background: white; padding: 26px; border-radius: 12px; width: 420px; max-width: 92%; box-shadow: 0 20px 40px rgba(0,0,0,0.45); text-align: center; font-family: sans-serif; border-top: 5px solid ${accentColor};">
+          <h3 style="margin-top: 0; color: ${accentColor}; font-size: 18px;">${resolvedTitle}</h3>
+          <div style="color: #334155; font-size: 14px; margin-bottom: 22px; line-height: 1.5;">${formattedMsg}</div>
+          <button type="button" id="btn-super-alert-ok" style="padding: 10px 30px; background: ${accentColor}; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px;">OK</button>
+        </div>
+      </div>`;
+      document.body.insertAdjacentHTML('beforeend', html);
+      document.getElementById('btn-super-alert-ok').onclick = function() {
+        document.getElementById('super-alert-modal')?.remove();
+        if (typeof resolvedCallback === 'function') resolvedCallback();
+      };
+    }
+    window.alert = function(msg) { openAlertModal(msg); };
+
+    function submitAdjudicacao() {
+      const targetProp = window.activeAdjudicationId || propostaId;
+      const pTerms = document.querySelector('input[name="payment_terms"]:checked').value;
+      const bFlow = document.querySelector('input[name="billing_flow"]:checked').value;
+      const dStart = document.getElementById('portal-data-inicio').value;
+      const dEnd = document.getElementById('portal-data-fim').value;
+
+      const btn = document.getElementById('btn-submit');
+      btn.innerHTML = `<div style="display:inline-block; width: 16px; height: 16px; border: 3px solid rgba(255,255,255,0.3); border-top: 3px solid white; border-radius: 50%; animation: spin 1s linear infinite; vertical-align: text-bottom; margin-right: 8px;"></div> A Processar...`;
+      btn.disabled = true;
+
+      google.script.run.withSuccessHandler(res => {
+        if(res.success) {
+          localStorage.setItem("ADJUDICADO_" + targetProp, "TRUE");
+          document.getElementById('main-ui').style.display = 'none';
+          document.getElementById('success-ui').style.display = 'block';
+        } else {
+          if (res.message === "ALREADY_ADJUDICATED") {
+              localStorage.setItem("ADJUDICADO_" + targetProp, "TRUE");
+              openAlertModal("A adjudicação já foi confirmada anteriormente!", "⚠️ Aviso", () => location.reload());
+          } else {
+              openAlertModal("Erro: " + res.message);
+              btn.innerText = "Confirmar Dados de Faturação";
+              btn.disabled = false;
+          }
+        }
+      }).withFailureHandler(err => {
+        openAlertModal("Erro de Servidor: " + err.message);
+        btn.innerText = "Confirmar Dados de Faturação";
+        btn.disabled = false;
+      }).processClientAdjudication(targetProp, pTerms, bFlow, dStart, dEnd); 
+    }
+      function submitProgFeedback(action) {
+          const btnContainer = document.getElementById('prog-buttons');
+          btnContainer.innerHTML = '<span style="color:#64748b; font-size:13px;">A processar...</span>';
+          
+          google.script.run.withSuccessHandler(res => {
+              if (res.success) {
+                  if (action === 'accept') {
+                      btnContainer.innerHTML = '<span style="color:#16a34a; font-weight:bold; font-size:13px;">✅ Medidas Aceites</span>';
+                  } else {
+                      btnContainer.innerHTML = '<span style="color:#dc3545; font-weight:bold; font-size:13px;">⚠️ Pedido de Re-Medição Enviado</span>';
+                  }
+              } else {
+                  openAlertModal("Erro: " + res.message, "❌ Erro", () => location.reload());
+              }
+          }).processProgrammingFeedback(propostaId, action);
+      }
+  </script>
+</body>
+</html>

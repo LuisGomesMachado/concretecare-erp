@@ -806,22 +806,59 @@ export async function executeErpAction(
 
   // 1. SYSTEM & CATALOG
   if (action === "getCatalog") {
+    const q = String(p.query || p.search || "").trim().toLowerCase();
+    const wtFilter = String(p.workType || p.work_type || "").trim().toLowerCase();
+    const includeLocations = Boolean(p.includeLocations);
+
     const [workTypes, activities, zones, locations] = await Promise.all([
       sb("work_types?select=id,code,name&is_active=eq.true&order=sort_order"),
       sb("activities?select=id,activity_code,work_type_id,name,unit,cost_direct_total,pvp_base&is_active=eq.true&order=activity_code&limit=500"),
-      sb("zones?select=id,name&is_active=eq.true&order=name"),
-      sb("locations?select=id,location_code,name,location_type,obra_id&status=eq.active&order=name"),
+      sb("zones?select=name&is_active=eq.true&order=name"),
+      includeLocations
+        ? sb("locations?select=id,location_code,name,location_type,obra_id&status=eq.active&order=name")
+        : Promise.resolve([]),
     ]);
+
+    const wtById = new Map<string, any>();
+    for (const wt of workTypes || []) wtById.set(wt.id, wt);
+
+    let filteredActs = activities || [];
+    if (wtFilter) {
+      filteredActs = filteredActs.filter((a: any) => {
+        const wt = wtById.get(a.work_type_id);
+        const hay = `${wt?.code || ""} ${wt?.name || ""}`.toLowerCase();
+        return hay.includes(wtFilter);
+      });
+    }
+    if (q) {
+      const tokens = q.split(/\s+/).filter(Boolean);
+      filteredActs = filteredActs.filter((a: any) => {
+        const hay = `${a.activity_code || ""} ${a.name || ""}`.toLowerCase();
+        return tokens.every((t) => hay.includes(t));
+      });
+    }
+
+    const compactActivities = filteredActs.map((a: any) =>
+      ctx.financialCloak
+        ? { code: a.activity_code, name: a.name, unit: a.unit }
+        : {
+            code: a.activity_code,
+            name: a.name,
+            unit: a.unit,
+            pvp: a.pvp_base,
+            cost: a.cost_direct_total,
+          },
+    );
+
     return {
       ok: true,
       action,
       canonicalElements: ["Fundações", "Muros", "Lajes", "Piscinas", "Fossos", "Tetos", "Colunas"],
-      workTypes,
-      activities: ctx.financialCloak
-        ? (activities || []).map((a: any) => ({ id: a.id, activity_code: a.activity_code, name: a.name, unit: a.unit }))
-        : activities,
-      zones,
-      locations,
+      workTypes: (workTypes || []).map((w: any) => ({ code: w.code, name: w.name })),
+      activitiesCount: compactActivities.length,
+      activities: compactActivities,
+      zones: (zones || []).map((z: any) => z.name),
+      ...(includeLocations ? { locations } : {}),
     };
   }
 
@@ -2494,8 +2531,15 @@ export function buildGeminiTools(ctx: ErpCallerContext) {
     {
       type: "function",
       name: "getCatalog",
-      description: "Get master catalog of work types, activities, zones, and active warehouse/jobsite locations.",
-      parameters: { type: "object", properties: {} },
+      description: "Get master catalog of work types, activities (with PVP/cost), and zones. Pass 'query' or 'workType' to filter activities quickly, and 'includeLocations: true' only when warehouse/jobsite locations are needed.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Optional keyword filter on activity code or name (e.g. 'impermeabilizacao', 'fissura', 'junta')" },
+          workType: { type: "string", description: "Optional work type filter (e.g. 'Tanking', 'Reabilitação')" },
+          includeLocations: { type: "boolean", description: "Set true only if you also need active warehouse/jobsite locations" },
+        },
+      },
     },
     {
       type: "function",

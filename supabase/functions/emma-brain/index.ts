@@ -25,9 +25,11 @@ import {
 } from "../_shared/ogg-opus.ts";
 
 const GEMINI_MODEL = "gemini-4-hydrogen";
+const GEMINI_THINKING_LEVEL = "medium";
 const GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts";
 const GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1/interactions";
 const GEMINI_INTERACTIONS_BETA_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
+const TTS_SKIP_AFTER_MS = 45_000;
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -291,7 +293,11 @@ function buildSystemInstruction(caller: ResolvedCaller, kbText: string): string 
 // GEMINI INTERACTIONS API CALLERS
 // =============================================================================
 
-async function callGeminiInteraction(payload: Record<string, unknown>, useBeta = false) {
+async function callGeminiInteraction(
+  payload: Record<string, unknown>,
+  useBeta = false,
+  timeoutMs = 60_000,
+) {
   const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
   if (!apiKey) throw new Error("GEMINI_API_KEY not configured");
 
@@ -302,6 +308,7 @@ async function callGeminiInteraction(payload: Record<string, unknown>, useBeta =
       "x-goog-api-key": apiKey,
     },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const text = await r.text();
   if (!r.ok) {
@@ -353,7 +360,7 @@ async function generateVoiceReply(
       .replace(/https?:\/\/\S+/g, "")
       .replace(/\s+/g, " ")
       .trim();
-    const clean = trimToSentence(stripped, 2200);
+    const clean = trimToSentence(stripped, 1200);
     if (!clean) return null;
 
     const tryFormat = async (responseFormat: Record<string, unknown>) =>
@@ -384,6 +391,7 @@ async function generateVoiceReply(
           store: false,
         },
         true,
+        20_000,
       );
 
     const formats = preferOgg
@@ -452,6 +460,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
 
+  const reqStartedAt = Date.now();
   try {
     const body = await req.json();
 
@@ -681,6 +690,7 @@ Deno.serve(async (req) => {
         system_instruction: systemInstruction,
         tools,
         input: inputParts,
+        generation_config: { thinking_level: GEMINI_THINKING_LEVEL },
         ...(prevId ? { previous_interaction_id: prevId } : {}),
         store: true,
       });
@@ -693,6 +703,7 @@ Deno.serve(async (req) => {
           system_instruction: systemInstruction,
           tools,
           input: inputParts,
+          generation_config: { thinking_level: GEMINI_THINKING_LEVEL },
           store: true,
         });
       } else {
@@ -778,6 +789,7 @@ Deno.serve(async (req) => {
         tools,
         previous_interaction_id: interaction.id,
         input: resultsInput,
+        generation_config: { thinking_level: GEMINI_THINKING_LEVEL },
         store: true,
       });
     }
@@ -809,9 +821,14 @@ Deno.serve(async (req) => {
       }),
     ]);
 
-    const voiceAudio = wantVoiceReply
-      ? await generateVoiceReply(replyText, caller.ctx.channel === "whatsapp")
-      : null;
+    const elapsedMs = Date.now() - reqStartedAt;
+    const voiceAudio =
+      wantVoiceReply && elapsedMs <= TTS_SKIP_AFTER_MS
+        ? await generateVoiceReply(replyText, caller.ctx.channel === "whatsapp")
+        : null;
+    if (wantVoiceReply && !voiceAudio && elapsedMs > TTS_SKIP_AFTER_MS) {
+      console.warn(`Skipped TTS voice reply after ${elapsedMs}ms to avoid Edge Function timeout; falling back to text.`);
+    }
 
     return json({
       ok: true,

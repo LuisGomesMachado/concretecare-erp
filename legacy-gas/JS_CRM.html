@@ -186,6 +186,7 @@ function carregarPropostasComerciais() {
                         <tr>
                             <th style="padding: 12px; text-align: center;">Sel.</th>
                             <th style="padding: 12px;">ID Proposta</th>
+                            <th style="padding: 12px;">Nome / Identificação</th>
                             <th style="padding: 12px;">Base (Técnico)</th>
                             <th style="padding: 12px;">Data</th>
                             <th style="padding: 12px;">Cliente Destino</th>
@@ -211,6 +212,9 @@ function carregarPropostasComerciais() {
                 
                 let valorTotalNum = parseFloat(p.valor) || 0;
                 let valorFormatado = valorTotalNum.toLocaleString('pt-PT', {style: 'currency', currency: 'EUR'});
+                let displayNomeProp = p.nomeProposta && String(p.nomeProposta).trim() !== ""
+                    ? `<span style="font-weight: 600; color: #222;">${p.nomeProposta}</span>`
+                    : `<span style="color: #aaa;">—</span>`;
 
                 html += `
                     <tr style="border-bottom: 1px solid #eee;">
@@ -218,6 +222,7 @@ function carregarPropostasComerciais() {
                             <input type="checkbox" class="multi-email-checkbox" value="${p.idProposta}" style="transform: scale(1.3); cursor: pointer;">
                         </td>
                         <td style="padding: 12px;"><strong>${p.idProposta || "-"}</strong></td>
+                        <td style="padding: 12px;">${displayNomeProp}</td>
                         <td style="padding: 12px; color: #0056b3;">${p.orcBase || "-"}</td>
                         <td style="padding: 12px;">${safeData}</td>
                         <td style="padding: 12px;">${p.cliente || "-"}</td>
@@ -320,6 +325,9 @@ function carregarProposta(pcRef, isRetry = false) {
 
                     document.getElementById('prop-base-orcamento').innerText = p.orcBase;
                     document.getElementById('prop-project-name').value = p.projeto;
+                    if (document.getElementById('prop-nome')) {
+                        document.getElementById('prop-nome').value = p.nomeProposta || p.nomeOrcamento || (baseRes.data ? (baseRes.data.nomeOrcamento || baseRes.data.quoteName || "") : "");
+                    }
                     document.getElementById('prop-badge-status').innerText = p.estado || "A EDITAR";
                     document.getElementById('prop-current-id').value = p.idProposta;
                     
@@ -359,41 +367,120 @@ function carregarProposta(pcRef, isRetry = false) {
                         const paymentContainer = activeView.querySelector('#prop-payment-options');
 
                         if (paymentContainer) {
-                            let disp = [
-                                "100% a Pronto Pagamento", "100% a 30 Dias", "100% a 60 Dias",
-                                "100% a 90 Dias", "50/25/25% (Adjudicação / Inicio / final - Tudo a pronto)",
-                                "50/25/25% (Adjudicação a Pronto / 30D / 60D)", "50% Adjudicação / 50% Entrega de materiais",
-                                "50% Adjudicação / 50% autos mensais", "100% Confirming"
-                            ];
+                            const renderPaymentOptions = (condicoes) => {
+                                let disp = (condicoes && condicoes.length > 0)
+                                    ? condicoes.map(c => typeof c === 'object' ? (c.opcaoCurta || c.textoLongo || '') : c).filter(Boolean)
+                                    : [
+                                        "100% a Pronto Pagamento", "100% a 30 Dias", "100% a 60 Dias",
+                                        "100% a 90 Dias", "50/25/25% (Adjudicação / Inicio / final - Tudo a pronto)",
+                                        "50/25/25% (Adjudicação a Pronto / 30D / 60D)", "50% Adjudicação / 50% Entrega de materiais",
+                                        "50% Adjudicação / 50% autos mensais", "100% Confirming"
+                                    ];
 
-                            let savedText = p.condPagamento || "";
-                            let savedPayments = savedText.split(',').map(s => s.trim());
+                                let savedText = p.condPagamento || "";
+                                let savedPayments = savedText.split(',').map(s => s.trim());
 
-                            let paymentHtml = '';
-                            disp.forEach(opt => {
-                                const isChecked = savedPayments.includes(opt) ? 'checked' : '';
-                                paymentHtml += `
-                                    <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; margin-bottom: 5px;">
-                                        <input type="checkbox" class="prop-payment-checkbox" value="${opt}" ${isChecked}> ${opt}
-                                    </label>`;
-                            });
-                            paymentContainer.innerHTML = paymentHtml;
+                                let paymentHtml = '';
+                                disp.forEach(opt => {
+                                    const isChecked = savedPayments.includes(opt) ? 'checked' : '';
+                                    paymentHtml += `
+                                        <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; margin-bottom: 5px;">
+                                            <input type="checkbox" class="prop-payment-checkbox" value="${opt}" ${isChecked}> ${opt}
+                                        </label>`;
+                                });
+                                paymentContainer.innerHTML = paymentHtml;
+                            };
+
+                            if (window.erpData && Array.isArray(window.erpData.condicoesPagamento) && window.erpData.condicoesPagamento.length > 0) {
+                                renderPaymentOptions(window.erpData.condicoesPagamento);
+                            } else if (typeof google !== 'undefined' && google.script && google.script.run) {
+                                google.script.run.withSuccessHandler(res => {
+                                    if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
+                                        if (window.erpData) window.erpData.condicoesPagamento = res.data;
+                                        renderPaymentOptions(res.data);
+                                    } else {
+                                        renderPaymentOptions([]);
+                                    }
+                                }).withFailureHandler(() => {
+                                    renderPaymentOptions([]);
+                                }).getConfigPagamentos();
+                            } else {
+                                renderPaymentOptions([]);
+                            }
                         }
                     }, 500);
 
+                    const isPlaceholderCli = (v) => {
+                        const s = String(v || "").trim().toLowerCase();
+                        return !s || s === "-" || s === "interno" || s === "n/d" || s === "cliente desconhecido" || s === "desconhecido" || s === "entidade a definir";
+                    };
+                    const isPlaceholderCont = (v) => {
+                        const s = String(v || "").trim().toLowerCase();
+                        return !s || s === "-" || s === "comercial / técnico" || s === "comercial / tecnico" || s === "n/d" || s.includes("selecione");
+                    };
+                    let resolvedCli = !isPlaceholderCli(p.cliente) ? String(p.cliente).trim() : (!isPlaceholderCli(baseRes.data.cliente) ? String(baseRes.data.cliente).trim() : "");
+                    let resolvedCont = !isPlaceholderCont(p.contacto) ? String(p.contacto).trim() : (!isPlaceholderCont(baseRes.data.contacto) ? String(baseRes.data.contacto).trim() : (!isPlaceholderCont(baseRes.data.diretor) ? String(baseRes.data.diretor).trim() : ""));
+                    if ((!resolvedCli || !resolvedCont) && window.erpData && Array.isArray(window.erpData.projetos)) {
+                        const pNameLookup = String(p.projeto || baseRes.data.projeto || "").trim().toLowerCase();
+                        const projMatch = window.erpData.projetos.find(x => String(x.nomeProjeto || "").trim().toLowerCase() === pNameLookup);
+                        if (projMatch) {
+                            const fonte = String(projMatch.fonteProcesso || "").trim().toLowerCase();
+                            const pairs = [
+                                fonte === "arquitetura" ? { emp: projMatch.arquitetura, cont: projMatch.arquiteto } : null,
+                                fonte === "engenharia" ? { emp: projMatch.engenharia, cont: projMatch.engenheiro } : null,
+                                fonte === "fiscalizacao" ? { emp: projMatch.fiscalizacao, cont: projMatch.engFiscal } : null,
+                                fonte === "promotor" ? { emp: projMatch.promotor, cont: projMatch.contPromotor } : null,
+                                { emp: projMatch.promotor, cont: projMatch.contPromotor },
+                                { emp: projMatch.cliente, cont: projMatch.diretorObra || projMatch.encarregado },
+                                { emp: projMatch.arquitetura, cont: projMatch.arquiteto },
+                                { emp: projMatch.engenharia, cont: projMatch.engenheiro },
+                                { emp: projMatch.fiscalizacao, cont: projMatch.engFiscal }
+                            ].filter(Boolean);
+                            if (!resolvedCli) {
+                                const best = pairs.find(pr => !isPlaceholderCli(pr.emp));
+                                if (best) {
+                                    resolvedCli = String(best.emp).trim();
+                                    if (!resolvedCont && !isPlaceholderCont(best.cont)) resolvedCont = String(best.cont).trim();
+                                }
+                            }
+                            if (!resolvedCont) {
+                                const normC = s => String(s || "").trim().toLowerCase();
+                                const bestCont = pairs.find(pr => !isPlaceholderCli(pr.emp) && normC(pr.emp) === normC(resolvedCli) && !isPlaceholderCont(pr.cont));
+                                if (bestCont) resolvedCont = String(bestCont.cont).trim();
+                            }
+                        }
+                    }
+                    window.currentPropData = baseRes.data;
+                    if (resolvedCli && window.currentPropData) {
+                        window.currentPropData.cliente = resolvedCli;
+                        if (resolvedCont) window.currentPropData.contacto = resolvedCont;
+                    }
                     popularDropdownClientesProposta();
-                    document.getElementById('prop-cliente').value = p.cliente;
+                    const propCliEl = document.getElementById('prop-cliente');
+                    if (propCliEl) {
+                        propCliEl.value = resolvedCli;
+                        propCliEl.dataset.savedClient = resolvedCli;
+                    }
                     mudouClienteProposta();
                     
                     setTimeout(function() {
                         const contactEl = document.getElementById('prop-contacto');
-                        if (contactEl) {
-                            if (typeof isClienteParticular === 'function' && isClienteParticular(p.cliente)) {
-                                contactEl.value = p.contacto || p.cliente;
+                        const activeCliNow = propCliEl ? String(propCliEl.value || propCliEl.dataset.savedClient || "").trim() : resolvedCli;
+                        if (contactEl && activeCliNow === resolvedCli) {
+                            if (typeof isClienteParticular === 'function' && isClienteParticular(resolvedCli)) {
+                                if (resolvedCont && contactEl.tagName === 'SELECT') {
+                                    let exists = Array.from(contactEl.options).some(opt => opt.value === resolvedCont);
+                                    if (!exists) contactEl.innerHTML += `<option value="${resolvedCont}">${resolvedCont}</option>`;
+                                }
+                                contactEl.value = resolvedCont || resolvedCli;
                                 const contactWrapper = document.getElementById('prop-contacto-wrapper');
                                 if (contactWrapper) contactWrapper.style.display = 'none';
                             } else {
-                                contactEl.value = p.contacto || "";
+                                if (resolvedCont && contactEl.tagName === 'SELECT') {
+                                    let exists = Array.from(contactEl.options).some(opt => opt.value === resolvedCont);
+                                    if (!exists) contactEl.innerHTML += `<option value="${resolvedCont}">${resolvedCont}</option>`;
+                                }
+                                contactEl.value = resolvedCont || "";
                             }
                         }
                     }, 500);
@@ -403,16 +490,49 @@ function carregarProposta(pcRef, isRetry = false) {
                     
                     if (p.linhas && p.linhas.length > 0) {
                         let availableSavedLines = [...p.linhas];
-                        
+                        const normTxt = (v) => String(v || "").trim().toLowerCase();
+                        const normQty = (v) => parseFloat(String(v || 0).replace(',', '.')) || 0;
+                        const matchedLines = [];
+
                         baseRes.data.linhas.forEach(function(techLine) {
-                            let matchIndex = availableSavedLines.findIndex(function(l) { return l.atividade === techLine.atividade && l.elemento === techLine.elemento; });
-                            
+                            const tAtiv = normTxt(techLine.atividade);
+                            const tElem = normTxt(techLine.elemento);
+                            const tNotas = normTxt(techLine.notas);
+                            const tQtd = normQty(techLine.qtd);
+
+                            let matchIndex = availableSavedLines.findIndex(function(l) {
+                                return normTxt(l.atividade) === tAtiv &&
+                                       normTxt(l.elemento) === tElem &&
+                                       normTxt(l.notas) === tNotas &&
+                                       Math.abs(normQty(l.qtd) - tQtd) < 0.001;
+                            });
+                            if (matchIndex === -1) {
+                                matchIndex = availableSavedLines.findIndex(function(l) {
+                                    return normTxt(l.atividade) === tAtiv &&
+                                           normTxt(l.elemento) === tElem &&
+                                           normTxt(l.notas) === tNotas;
+                                });
+                            }
+                            if (matchIndex === -1) {
+                                matchIndex = availableSavedLines.findIndex(function(l) {
+                                    return normTxt(l.atividade) === tAtiv &&
+                                           normTxt(l.elemento) === tElem &&
+                                           Math.abs(normQty(l.qtd) - tQtd) < 0.001;
+                                });
+                            }
+                            if (matchIndex === -1) {
+                                matchIndex = availableSavedLines.findIndex(function(l) {
+                                    return normTxt(l.atividade) === tAtiv &&
+                                           normTxt(l.elemento) === tElem;
+                                });
+                            }
+
                             if (matchIndex > -1) {
                                 let savedLine = availableSavedLines.splice(matchIndex, 1)[0];
-                                
+
                                 techLine.inc = savedLine.inc || 0;
                                 techLine.descPerc = savedLine.descPerc || 0;
-                                
+
                                 if (techLine.inc !== 0) {
                                     techLine.ajuste = techLine.inc;
                                 } else if (techLine.descPerc !== 0) {
@@ -420,8 +540,13 @@ function carregarProposta(pcRef, isRetry = false) {
                                 } else {
                                     techLine.ajuste = 0;
                                 }
+                                matchedLines.push(techLine);
                             }
                         });
+
+                        if (matchedLines.length > 0) {
+                            baseRes.data.linhas = matchedLines;
+                        }
                     }
                     
                     let realCod500 = parseFloat(baseRes.data.cod500) || parseFloat(p.cod500) || 0;
@@ -485,15 +610,17 @@ function copySignatureLink() {
     let targetId = window.currentTermoObraId;
 
     if (!targetId) {
-        alert("Erro: Não foi possível identificar o ID da obra na memória.");
+        if (typeof openAlertModal === 'function') openAlertModal("Erro", "Não foi possível identificar o ID da obra na memória.");
+        else openModal("Erro", "Não foi possível identificar o ID da obra na memória.");
         return;
     }
 
     // 🚀 THE FIX: Strictly use the Public Client Portal URL. Never use the internal ERP URL!
-    const clientPortalUrl = "https://script.google.com/macros/s/AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q/exec"; // Updated to latest production deployment
+    const clientPortalUrl = "https:\x2f\x2fscript.google.com/macros/s/AKfycbwBKmX3a-w4t_TnGw7Q0xEn9t98fMKYGjqt16Jhs4zWasF3YUH8YnFxMPa-ISYg937i3Q/exec"; // Updated to latest production deployment
     const fullLink = clientPortalUrl + "?sign_doc=" + encodeURIComponent(targetId);
     
     const successMsg = `<p style="color:#28a745;">✅ O link foi copiado com sucesso.</p><p>Cole no WhatsApp ou no Email do cliente.</p><div style="background:#f8f9fa; padding:10px; border-radius:6px; border:1px solid #ddd; margin-top:15px; word-break: break-all; font-size:12px; color:#555;">${fullLink}</div>`;
+    const fallbackCopyMsg = `<p style="color:#555;">O navegador bloqueou a cópia automática. Copie o link abaixo (CTRL+C / CMD+C):</p><input type="text" readonly value="${fullLink}" onclick="this.select()" style="width:100%; padding:10px; border-radius:6px; border:1px solid #ccc; margin-top:10px; font-size:12px; color:#333; box-sizing:border-box;">`;
     
     try {
         let textArea = document.createElement("textarea");
@@ -510,10 +637,10 @@ function copySignatureLink() {
         if (successful) {
             openModal("Link Copiado! 🔗", successMsg);
         } else {
-            prompt("O navegador bloqueou a cópia. Copie o link abaixo (CTRL+C / CMD+C):", fullLink);
+            openModal("Copiar Link 🔗", fallbackCopyMsg);
         }
     } catch (err) {
-        prompt("O navegador bloqueou a cópia. Copie o link abaixo (CTRL+C / CMD+C):", fullLink);
+        openModal("Copiar Link 🔗", fallbackCopyMsg);
     }
 }
 
@@ -533,10 +660,18 @@ function apagarPropostaUI(pcId) {
         return;
     }
 
-    if (!confirm(`⚠️ ATENÇÃO!\n\nTem a certeza que deseja apagar a proposta ${pcId} definitivamente?\n\nEsta ação irá remover a proposta de todas as bases de dados e não pode ser desfeita.`)) {
-        return;
-    }
+    openConfirmModal(
+        "⚠️ ATENÇÃO!",
+        `Tem a certeza que deseja apagar a proposta <strong>${pcId}</strong> definitivamente?<br><br>Esta ação irá remover a proposta de todas as bases de dados e não pode ser desfeita.`,
+        function() {
+            executarApagarPropostaUI(pcId);
+        },
+        "Sim, Apagar 🗑️",
+        "#dc3545"
+    );
+}
 
+function executarApagarPropostaUI(pcId) {
     document.getElementById('loader').style.display = 'flex';
     document.getElementById('loader-text').innerText = `A apagar a proposta ${pcId}...`;
 

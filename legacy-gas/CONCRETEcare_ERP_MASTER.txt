@@ -1982,19 +1982,57 @@ function getCoordDetailsForObras(obraId) {
     let pcRef = ""; let cliente = ""; let projeto = ""; let rowIndexAtivas = -1;
     let savedEnc = "", savedOfi = "", savedInicio = "", savedFim = ""; 
 
+    const normId = (id) => String(id || "").replace(/^(OBRA|OBR)-/i, '').trim().toLowerCase();
+    const isIdMatch = (a, b) => {
+      let sa = String(a || "").trim();
+      let sb = String(b || "").trim();
+      if (!sa || !sb) return false;
+      if (sa.toLowerCase() === sb.toLowerCase()) return true;
+      let na = normId(sa);
+      let nb = normId(sb);
+      return na !== "" && na === nb;
+    };
+
+    const safeFormatDate = (val) => {
+      if (!val || val === "" || val === "-") return "";
+      let d;
+      if (Object.prototype.toString.call(val) === '[object Date]') {
+        if (isNaN(val.getTime())) return "";
+        d = val;
+      } else {
+        let str = String(val).trim();
+        if (!str || str === "-") return "";
+        if (str.includes('/')) {
+          let parts = str.split('/');
+          if (parts.length === 3) d = new Date(parts[2], parts[1] - 1, parts[0]);
+          else d = new Date(str);
+        } else {
+          d = new Date(str);
+        }
+      }
+      if (!d || isNaN(d.getTime())) return "";
+      try {
+        return Utilities.formatDate(d, "Europe/Lisbon", "yyyy-MM-dd");
+      } catch(e) {
+        return "";
+      }
+    };
+
     if (ativasSheet) {
       const ativasData = ativasSheet.getDataRange().getValues();
       for (let i = 1; i < ativasData.length; i++) {
-        if (String(ativasData[i][5]).trim() === obraId) { 
+        let colF = ativasData[i][5];
+        let colA = ativasData[i][0];
+        if (isIdMatch(colF, obraId) || isIdMatch(colA, obraId)) { 
           cliente = ativasData[i][2];
           projeto = ativasData[i][3];
           pcRef = String(ativasData[i][4]).trim();
           rowIndexAtivas = i + 1;
           
-          savedEnc = String(ativasData[i][12]).trim(); 
-          savedOfi = String(ativasData[i][13]).trim(); 
-          savedInicio = ativasData[i][14] ? Utilities.formatDate(new Date(ativasData[i][14]), "Europe/Lisbon", "yyyy-MM-dd") : ""; 
-          savedFim = ativasData[i][16] ? Utilities.formatDate(new Date(ativasData[i][16]), "Europe/Lisbon", "yyyy-MM-dd") : ""; 
+          savedEnc = String(ativasData[i][12] || "").trim(); 
+          savedOfi = String(ativasData[i][13] || "").trim(); 
+          savedInicio = safeFormatDate(ativasData[i][14]); 
+          savedFim = safeFormatDate(ativasData[i][16]); 
           break;
         }
       }
@@ -2034,7 +2072,7 @@ function getCoordDetailsForObras(obraId) {
         if (alocacoesSheet && alocacoesSheet.getLastRow() > 1) {
             const aData = alocacoesSheet.getDataRange().getValues();
             for (let i = 1; i < aData.length; i++) {
-                if (String(aData[i][0]).trim() === obraId) {
+                if (isIdMatch(aData[i][0], obraId)) {
                     let workerIdOrName = String(aData[i][2]).trim();
                     let role = String(aData[i][3]).trim();
                     let isLeader = (role === "Líder de Equipa");
@@ -2076,7 +2114,7 @@ function getCoordDetailsForObras(obraId) {
         if (itensObraSheet && itensObraSheet.getLastRow() > 1) {
             const iData = itensObraSheet.getDataRange().getValues();
             for (let i = 1; i < iData.length; i++) {
-                if (String(iData[i][0]).trim() === obraId) { 
+                if (isIdMatch(iData[i][0], obraId)) { 
                     let displayName = String(iData[i][1]).trim(); 
                     let unit = String(iData[i][2]).trim();
                     let qty = parseFloat(iData[i][3]) || 0;
@@ -2099,19 +2137,62 @@ function getCoordDetailsForObras(obraId) {
     if (zoneSheet && zoneSheet.getLastRow() > 1) {
        const zData = zoneSheet.getDataRange().getValues();
        for(let i = 1; i < zData.length; i++) {
-          if(String(zData[i][0]).trim() === obraId) {
+          if(isIdMatch(zData[i][0], obraId)) {
+             let colKId = String(zData[i][10] || "").trim();
              existingTasks.push({
-                atividade: String(zData[i][2]).trim(), 
-                area: String(zData[i][3]).trim(),      
+                id: colKId !== "" ? colKId : Utilities.getUuid(),
+                atividade: String(zData[i][2] || "").trim(), 
+                area: String(zData[i][3] || "").trim(),      
                 qty: parseFloat(zData[i][4]) || 0,     
-                oficial: String(zData[i][6]).trim(),   
-                start: zData[i][7] ? Utilities.formatDate(new Date(zData[i][7]), "Europe/Lisbon", "yyyy-MM-dd") : "",
-                end: zData[i][8] ? Utilities.formatDate(new Date(zData[i][8]), "Europe/Lisbon", "yyyy-MM-dd") : "",
-                croquis: String(zData[i][9]).trim()    
+                un: String(zData[i][5] || "").trim() || "un",
+                oficial: String(zData[i][6] || "").trim(),   
+                start: safeFormatDate(zData[i][7]),
+                end: safeFormatDate(zData[i][8]),
+                croquis: String(zData[i][9] || "").trim()
              });
           }
        }
     }
+
+    // --- AUTO-POPULATE / DISCOVER TEAM MEMBERS IF MISSING FROM DB-ALOCACOES ---
+    let teamNames = new Set(savedTeam.map(m => String(m.nome || "").toLowerCase().trim()));
+
+    // 1. From DB-Zonas_Obra (existingTasks)
+    if (existingTasks && existingTasks.length > 0) {
+        existingTasks.forEach(et => {
+            let name = String(et.oficial || "").trim();
+            if (name && !teamNames.has(name.toLowerCase())) {
+                let wInfo = colabMap[name] || { id: name, nome: name, rank: "N/A", perf: "N/A" };
+                savedTeam.push({
+                    id: wInfo.id,
+                    nome: wInfo.nome,
+                    isLeader: (savedTeam.length === 0),
+                    rank: wInfo.rank,
+                    perf: wInfo.perf
+                });
+                teamNames.add(name.toLowerCase());
+            }
+        });
+    }
+
+    // 2. From DB-Obras (savedEnc & savedOfi)
+    [savedEnc, savedOfi].forEach(raw => {
+        if (!raw) return;
+        raw.split(",").forEach(n => {
+            let name = n.trim();
+            if (name && !teamNames.has(name.toLowerCase())) {
+                let wInfo = colabMap[name] || { id: name, nome: name, rank: "N/A", perf: "N/A" };
+                savedTeam.push({
+                    id: wInfo.id,
+                    nome: wInfo.nome,
+                    isLeader: (savedTeam.length === 0),
+                    rank: wInfo.rank,
+                    perf: wInfo.perf
+                });
+                teamNames.add(name.toLowerCase());
+            }
+        });
+    });
 
     return { 
         success: true, obraId: obraId, cliente: cliente, projeto: projeto, 
@@ -2177,7 +2258,7 @@ function saveCoordinationData(payload) {
         let aData = alocacoesSheet.getDataRange().getValues();
         let aRowsToDelete = [];
         for (let i = aData.length - 1; i >= 1; i--) {
-            if (String(aData[i][0]).trim() === payload.obraId) aRowsToDelete.push(i + 1);
+            if (isIdMatch(aData[i][0], payload.obraId)) aRowsToDelete.push(i + 1);
         }
         aRowsToDelete.forEach(r => alocacoesSheet.deleteRow(r));
 
@@ -2233,24 +2314,83 @@ function saveCoordinationData(payload) {
     let workerTasks = {}; 
     if (zonasSheet && payload.tasks && payload.tasks.length > 0) {
       const zData = zonasSheet.getDataRange().getValues();
-      let rowsToDelete = [];
+      
+      const normId = (id) => String(id || "").replace(/^(OBRA|OBR)-/i, '').trim().toLowerCase();
+      const isIdMatch = (a, b) => {
+        let sa = String(a || "").trim();
+        let sb = String(b || "").trim();
+        if (!sa || !sb) return false;
+        if (sa.toLowerCase() === sb.toLowerCase()) return true;
+        let na = normId(sa);
+        let nb = normId(sb);
+        return na !== "" && na === nb;
+      };
+
+      let existingRows = [];
+      
       for (let i = zData.length - 1; i >= 1; i--) {
-        if (String(zData[i][0]).trim() === payload.obraId) rowsToDelete.push(i + 1);
-      }
-      rowsToDelete.forEach(r => zonasSheet.deleteRow(r));
-
-      payload.tasks.forEach(st => {
-        zonasSheet.appendRow([
-          payload.obraId, payload.projeto, st.atividade, st.area, st.qty, st.un,
-          st.oficial, st.start, st.end, st.croquisBase64 || ""
-        ]);
-
-        if (st.oficial && st.oficial.trim() !== "") {
-          let w = st.oficial.trim();
-          if (!workerTasks[w]) workerTasks[w] = [];
-          workerTasks[w].push(`${st.atividade} (${st.qty} ${st.un}) - Zona: ${st.area}`);
+        if (isIdMatch(zData[i][0], payload.obraId)) {
+            existingRows.push({
+                index: i + 1,
+                id: String(zData[i][10] || "").trim(),
+                atividade: String(zData[i][2] || "").trim(),
+                area: String(zData[i][3] || "").trim(),
+                matched: false
+            });
         }
+      }
+      
+      payload.tasks.forEach(st => {
+          let stId = String(st.id || "").trim() || Utilities.getUuid();
+          let stAtividade = String(st.atividade || "").trim();
+          let stArea = String(st.area || "").trim();
+          
+          let rowData = [
+             payload.obraId, payload.projeto, st.atividade, st.area, st.qty, st.un,
+             st.oficial, st.start, st.end, st.croquisBase64 || "", stId
+          ];
+          
+          // 1. By exact ID
+          let match = existingRows.find(r => r.id && String(r.id).toLowerCase() === String(stId).toLowerCase() && !r.matched);
+          
+          // 2. By Area + Partial / Normalized Activity Name
+          if (!match) {
+             match = existingRows.find(r => {
+                 let dbAct = String(r.atividade).toLowerCase().replace(/<[^>]*>?/gm, '').replace(/\s+/g, ' ').trim();
+                 let uiAct = String(stAtividade).toLowerCase().replace(/<[^>]*>?/gm, '').replace(/\s+/g, ' ').trim();
+                 let dbArea = String(r.area).toLowerCase().replace(/\s+/g, ' ').trim();
+                 let uiArea = String(stArea).toLowerCase().replace(/\s+/g, ' ').trim();
+                 
+                 let actMatch = (dbAct === uiAct || dbAct.includes(uiAct) || uiAct.includes(dbAct) ||
+                                 dbAct.split('(')[0].trim() === uiAct.split('(')[0].trim());
+                 return actMatch && dbArea === uiArea && !r.matched;
+             });
+          }
+          
+          if (match) {
+              match.matched = true;
+              zonasSheet.getRange(match.index, 1, 1, 11).setValues([rowData]);
+          } else {
+              zonasSheet.appendRow(rowData);
+          }
+          
+          if (st.oficial && st.oficial.trim() !== "") {
+            let w = st.oficial.trim();
+            if (!workerTasks[w]) workerTasks[w] = [];
+            workerTasks[w].push(`${st.atividade} (${st.qty} ${st.un}) - Zona: ${st.area}`);
+          }
       });
+      
+      // Safety Shield: Only delete rows if the payload is NOT an unverified fallback
+      let isFallbackOnly = payload.tasks.length > 0 && payload.tasks.every(t => String(t.area || "").trim().toLowerCase() === "zona única");
+      let hadDetailedZones = existingRows.length > payload.tasks.length;
+      
+      if (isFallbackOnly && hadDetailedZones) {
+          console.warn("SAFETY SHIELD TRIGGERED: Retained existing detailed zones in DB-Zonas_Obra because payload appeared to be default fallback!");
+      } else {
+          let rowsToDeleteSorted = existingRows.filter(r => !r.matched).map(r => r.index).sort((a, b) => b - a);
+          rowsToDeleteSorted.forEach(r => zonasSheet.deleteRow(r));
+      }
     }
 
     // ==========================================
@@ -6690,7 +6830,7 @@ function runSmartPriorityAI(regiao) {
 
 function getCalculatorData() {
   // 🚀 USE THE NEW CHUNKING ENGINE
-  const cachedData = getCachedChunks("crm_calculator_data_v6");
+  const cachedData = getCachedChunks("crm_calculator_data_v9");
   if (cachedData) {
     return JSON.parse(cachedData);
   }
@@ -6837,7 +6977,7 @@ function getCalculatorData() {
   const result = { atividades: atividades, receitas: receitas, adminAtividades: adminAtividades, pcList: pcList, elementos: elementos };
   
   // 🚀 USE THE NEW CHUNKING ENGINE TO SAVE DATA
-  try { putCachedChunks("crm_calculator_data_v6", JSON.stringify(result), 21600); } catch(e){}
+  try { putCachedChunks("crm_calculator_data_v9", JSON.stringify(result), 21600); } catch(e){}
   
   return result;
 }
@@ -16554,42 +16694,30 @@ body.hide-financials .col-admin-only {
 
 .cc-loader {
     display: flex;
-    align-items: center;
-    gap: 8px; /* Spacing between bars */
-    height: 100px; /* Max height to contain the tallest bar */
-    margin-bottom: 15px; /* Spacing before text */
+    align-items: center; 
+    justify-content: center;
+    margin-bottom: 25px; 
 }
 
 .cc-loader .bar {
-    width: 18px; /* Thickness of bars */
-    border-radius: 2px;
     animation: cc-pulse 1.2s infinite ease-in-out;
 }
 
-/* Tallest, Darkest */
 .cc-loader .bar1 {
-    height: 90px; 
-    background-color: #333333; 
     animation-delay: 0s;
 }
 
-/* Medium, Mid-Grey */
 .cc-loader .bar2 {
-    height: 65px; 
-    background-color: #666666; 
     animation-delay: 0.2s;
 }
 
-/* Shortest, Lightest */
 .cc-loader .bar3 {
-    height: 45px; 
-    background-color: #999999; 
     animation-delay: 0.4s;
 }
 
 @keyframes cc-pulse {
-    0%, 100% { opacity: 0.3; transform: scaleY(0.85); }
-    50% { opacity: 1; transform: scaleY(1); }
+    0%, 100% { opacity: 0.3; }
+    50% { opacity: 1; }
 }
 </style>
 
@@ -16630,9 +16758,11 @@ body.hide-financials .col-admin-only {
     <!-- 🚀 THE FIX: A clean flexbox wrapper to perfectly stack the bars and text vertically! -->
     <div id="sg-loader" style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 20px 0;">
         <div class="cc-loader" style="margin-bottom: 15px;">
-            <div class="bar bar1"></div>
-            <div class="bar bar2"></div>
-            <div class="bar bar3"></div>
+            <svg class="cc-loader-svg" xmlns="http://www.w3.org/2000/svg" viewBox="300 50 410 710" width="80" height="140">
+                <path class="bar bar1" d="M 303 85 L 365 52 L 433 86 L 433 720 L 367 755 L 367 122 Z" fill="#333333" />
+                <polygon class="bar bar2" points="504,126 569,159 569,647 504,680" fill="#4d4d4d" />
+                <polygon class="bar bar3" points="640,194 705,227 705,574 640,607" fill="#757575" />
+            </svg>
         </div>
         <div id="sg-loader-text" style="font-weight: bold; color: #555; font-size: 16px; text-align: center;">A verificar registos de ponto...</div>
     </div>
@@ -17581,12 +17711,14 @@ function openEmitirFaturaModal(obraId) {
         </div>
       </div>
     </div>
-<div id="loader" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255, 255, 255, 0.9); z-index: 999999; align-items: center; justify-content: center;">
+<div id="loader" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #ffffff; z-index: 999999; align-items: center; justify-content: center;">
     <div class="cc-loader-container">
         <div class="cc-loader">
-            <div class="bar bar1"></div>
-            <div class="bar bar2"></div>
-            <div class="bar bar3"></div>
+            <svg class="cc-loader-svg" xmlns="http://www.w3.org/2000/svg" viewBox="300 50 410 710" width="80" height="140">
+                <path class="bar bar1" d="M 303 85 L 365 52 L 433 86 L 433 720 L 367 755 L 367 122 Z" fill="#333333" />
+                <polygon class="bar bar2" points="504,126 569,159 569,647 504,680" fill="#4d4d4d" />
+                <polygon class="bar bar3" points="640,194 705,227 705,574 640,607" fill="#757575" />
+            </svg>
         </div>
         <div id="loader-text" style="font-weight: bold; color: #555; font-size: 16px; text-align: center;">A carregar sistema...</div>
     </div>
@@ -17786,17 +17918,8 @@ function openEmitirFaturaModal(obraId) {
 </div>
 <div class="form-group" style="margin-top: 15px;">
     <label>Condição Base de Pagamento</label>
-    <select id="cli-cond-pagamento" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; background-color: #fff;">
+    <select id="cli-cond-pagamento" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; background-color: #fff;" onfocus="if(!this.options || this.options.length <= 1) loadEntityCondicoesPagamento(this.value);" onclick="if(!this.options || this.options.length <= 1) loadEntityCondicoesPagamento(this.value);">
         <option value="">-- Selecione a Condição Padrão --</option>
-        <option value="100% a Pronto Pagamento">100% a Pronto Pagamento</option>
-        <option value="100% a 30 Dias">100% a 30 Dias</option>
-        <option value="100% a 60 Dias">100% a 60 Dias</option>
-        <option value="100% a 90 Dias">100% a 90 Dias</option>
-        <option value="50/25/25% (Adjudicação / Inicio / final - Tudo a pronto)">50/25/25% (Adjudicação / Inicio / final - Tudo a pronto)</option>
-        <option value="50/25/25% (Adjudicação a Pronto / 30D / 60D)">50/25/25% (Adjudicação a Pronto / 30D / 60D)</option>
-        <option value="50% Adjudicação / 50% Entrega de materiais">50% Adjudicação / 50% Entrega de materiais</option>
-        <option value="50% Adjudicação / 50% autos mensais">50% Adjudicação / 50% autos mensais</option>
-        <option value="100% Confirming">100% Confirming</option>
     </select>
 </div>
 
@@ -25347,7 +25470,12 @@ function salvarNovoCustoIndireto() {
     
     // 🚀 THE FIX: Purge the Indirect Costs from memory and update the UI
     window.custosIndiretosBOMAtuais = [];
+    if (document.getElementById('orc-display-logistica')) document.getElementById('orc-display-logistica').innerText = "0.00 €";
+    if (document.getElementById('orc-display-shipment')) document.getElementById('orc-display-shipment').innerText = "0.00 €";
+    if (document.getElementById('orc-grand-total')) document.getElementById('orc-grand-total').innerText = "0.00 €";
     if (typeof renderCustosIndiretosBOM === 'function') renderCustosIndiretosBOM();
+    if (typeof renderizarTabelaCustosIndiretosBOM === 'function') renderizarTabelaCustosIndiretosBOM();
+    if (typeof updateLogisticsPanel === 'function') updateLogisticsPanel();
 
     addOrcamentoLine();
     
@@ -27847,9 +27975,24 @@ window.lastPipelineTab = window.lastPipelineTab || null;
 const KANBAN_DEFAULT_LIMIT = 20;
 
 // Function triggered by the "Load More" button
-function loadMoreCardsKanban(colId) {
-    window.kanbanColumnLimits[colId] = (window.kanbanColumnLimits[colId] || KANBAN_DEFAULT_LIMIT) + 20;
-    renderKanbanBoard(); // Re-renders the board with the new limit
+function loadMoreCardsKanban(colId, isObras = false) {
+    if (!window.kanbanColumnLimits) window.kanbanColumnLimits = {};
+    if (!isObras && typeof activePipelineTab !== 'undefined' && window.lastPipelineTab !== activePipelineTab) {
+        window.kanbanColumnLimits = {};
+        window.lastPipelineTab = activePipelineTab;
+    }
+    const defaultLimit = (typeof KANBAN_DEFAULT_LIMIT !== 'undefined' ? KANBAN_DEFAULT_LIMIT : 20);
+    window.kanbanColumnLimits[colId] = (window.kanbanColumnLimits[colId] || defaultLimit) + 20;
+    if (isObras) {
+        if (typeof renderObrasKanban === 'function') renderObrasKanban();
+    } else {
+        if (typeof renderKanbanBoard === 'function' && typeof globalPipeline !== 'undefined' && Array.isArray(globalPipeline)) {
+            renderKanbanBoard(); // Re-renders the board with the new limit
+        }
+        if (typeof renderObrasKanban === 'function' && typeof globalObrasData !== 'undefined' && Array.isArray(globalObrasData)) {
+            renderObrasKanban();
+        }
+    }
 }
 
 function renderKanbanBoard(highlightPC = null) { 
@@ -30281,6 +30424,7 @@ function openOrcamentoBuilder() {
     // Set the unique PC ID
     document.getElementById('orc-current-pc').value = res.stubId;
     document.getElementById('orc-current-pc-display').innerHTML = `(<span style="color:#28a745;">Novo: ${res.stubId.split(' - ')[0]}</span>)`;
+    if (document.getElementById('orc-hidden-id')) document.getElementById('orc-hidden-id').value = "";
     
     if (document.getElementById('orc-zona')) document.getElementById('orc-zona').value = projectLoc;
     if (document.getElementById('orc-diretor')) document.getElementById('orc-diretor').value = projectDirector;
@@ -30295,18 +30439,44 @@ function openOrcamentoBuilder() {
     
     if (document.getElementById('orc-teo')) document.getElementById('orc-teo').value = "";
     if (document.getElementById('orc-tee')) document.getElementById('orc-tee').value = "15"; 
+    if (document.getElementById('orc-log-team')) document.getElementById('orc-log-team').value = "1";
     if (document.getElementById('orc-fora-distrito')) document.getElementById('orc-fora-distrito').checked = false;
-    if (document.getElementById('orc-linhas-tbody')) document.getElementById('orc-linhas-tbody').innerHTML = "";
     if (document.getElementById('orc-betonagens')) document.getElementById('orc-betonagens').value = "";
+    if (document.getElementById('orc-cod500')) document.getElementById('orc-cod500').value = "0";
     
     const notesField = document.getElementById('orc-notas-cliente');
     if(notesField) notesField.value = "";
     if(document.getElementById('orc-worktype')) document.getElementById('orc-worktype').value = "";
 
-    // Limpar e carregar custos indiretos do BOM
+    // Reset Vistorias Picker
+    if (document.getElementById('orc-vistoria-select')) document.getElementById('orc-vistoria-select').value = "";
+    if (document.getElementById('orc-btn-importar-zonas')) document.getElementById('orc-btn-importar-zonas').style.display = 'none';
+
+    // 🚀 CRITICAL: Purge Indirect Costs FIRST before running any financial panels or math
     window.custosIndiretosBOMAtuais = [];
+    if (document.getElementById('orc-add-custo-select')) document.getElementById('orc-add-custo-select').value = "";
+    if (document.getElementById('orc-add-custo-qtd')) document.getElementById('orc-add-custo-qtd').value = "";
+    if (document.getElementById('orc-display-logistica')) document.getElementById('orc-display-logistica').innerText = "0.00 €";
+    if (document.getElementById('orc-display-shipment')) document.getElementById('orc-display-shipment').innerText = "0.00 €";
+    if (document.getElementById('orc-grand-total')) document.getElementById('orc-grand-total').innerText = "0.00 €";
+    if (document.getElementById('orc-pvp-final')) document.getElementById('orc-pvp-final').innerText = "0.00 €";
+    if (document.getElementById('orc-margem-lucro')) document.getElementById('orc-margem-lucro').innerText = "0.00 € (0.0%)";
+    if (document.getElementById('orc-vmo-alert')) document.getElementById('orc-vmo-alert').style.display = "none";
+
+    // Limpar e carregar custos indiretos do BOM
     if (typeof renderizarTabelaCustosIndiretosBOM === 'function') renderizarTabelaCustosIndiretosBOM();
+    if (typeof renderCustosIndiretosBOM === 'function') renderCustosIndiretosBOM();
     if (typeof carregarDropdownCustosIndiretosBOM === 'function') carregarDropdownCustosIndiretosBOM();
+
+    if (document.getElementById('orc-linhas-tbody')) {
+        document.getElementById('orc-linhas-tbody').innerHTML = "";
+    }
+    if (typeof atualizarPainelFinanceiroBOM === 'function') {
+        atualizarPainelFinanceiroBOM();
+    }
+    if (typeof updateLogisticsPanel === 'function') {
+        updateLogisticsPanel();
+    }
 
     // Sync Master Data
     if (window.erpData.calc && window.erpData.calc.atividades && window.erpData.calc.atividades.length > 0) {
@@ -30504,6 +30674,7 @@ function renderizarTabelaCustosIndiretosBOM() {
 
   if (!window.custosIndiretosBOMAtuais || window.custosIndiretosBOMAtuais.length === 0) {
     tbody.innerHTML = '<tr id="orc-no-custos-row"><td colspan="6" style="text-align:center; padding:10px; color:#888;">Nenhum custo indireto adicionado.</td></tr>';
+    if (typeof updateLogisticsPanel === 'function') updateLogisticsPanel();
     return;
   }
 
@@ -30523,9 +30694,11 @@ function renderizarTabelaCustosIndiretosBOM() {
     </tr>`;
   });
   tbody.innerHTML = html;
+  if (typeof updateLogisticsPanel === 'function') updateLogisticsPanel();
 }
 
 function closeOrcamentoBuilder() {
+    isGeneratingQuote = false; // Reset lock so user can open another
     const builder = document.getElementById('orcamento-builder-view');
     if (builder) {
         builder.style.display = 'none';
@@ -30533,6 +30706,12 @@ function closeOrcamentoBuilder() {
         builder.style.zIndex = '1'; // Resets the z-index so it doesn't sink!
     }
     
+    // Purge memory and displays on close to prevent data leaking into subsequent quotes
+    window.custosIndiretosBOMAtuais = [];
+    if (document.getElementById('orc-display-logistica')) document.getElementById('orc-display-logistica').innerText = "0.00 €";
+    if (document.getElementById('orc-display-shipment')) document.getElementById('orc-display-shipment').innerText = "0.00 €";
+    if (document.getElementById('orc-grand-total')) document.getElementById('orc-grand-total').innerText = "0.00 €";
+
     // Restores the List View so your "Orçamentos" tab isn't empty!
     const listaView = document.getElementById('orcamentos-lista-view');
     if (listaView) listaView.style.display = 'block'; 
@@ -30868,7 +31047,14 @@ function popularDropdownNovaAtividade(selectElem) {
     
     Object.keys(groupedActivities).sort().forEach(group => {
         html += `<optgroup label="📂 ${group}">`;
-        groupedActivities[group].sort((a,b) => a.nome.localeCompare(b.nome)).forEach(act => {
+        groupedActivities[group].sort((a,b) => {
+            let numA = parseInt(a.cod);
+            let numB = parseInt(b.cod);
+            if (!isNaN(numA) && !isNaN(numB) && numA !== numB) {
+                return numA - numB;
+            }
+            return String(a.cod).localeCompare(String(b.cod));
+        }).forEach(act => {
             html += `<option value="${act.nome}">${act.cod} - ${act.nome}</option>`;
         });
         html += `</optgroup>`;
@@ -36607,9 +36793,8 @@ function checkPontoUserStatus(nome) {
 }
 
     function renderObrasKanban(highlightPC = null) { 
-    if (typeof activePipelineTab !== 'undefined' && window.lastPipelineTab !== activePipelineTab) {
+    if (typeof window.kanbanColumnLimits === 'undefined') {
         window.kanbanColumnLimits = {};
-        window.lastPipelineTab = activePipelineTab;
     }
 
     const userRole = String(localStorage.getItem('cc_admin_role') || "").toLowerCase();
@@ -36796,7 +36981,7 @@ function checkPontoUserStatus(nome) {
              let remaining = c.length - limit;
              ch += `
              <div style="text-align:center; margin-top:10px;">
-                 <button onclick="try{event.stopPropagation();}catch(e){}; loadMoreCardsKanban('${displayCol.title}')" style="background:#eef2f5; border:1px dashed #b8daff; padding:8px 12px; border-radius:6px; font-size:12px; cursor:pointer; color:#0056b3; width:100%; font-weight:bold; transition: 0.2s;" onmouseover="this.style.background='#e2e6ea'" onmouseout="this.style.background='#eef2f5'">
+                 <button type="button" onclick="try{event.stopPropagation();}catch(e){}; loadMoreCardsKanban('${displayCol.title}', true)" style="background:#eef2f5; border:1px dashed #b8daff; padding:8px 12px; border-radius:6px; font-size:12px; cursor:pointer; color:#0056b3; width:100%; font-weight:bold; transition: 0.2s;" onmouseover="this.style.background='#e2e6ea'" onmouseout="this.style.background='#eef2f5'">
                      Carregar mais (${remaining} ocultos)
                  </button>
              </div>`;
@@ -37224,13 +37409,6 @@ function goToPrepStep(step) {
     let t2 = document.getElementById('tab-prep-2'); if(t2) t2.style.cssText = step === 2 ? actStyle : inactStyle;
     let t3 = document.getElementById('tab-prep-3'); if(t3) t3.style.cssText = step === 3 ? actStyle : inactStyle;
 
-    try {
-        if (typeof globalPrepData !== 'undefined' && globalPrepData && globalPrepData.obraId) {
-            savePreparacaoData('auto'); 
-        }
-    } catch (e) {
-        console.warn("Auto-save bypass: Aguardando dados...");
-    }
 
     const footer = document.getElementById('prep-footer-buttons');
     if (!footer) return;
@@ -37412,6 +37590,11 @@ function openPreparacaoWizard(obraId) {
     const modal = document.getElementById('modal-preparacao-wizard');
     if(!modal) return alert("Erro: Modal não encontrado no HTML.");
 
+    // 🚀 RESET WORKING MEMORY: Prevent stale data from another obra from leaking or corrupting state
+    globalPrepData = null;
+    coordPlanningData = [];
+    window.globalObraTeam = [];
+
     document.body.appendChild(modal);
     modal.style.zIndex = "999999";
     modal.style.display = 'flex';
@@ -37424,17 +37607,26 @@ function openPreparacaoWizard(obraId) {
     .withSuccessHandler(res => {
         if(!res.success) return document.getElementById('prep-loader').innerHTML = `<h3 style="color:red;">Erro: ${res.message}</h3>`;
         
-        // 🚀 2. NEW: IMMEDIATELY FETCH THE SAVED DRAFT DATA WE BUILT EARLIER!
-        google.script.run.withSuccessHandler(draftRes => {
+        // 🚀 2. IMMEDIATELY FETCH THE SAVED DRAFT DATA WE BUILT EARLIER!
+        google.script.run
+        .withFailureHandler(err => {
+            console.error("Erro ao carregar detalhes de coordenação:", err);
+            document.getElementById('prep-loader').innerHTML = `<h3 style="color:red;">Erro ao ler tarefas existentes da obra: ${err.message}</h3>`;
+        })
+        .withSuccessHandler(draftRes => {
+            if (!draftRes || !draftRes.success) {
+                console.warn("Aviso ao carregar rascunho de coordenação:", draftRes ? draftRes.message : "Resposta nula");
+            }
             
             globalPrepData = res.data;
             const d = res.data;
             
             // Merge the saved draft data into our working memory
-            d.savedTeam = draftRes.savedTeam || [];
-            d.savedChecklist = draftRes.savedChecklist || {};
-            d.savedInicio = draftRes.savedInicio || "";
-            d.savedFim = draftRes.savedFim || "";
+            d.savedTeam = (draftRes && draftRes.savedTeam) || [];
+            d.savedChecklist = (draftRes && draftRes.savedChecklist) || {};
+            d.savedInicio = (draftRes && draftRes.savedInicio) || "";
+            d.existingTasks = (draftRes && draftRes.existingTasks) || [];
+            d.savedFim = (draftRes && draftRes.savedFim) || "";
 
             // Load relational team into global memory
             window.globalObraTeam = d.savedTeam; 
@@ -37582,29 +37774,112 @@ function finalizePrepRendering(d) {
         }
 
         coordPlanningData = [];
+        let matchedExistingTaskIds = new Set();
+
+        const normalizeAct = (str) => {
+            if (!str) return "";
+            return String(str)
+                .replace(/<[^>]*>?/gm, '')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .toLowerCase();
+        };
+
         if(d.bom && d.bom.atividades && d.bom.atividades.length > 0) {
             d.bom.atividades.forEach(act => {
                 let rawName = String(act.nome || "Atividade Desconhecida");
-                let cleanName = rawName.replace(/<[^>]*>?/gm, '').trim(); 
+                let cleanName = rawName.replace(/<[^>]*>?/gm, '').replace(/\s+/g, ' ').trim(); 
                 let baseTaskName = rawName.split('<span')[0].trim(); 
+                let normClean = normalizeAct(cleanName);
+                let normBase = normalizeAct(baseTaskName);
+                
+                // 🚀 FIX: Map saved existing tasks back into the UI with normalized matching
+                let savedSubTasks = [];
+                let yieldValue = parseFloat(act.rendimentoHora) || 1;
+                if (d.existingTasks && d.existingTasks.length > 0) {
+                    let matches = d.existingTasks.filter(et => {
+                        let normEt = normalizeAct(et.atividade);
+                        let normEtBase = normEt.split('(')[0].split('-')[0].trim();
+                        return (normEt === normClean) || 
+                               (normEtBase !== "" && (normEtBase === normBase || normClean.includes(normEtBase) || normEt.includes(normBase)));
+                    });
+
+                    if (matches.length > 0) {
+                        matches.forEach(m => {
+                            if (m.id) matchedExistingTaskIds.add(String(m.id).trim());
+                            let baseDays = (parseFloat(m.qty) || 0) / yieldValue;
+                            let requiredDays = Math.ceil(baseDays * 2) / 2; 
+                            savedSubTasks.push({
+                                area: m.area, qty: m.qty, oficial: m.oficial, 
+                                start: m.start, end: m.end, croquis: m.croquis || "",
+                                calculatedDuration: requiredDays,
+                                id: String(m.id || "").trim() || generateUUID() // LAST DITCH FALLBACK
+                            });
+                        });
+                    }
+                }
+                
+                // Fallback to default if no saved tasks exist for this activity
+                if (savedSubTasks.length === 0) {
+                    let baseDaysFallback = (parseFloat(act.qtd) || 0) / yieldValue;
+                    let reqDaysFallback = Math.ceil(baseDaysFallback * 2) / 2;
+                    savedSubTasks.push({ id: generateUUID(), area: 'Zona Única', qty: parseFloat(act.qtd) || 0, oficial: '', start: '', end: '', croquis: '', calculatedDuration: reqDaysFallback });
+                }
                 
                 coordPlanningData.push({
                     nome: cleanName,
                     baseNameForRecipe: baseTaskName,
                     total: parseFloat(act.qtd) || 0,
                     un: act.un || "un",
-                    subTasks: [{ area: 'Zona Única', qty: parseFloat(act.qtd) || 0, oficial: '', start: '', end: '', croquis: '' }]
+                    subTasks: savedSubTasks
                 });
             });
-        } else {
+        }
+
+        // 🚀 PRESERVE ANY UNMATCHED EXISTING TASKS:
+        if (d.existingTasks && d.existingTasks.length > 0) {
+            let unmatchedTasks = d.existingTasks.filter(et => et.id && !matchedExistingTaskIds.has(String(et.id).trim()));
+            if (unmatchedTasks.length > 0) {
+                let groupedExtra = {};
+                unmatchedTasks.forEach(et => {
+                    let actName = String(et.atividade || "Outros Trabalhos").trim();
+                    if (!groupedExtra[actName]) groupedExtra[actName] = [];
+                    groupedExtra[actName].push({
+                        area: et.area, qty: et.qty, oficial: et.oficial,
+                        start: et.start, end: et.end, croquis: et.croquis || "",
+                        calculatedDuration: 1,
+                        id: String(et.id || "").trim() || generateUUID()
+                    });
+                });
+
+                for (let actName in groupedExtra) {
+                    let subs = groupedExtra[actName];
+                    let totalQ = subs.reduce((acc, t) => acc + (parseFloat(t.qty) || 0), 0);
+                    coordPlanningData.push({
+                        nome: actName,
+                        baseNameForRecipe: actName.split('(')[0].trim(),
+                        total: totalQ,
+                        un: (subs[0] && subs[0].un) || "un",
+                        subTasks: subs
+                    });
+                }
+            }
+        }
+
+        if (coordPlanningData.length === 0) {
             coordPlanningData.push({
                 nome: "Trabalhos Gerais Manuais", baseNameForRecipe: "Geral", total: 0, un: "un",
-                subTasks: [{ area: 'Zona Única', qty: 0, oficial: '', start: '', end: '', croquis: '' }]
+                subTasks: [{ id: generateUUID(), area: 'Zona Única', qty: 0, oficial: '', start: '', end: '', croquis: '' }]
             });
         }
 
         renderERPDashboard();
         renderCoordActivities();
+        
+        // 🚀 FIX: Render the visual team roster UI so previously saved members appear when the modal is opened!
+        if (typeof renderTeamRoster === 'function') {
+            renderTeamRoster();
+        }
     } catch(err) {
         console.error("Crash prevented in finalizePrepRendering:", err);
         renderCoordActivities(); 

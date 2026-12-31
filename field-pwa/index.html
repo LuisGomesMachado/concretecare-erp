@@ -10,7 +10,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icon.svg">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=24">
 </head>
 <body>
   <!-- Live Connectivity & Sync Status Banner -->
@@ -38,18 +38,33 @@
 
         <div class="field">
           <label for="login-pin">PIN Alfanumérico de Acesso <span aria-hidden="true">*</span></label>
-          <input
-            type="password"
-            id="login-pin"
-            name="pin"
-            autocomplete="current-password"
-            autocorrect="off"
-            autocapitalize="none"
-            spellcheck="false"
-            enterkeyhint="done"
-            required
-            placeholder="Introduza o seu PIN (letras e números)"
-          >
+          <div class="password-input-wrap">
+            <input
+              type="password"
+              id="login-pin"
+              name="pin"
+              autocomplete="current-password"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="done"
+              required
+              placeholder="Introduza o seu PIN (letras e números)"
+            >
+            <button
+              type="button"
+              class="password-toggle"
+              data-toggle-password="login-pin"
+              aria-pressed="false"
+              aria-controls="login-pin"
+              aria-label="Mostrar PIN"
+              aria-describedby="pw-toggle-warning"
+            >
+              <svg class="icon-eye" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="icon-eye-off" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10.7 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.3"/><path d="M6.6 6.6A17.7 17.7 0 0 0 2 12s3.5 7 10 7a10.5 10.5 0 0 0 5.4-1.6"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+            </button>
+          </div>
+          <span id="pw-toggle-warning" class="visually-hidden">Aviso: isto irá mostrar o seu PIN no ecrã.</span>
           <span class="hint">Em novos dispositivos é enviado um código 2SV por email. Após validar, funciona também em Modo Offline.</span>
         </div>
 
@@ -100,11 +115,23 @@
         </p>
         <div class="field">
           <label for="force-pin-new">Novo PIN Alfanumérico <span aria-hidden="true">*</span></label>
-          <input type="password" id="force-pin-new" name="newPin" autocomplete="new-password" minlength="6" required placeholder="Ex: Obra2026">
+          <div class="password-input-wrap">
+            <input type="password" id="force-pin-new" name="newPin" autocomplete="new-password" autocorrect="off" autocapitalize="none" spellcheck="false" minlength="6" required placeholder="Ex: Obra2026">
+            <button type="button" class="password-toggle" data-toggle-password="force-pin-new" aria-pressed="false" aria-controls="force-pin-new" aria-label="Mostrar PIN" aria-describedby="pw-toggle-warning">
+              <svg class="icon-eye" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="icon-eye-off" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10.7 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.3"/><path d="M6.6 6.6A17.7 17.7 0 0 0 2 12s3.5 7 10 7a10.5 10.5 0 0 0 5.4-1.6"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+            </button>
+          </div>
         </div>
         <div class="field">
           <label for="force-pin-confirm">Confirmar Novo PIN <span aria-hidden="true">*</span></label>
-          <input type="password" id="force-pin-confirm" name="confirmPin" autocomplete="new-password" minlength="6" required placeholder="Repita o novo PIN">
+          <div class="password-input-wrap">
+            <input type="password" id="force-pin-confirm" name="confirmPin" autocomplete="new-password" autocorrect="off" autocapitalize="none" spellcheck="false" minlength="6" required placeholder="Repita o novo PIN">
+            <button type="button" class="password-toggle" data-toggle-password="force-pin-confirm" aria-pressed="false" aria-controls="force-pin-confirm" aria-label="Mostrar PIN" aria-describedby="pw-toggle-warning">
+              <svg class="icon-eye" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="icon-eye-off" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10.7 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.3"/><path d="M6.6 6.6A17.7 17.7 0 0 0 2 12s3.5 7 10 7a10.5 10.5 0 0 0 5.4-1.6"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+            </button>
+          </div>
         </div>
         <div class="btn-row">
           <button type="button" id="btn-force-pin-back" class="btn btn-secondary">← Voltar</button>
@@ -220,11 +247,253 @@
           <div id="missions-list"></div>
         </div>
 
+        <div id="pwa-guides-card" class="card" style="border-top:4px solid #16a34a;" hidden>
+          <span class="badge badge-ok">🚚 Guias em Trânsito</span>
+          <h2 style="margin:6px 0 8px;">Recolher Assinatura de Entrega</h2>
+          <div id="pwa-guides-list"></div>
+        </div>
+
         <div class="card">
           <h2>Tarefas Atribuídas (Playlist)</h2>
           <div id="playlist-container"></div>
         </div>
+
+        <!-- TANKING DYNAMIC EXECUTION + 7+ SIMULTANEOUS TRUCK 12-MIN MIXING ENGINE -->
+        <div id="tanking-field-card" class="card tk-card" hidden>
+          <div class="item-card-head" style="margin-bottom:10px;">
+            <div>
+              <span class="badge badge-info">💧 Modo Tanking</span>
+              <h2 style="margin:6px 0 0;">Execução &amp; Controlo de Betonagens</h2>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="tk-obra-select">Obra Tanking</label>
+            <select id="tk-obra-select"></select>
+          </div>
+          <div class="field">
+            <label for="tk-visit-select">Visita / Agendamento Associado</label>
+            <select id="tk-visit-select"></select>
+          </div>
+
+          <div class="subtabs" role="group" aria-label="Modo de Registo Tanking" style="margin:10px 0 12px;">
+            <button type="button" id="tk-mode-casting" class="subtab-btn" aria-pressed="true">🚛 Betonagem (12m)</button>
+            <button type="button" id="tk-mode-joints" class="subtab-btn" aria-pressed="false">🔧 Juntas / Ativ.</button>
+            <button type="button" id="tk-mode-cost" class="subtab-btn" aria-pressed="false">🧾 Custo Visita</button>
+          </div>
+
+          <!-- PANEL A: MULTI-TRUCK 12-MINUTE MIXING ENGINE -->
+          <div id="tk-panel-casting">
+            <div class="tk-pour-summary">
+              <div>
+                <div class="tk-sum-lbl">TOTAL BETONADO (SESSÃO)</div>
+                <strong id="tk-session-m3" style="font-size:1.25rem;color:#0369a1;">0.0 m³</strong>
+              </div>
+              <div>
+                <div class="tk-sum-lbl">EM MISTURA</div>
+                <strong id="tk-mixing-count" style="font-size:1.25rem;color:#d97706;">0</strong>
+              </div>
+              <div>
+                <div class="tk-sum-lbl">PRONTOS</div>
+                <strong id="tk-ready-count" style="font-size:1.25rem;color:#16a34a;">0</strong>
+              </div>
+            </div>
+
+            <div class="field" style="margin-top:8px;">
+              <label for="tk-cast-element">Elemento em Betonagem</label>
+              <select id="tk-cast-element">
+                <option value="Fundações">Fundações</option>
+                <option value="Lajes">Lajes</option>
+                <option value="Muros">Muros</option>
+                <option value="Fundações + Lajes">Fundações + Lajes</option>
+              </select>
+            </div>
+            <div id="tk-cast-xref" class="tk-xref-box"></div>
+
+            <div class="tk-add-truck-bar">
+              <input id="tk-new-plate" type="text" placeholder="Matrícula (ex: AA-12-BB)" autocomplete="off" style="flex:1.2;text-transform:uppercase;">
+              <input id="tk-new-vol" type="number" step="0.5" min="0.5" placeholder="m³ (ex: 8)" style="width:82px;">
+              <button type="button" id="btn-tk-add-truck" class="btn btn-primary" style="width:auto;padding:0.55rem 0.9rem;">+ Camião</button>
+            </div>
+
+            <div id="tk-truck-queue" class="tk-truck-queue"></div>
+          </div>
+
+          <!-- PANEL B: DYNAMIC JOINTS / ACTIVITY LOGGING + HIRED CROSS-REFERENCE -->
+          <div id="tk-panel-joints" hidden>
+            <form id="tk-joints-form" novalidate>
+              <div class="field">
+                <label for="tk-joint-act">Atividade Contratada *</label>
+                <select id="tk-joint-act" required></select>
+              </div>
+              <div class="field">
+                <label for="tk-joint-elem">Elemento Estrutural *</label>
+                <select id="tk-joint-elem" required>
+                  <option value="Fundações">Fundações</option>
+                  <option value="Lajes">Lajes</option>
+                  <option value="Muros">Muros</option>
+                  <option value="Geral">Geral</option>
+                </select>
+              </div>
+              <div id="tk-joint-xref" class="tk-xref-box"></div>
+              <div class="field">
+                <label for="tk-joint-qty">Quantidade Executada *</label>
+                <input id="tk-joint-qty" type="number" step="0.1" min="0.1" placeholder="Ex: 45" required>
+              </div>
+              <div class="field">
+                <label for="tk-joint-notes">Notas / Localização</label>
+                <input id="tk-joint-notes" type="text" placeholder="Ex: Junta perimetral piso -1...">
+              </div>
+              <button type="submit" class="btn btn-success">✓ Registar Execução</button>
+            </form>
+            <p id="tk-joint-feedback" class="form-success" role="status" aria-live="polite" hidden></p>
+          </div>
+
+          <!-- PANEL C: VISIT INDIRECT COST LOGGER -->
+          <div id="tk-panel-cost" hidden>
+            <form id="tk-cost-form" novalidate>
+              <div class="field">
+                <label for="tk-cost-cat">Categoria de Custo *</label>
+                <select id="tk-cost-cat">
+                  <option value="Deslocação/Km">🚗 Deslocação / Combustível</option>
+                  <option value="Portagens">🛣️ Portagens</option>
+                  <option value="Refeição">🍽️ Refeição</option>
+                  <option value="Hotel/Alojamento">🏨 Hotel / Alojamento</option>
+                  <option value="Outro">🧾 Outro Custo</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="tk-cost-amt">Valor (€) *</label>
+                <input id="tk-cost-amt" type="number" step="0.01" min="0" placeholder="Ex: 42.50" required>
+              </div>
+              <div class="field">
+                <label for="tk-cost-notes">Notas / Recibo</label>
+                <input id="tk-cost-notes" type="text" placeholder="Ex: 180 km ida e volta...">
+              </div>
+              <button type="submit" class="btn btn-primary">💾 Registar Custo da Visita</button>
+            </form>
+            <p id="tk-cost-feedback" class="form-success" role="status" aria-live="polite" hidden></p>
+          </div>
+        </div>
       </section>
+
+      <!-- NATIVE DIALOG: IN-APP NOTICE / CONFIRM (NO BROWSER POPUPS) -->
+      <dialog id="dlg-pwa-notice" class="tk-dialog" aria-labelledby="pwa-notice-title" closedby="any">
+        <form method="dialog">
+          <div class="tk-dlg-head">
+            <h1 id="pwa-notice-title" style="margin:0;font-size:1rem;">Aviso</h1>
+            <button type="submit" value="cancel" class="btn-icon-close" aria-label="Fechar">✕</button>
+          </div>
+          <div class="tk-dlg-body">
+            <p id="pwa-notice-msg" style="margin:0;white-space:pre-line;font-size:0.92rem;color:#1e293b;"></p>
+          </div>
+          <div class="tk-dlg-foot">
+            <button type="button" id="pwa-notice-cancel" class="btn btn-secondary" style="width:auto;padding:0.55rem 0.9rem;" hidden>Cancelar</button>
+            <button type="button" id="pwa-notice-ok" class="btn btn-primary" style="flex:1;">Confirmar</button>
+          </div>
+        </form>
+      </dialog>
+
+      <!-- NATIVE DIALOG: ON-SITE GUIA DE TRANSPORTE SIGNATURE -->
+      <dialog id="dlg-pwa-gt-sign" class="tk-dialog" aria-labelledby="pwa-gt-sign-title" closedby="any">
+        <form method="dialog">
+          <div class="tk-dlg-head">
+            <h1 id="pwa-gt-sign-title" style="margin:0;font-size:1.05rem;">✍️ Receção de Materiais</h1>
+            <button type="submit" value="cancel" class="btn-icon-close" aria-label="Fechar">✕</button>
+          </div>
+          <div class="tk-dlg-body">
+            <input type="hidden" id="pwa-gt-id">
+            <input type="hidden" id="pwa-gt-obra-id">
+            <div id="pwa-gt-summary" class="tk-xref-box" style="margin-top:0;"></div>
+            <div class="field">
+              <label for="pwa-gt-name">Nome de quem recebe (Cliente) *</label>
+              <input id="pwa-gt-name" type="text" placeholder="Nome completo" required>
+            </div>
+            <div class="field">
+              <label for="pwa-gt-role">Função / Cargo</label>
+              <input id="pwa-gt-role" type="text" placeholder="Ex: Encarregado / Diretor de Obra">
+            </div>
+            <div class="field">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                <label for="pwa-gt-canvas" style="margin:0;">Assinatura do Cliente *</label>
+                <button type="button" id="btn-pwa-gt-clear" class="btn btn-secondary" style="width:auto;padding:0.25rem 0.6rem;font-size:0.78rem;">Limpar</button>
+              </div>
+              <canvas id="pwa-gt-canvas" width="480" height="190" style="width:100%;height:175px;border:2px dashed #94a3b8;border-radius:10px;background:#fff;touch-action:none;"></canvas>
+            </div>
+          </div>
+          <div class="tk-dlg-foot">
+            <button type="submit" value="cancel" class="btn btn-secondary" style="width:auto;padding:0.55rem 0.9rem;">Cancelar</button>
+            <button type="button" id="btn-pwa-gt-submit" class="btn btn-success" style="flex:1;">✓ Confirmar Entrega</button>
+          </div>
+        </form>
+      </dialog>
+
+      <!-- NATIVE DIALOG: TRUCK TECHNICAL PASSPORT -->
+      <dialog id="dlg-truck-passport" class="tk-dialog" aria-labelledby="trk-dlg-title" closedby="any">
+        <form id="form-truck-passport" method="dialog">
+          <div class="tk-dlg-head">
+            <h1 id="trk-dlg-title" style="margin:0;font-size:1.05rem;">🚛 Passaporte Camião</h1>
+            <button type="submit" value="cancel" class="btn-icon-close" aria-label="Fechar">✕</button>
+          </div>
+          <div class="tk-dlg-body">
+            <input type="hidden" id="trk-id">
+            <div class="tk-grid-2">
+              <div class="field"><label for="trk-plate">Matrícula *</label><input id="trk-plate" type="text" required></div>
+              <div class="field"><label for="trk-vol">Volume (m³) *</label><input id="trk-vol" type="number" step="0.1" required></div>
+            </div>
+            <div class="tk-grid-2">
+              <div class="field"><label for="trk-concrete">Tipo Betão</label><input id="trk-concrete" type="text" placeholder="C30/37 XC4"></div>
+              <div class="field"><label for="trk-additive">Aditivo Usado</label><input id="trk-additive" type="text" placeholder="Ex: Xypex Admix C-1000"></div>
+            </div>
+            <div class="tk-grid-2">
+              <div class="field"><label for="trk-dep">Hora Saída Central</label><input id="trk-dep" type="time"></div>
+              <div class="field"><label for="trk-arr">Hora Chegada</label><input id="trk-arr" type="time"></div>
+            </div>
+            <div class="tk-grid-2">
+              <div class="field"><label for="trk-add-time">Hora Aditivo</label><input id="trk-add-time" type="time"></div>
+              <div class="field"><label for="trk-disc-type">Tipo Descarga</label>
+                <select id="trk-disc-type">
+                  <option value="">--</option>
+                  <option value="Bomba">Bomba</option>
+                  <option value="Caleira">Caleira</option>
+                  <option value="Balde / Grua">Balde / Grua</option>
+                </select>
+              </div>
+            </div>
+            <div class="tk-grid-2">
+              <div class="field"><label for="trk-disc-start">Início Descarga</label><input id="trk-disc-start" type="time"></div>
+              <div class="field"><label for="trk-disc-end">Fim Descarga</label><input id="trk-disc-end" type="time"></div>
+            </div>
+            <div class="tk-grid-3">
+              <div class="field"><label for="trk-temp">Temp (°C)</label><input id="trk-temp" type="number" step="0.1"></div>
+              <div class="field"><label for="trk-slump">Slump (cm)</label><input id="trk-slump" type="number" step="0.5"></div>
+              <div class="field"><label for="trk-spec">Provetes</label><input id="trk-spec" type="number" min="0" step="1"></div>
+            </div>
+            <div class="field"><label for="trk-samples">Notas / Amostras</label><input id="trk-samples" type="text" placeholder="Observações de qualidade..."></div>
+            <div class="field">
+              <label for="trk-photo">📸 Foto da Guia de Betão</label>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                <button type="button" id="btn-trk-cam-open" class="btn btn-primary" style="flex:1;min-width:145px;padding:0.55rem 0.75rem;font-size:0.86rem;">📸 Câmara Rápida</button>
+                <label for="trk-photo" class="btn btn-secondary" style="flex:1;min-width:130px;padding:0.55rem 0.75rem;font-size:0.86rem;text-align:center;margin:0;cursor:pointer;">📁 Galeria</label>
+              </div>
+              <input id="trk-photo" type="file" accept="image/*" style="display:none;">
+              <div id="trk-cam-box" hidden style="margin-top:8px;background:#0f172a;border-radius:10px;overflow:hidden;padding:8px;">
+                <video id="trk-cam-video" playsinline autoplay muted style="width:100%;max-height:240px;object-fit:cover;border-radius:6px;background:#000;display:block;"></video>
+                <div style="display:flex;gap:8px;margin-top:8px;">
+                  <button type="button" id="btn-trk-cam-cancel" class="btn btn-secondary" style="width:auto;padding:0.5rem 0.85rem;">Cancelar</button>
+                  <button type="button" id="btn-trk-cam-snap" class="btn btn-success" style="flex:1;padding:0.5rem 0.85rem;">📷 Capturar Guia</button>
+                </div>
+              </div>
+              <div id="trk-photo-status" class="muted" style="font-size:0.8rem;margin-top:4px;"></div>
+              <img id="trk-photo-preview" alt="Pré-visualização da guia de betão" hidden style="margin-top:6px;max-height:160px;max-width:100%;border-radius:8px;border:1px solid #cbd5e1;object-fit:contain;">
+            </div>
+          </div>
+          <div class="tk-dlg-foot">
+            <button type="button" id="btn-trk-delete" class="btn btn-danger" style="width:auto;padding:0.55rem 0.9rem;">🗑 Remover</button>
+            <button type="button" id="btn-trk-save-sync" class="btn btn-success" style="flex:1;">💾 Guardar &amp; Sincronizar</button>
+          </div>
+        </form>
+      </dialog>
 
       <!-- TAB 3: DIÁRIO DE OBRA (STARRED TEAM LEADER ONLY) -->
       <section id="tab-diario" aria-labelledby="diario-heading" hidden>
@@ -382,7 +651,13 @@
               </div>
               <div class="field">
                 <label for="perfil-new-pin">Alterar PIN Alfanumérico (deixe vazio para manter)</label>
-                <input type="password" id="perfil-new-pin" name="pin" autocomplete="new-password" minlength="6" placeholder="Ex: Cc2026 (mín. 6 caracteres, letras + números)">
+                <div class="password-input-wrap">
+                  <input type="password" id="perfil-new-pin" name="pin" autocomplete="new-password" autocorrect="off" autocapitalize="none" spellcheck="false" minlength="6" placeholder="Ex: Cc2026 (mín. 6 caracteres, letras + números)">
+                  <button type="button" class="password-toggle" data-toggle-password="perfil-new-pin" aria-pressed="false" aria-controls="perfil-new-pin" aria-label="Mostrar PIN" aria-describedby="pw-toggle-warning">
+                    <svg class="icon-eye" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <svg class="icon-eye-off" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10.7 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.3"/><path d="M6.6 6.6A17.7 17.7 0 0 0 2 12s3.5 7 10 7a10.5 10.5 0 0 0 5.4-1.6"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+                  </button>
+                </div>
                 <span class="hint">Para maior segurança, o novo PIN deve ter pelo menos 6 caracteres com letras e números.</span>
               </div>
               <p id="perfil-readonly-info" class="item-meta"></p>
@@ -669,6 +944,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=24"></script>
 </body>
 </html>
